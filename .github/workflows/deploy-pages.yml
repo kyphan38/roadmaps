@@ -1,4 +1,4 @@
-name: Deploy Astro Starlight to GitHub Pages
+name: Deploy Roadmaps to GitHub Pages
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Astro Starlight
+      - name: Build Vite app
         run: npm run build
 
       - name: Upload Pages artifact
