@@ -1,0 +1,2768 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ws/app - Infra-to-Dev Architecture & Learning Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bg: '#0b0e14',
+            panel: '#121721',
+            panelHover: '#171e2b',
+            border: '#232c3d',
+            accent: '#38bdf8',
+            ok: '#10b981',
+            warn: '#f59e0b',
+            danger: '#f43f5e',
+          },
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Inter', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #0b0e14;
+      color: #e2e8f0;
+    }
+    .scrollbar-thin::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    .scrollbar-thin::-webkit-scrollbar-track {
+      background: #0b0e14;
+    }
+    .scrollbar-thin::-webkit-scrollbar-thumb {
+      background: #283347;
+      border-radius: 4px;
+    }
+    .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+      background: #3b4b68;
+    }
+    .mermaid-box svg {
+      max-width: none !important;
+      height: auto;
+    }
+    .diagram-stage svg {
+      max-width: 100% !important;
+      height: auto;
+    }
+  </style>
+</head>
+<body class="min-h-screen font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200">
+  <!-- Top Navigation Bar (Grafana / Datadog style) -->
+  <header class="sticky top-0 z-30 border-b border-border bg-bg/95 backdrop-blur">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-3">
+        <div class="flex h-9 w-9 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/10 font-mono text-sm font-bold text-sky-400">
+          ws
+        </div>
+        <div>
+          <h1 class="text-base font-semibold tracking-tight text-slate-100 sm:text-lg">
+            ws/app <span class="text-slate-500">/</span> Infra-to-Dev Learning Console
+          </h1>
+          <p class="text-xs text-slate-400">
+            13 real repositories scanned (read-only) | Lab App: <span class="font-mono text-emerald-400">hub</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Primary Tabs -->
+      <nav class="flex items-center gap-1 rounded-lg border border-border bg-panel p-1" role="tablist">
+        <button
+          id="tab-btn-topology"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          onclick="switchTab('topology')"
+          class="tab-btn rounded-md px-3 py-1.5 text-xs font-medium transition sm:text-sm bg-sky-500/15 text-sky-300 border border-sky-500/30"
+        >
+          1. System Topology
+        </button>
+        <button
+          id="tab-btn-roadmap"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          onclick="switchTab('roadmap')"
+          class="tab-btn rounded-md px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition sm:text-sm border border-transparent"
+        >
+          2. 5-Stage Roadmap
+        </button>
+        <button
+          id="tab-btn-cheatsheet"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          onclick="switchTab('cheatsheet')"
+          class="tab-btn rounded-md px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition sm:text-sm border border-transparent"
+        >
+          3. Infra-to-Dev Cheat Sheet
+        </button>
+        <button
+          id="tab-btn-devops"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          onclick="switchTab('devops')"
+          class="tab-btn rounded-md px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition sm:text-sm border border-transparent"
+        >
+          4. DevOps, IAM &amp; Readiness
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+    <!-- ==================== TAB 1: SYSTEM TOPOLOGY ==================== -->
+    <section id="tab-topology" class="tab-panel space-y-6">
+      <!-- Top Summary Metrics Strip -->
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div class="rounded-lg border border-border bg-panel p-4">
+          <div class="text-xs font-medium uppercase tracking-wider text-slate-400">Total Repos</div>
+          <div class="mt-1 flex items-baseline gap-2">
+            <span class="font-mono text-2xl font-semibold text-slate-100">13</span>
+            <span class="text-xs text-slate-400">11 web + 2 local ops</span>
+          </div>
+        </div>
+        <div class="rounded-lg border border-border bg-panel p-4">
+          <div class="text-xs font-medium uppercase tracking-wider text-slate-400">Edge / Hosting</div>
+          <div class="mt-1 flex items-baseline gap-2">
+            <span class="font-mono text-2xl font-semibold text-sky-400">sin1</span>
+            <span class="text-xs text-slate-400">Vercel + CF Worker</span>
+          </div>
+        </div>
+        <div class="rounded-lg border border-border bg-panel p-4">
+          <div class="text-xs font-medium uppercase tracking-wider text-slate-400">Data & Auth Plane</div>
+          <div class="mt-1 flex items-baseline gap-2">
+            <span class="font-mono text-2xl font-semibold text-amber-400">9</span>
+            <span class="text-xs text-slate-400">Firebase projects + BQ</span>
+          </div>
+        </div>
+        <div class="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4">
+          <div class="text-xs font-medium uppercase tracking-wider text-emerald-400">Recommended Lab App</div>
+          <div class="mt-1 flex items-baseline justify-between gap-2">
+            <span class="font-mono text-2xl font-semibold text-emerald-300">hub</span>
+            <button
+              type="button"
+              onclick="switchTab('roadmap')"
+              class="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25"
+            >
+              Start Lab -&gt;
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Topology Mermaid Diagram Card -->
+      <div class="rounded-xl border border-border bg-panel">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-100">System Topology (End-to-End Architecture)</h2>
+            <p class="text-xs text-slate-400">
+              Think of this as your network diagram: User browser hits Vercel/Cloudflare edge, then branches into Firestore, BigQuery, Gemini, and GitHub APIs.
+            </p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              onclick="zoomTopology(-0.15)"
+              class="rounded border border-border bg-bg px-2.5 py-1 font-mono text-xs text-slate-300 hover:border-sky-500/50 hover:text-sky-300"
+              title="Zoom Out"
+            >
+              - Zoom Out
+            </button>
+            <span id="topology-zoom-label" class="min-w-[52px] text-center font-mono text-xs text-slate-400">100%</span>
+            <button
+              type="button"
+              onclick="zoomTopology(0.15)"
+              class="rounded border border-border bg-bg px-2.5 py-1 font-mono text-xs text-slate-300 hover:border-sky-500/50 hover:text-sky-300"
+              title="Zoom In"
+            >
+              + Zoom In
+            </button>
+            <button
+              type="button"
+              onclick="resetTopologyZoom()"
+              class="rounded border border-border bg-bg px-2.5 py-1 font-mono text-xs text-slate-300 hover:border-sky-500/50 hover:text-sky-300"
+              title="Reset Zoom"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+        <div class="scrollbar-thin relative h-[480px] overflow-auto bg-[#090c11] p-4">
+          <div id="topology-zoom-wrapper" class="mermaid-box inline-block origin-top-left transition-transform duration-150">
+            <div id="mermaid-topology" class="min-w-[960px]"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recommended Lab App Callout -->
+      <div class="rounded-xl border border-emerald-500/40 bg-gradient-to-r from-emerald-950/40 via-panel to-panel p-5">
+        <div class="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-0.5 font-mono text-xs font-semibold text-emerald-300">
+                RECOMMENDED LAB APP
+              </span>
+              <span class="font-mono text-sm font-semibold text-slate-100">hub (kyphan38.com)</span>
+              <span class="rounded bg-bg px-2 py-0.5 font-mono text-xs text-slate-400">57 source files</span>
+            </div>
+            <p class="max-w-3xl text-sm leading-relaxed text-slate-300">
+              <strong class="text-slate-100">Why start with hub?</strong> It is the smallest full-stack app in this workspace and speaks your native Ops language: HTTP synthetic probes, GitHub Actions CI checks, BigQuery billing queries, and browser error ingestion. It has zero ORM or framework magic, separates pure logic (<code class="font-mono text-sky-300">summary.ts</code>) from network I/O (<code class="font-mono text-sky-300">sources.ts</code>), and runs unit tests in milliseconds with Node's built-in <code class="font-mono text-sky-300">node:test</code>.
+            </p>
+          </div>
+          <div class="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onclick="openDrawer('hub')"
+              class="rounded-lg border border-border bg-bg px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-sky-500/50 hover:text-sky-300"
+            >
+              Inspect hub Spec
+            </button>
+            <button
+              type="button"
+              onclick="switchTab('roadmap')"
+              class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+            >
+              Open 5-Stage Roadmap -&gt;
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- App Inventory Grid -->
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-100">App Inventory</h2>
+            <p class="text-xs text-slate-400">Click any service card to open the inspection drawer with entrypoint, env vars, DB/APIs, and real routes.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5" id="inventory-filters">
+            <button type="button" onclick="filterApps('all')" data-filter="all" class="filter-btn rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300">All (13)</button>
+            <button type="button" onclick="filterApps('control')" data-filter="control" class="filter-btn rounded-md border border-border bg-panel px-2.5 py-1 text-xs font-medium text-slate-400 hover:text-slate-200">Control Plane</button>
+            <button type="button" onclick="filterApps('daily')" data-filter="daily" class="filter-btn rounded-md border border-border bg-panel px-2.5 py-1 text-xs font-medium text-slate-400 hover:text-slate-200">Daily</button>
+            <button type="button" onclick="filterApps('learn')" data-filter="learn" class="filter-btn rounded-md border border-border bg-panel px-2.5 py-1 text-xs font-medium text-slate-400 hover:text-slate-200">Learn</button>
+            <button type="button" onclick="filterApps('tools')" data-filter="tools" class="filter-btn rounded-md border border-border bg-panel px-2.5 py-1 text-xs font-medium text-slate-400 hover:text-slate-200">Tools & Ops</button>
+          </div>
+        </div>
+
+        <div id="app-inventory-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 5-STAGE LEARNING ROADMAP ==================== -->
+    <section id="tab-roadmap" class="tab-panel hidden space-y-6">
+      <!-- Progress Bar Header -->
+      <div class="rounded-xl border border-border bg-panel p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-semibold text-emerald-300">LAB APP: hub</span>
+              <h2 class="text-base font-semibold text-slate-100">5-Stage Learning Roadmap (High-Level to Real Code)</h2>
+            </div>
+            <p class="mt-1 text-xs text-slate-400">
+              Progress is saved automatically in your browser (<code class="font-mono text-slate-300">localStorage</code>). Complete each stage's Micro-Lab and 2 Checkpoints before moving down the stack.
+            </p>
+          </div>
+          <div class="flex items-center gap-3">
+            <div class="text-right">
+              <div id="progress-percent" class="font-mono text-xl font-bold text-emerald-400">0%</div>
+              <div id="progress-count" class="font-mono text-xs text-slate-400">0 / 15 items</div>
+            </div>
+            <button
+              type="button"
+              onclick="resetProgress()"
+              class="rounded border border-border bg-bg px-2.5 py-1.5 text-xs text-slate-400 hover:border-rose-500/50 hover:text-rose-300"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+        <div class="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-bg">
+          <div id="progress-bar-fill" class="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- 5-Stage Accordion Container -->
+      <div id="roadmap-stages" class="space-y-4"></div>
+    </section>
+
+    <!-- ==================== TAB 3: INFRA-TO-DEV CHEAT SHEET ==================== -->
+    <section id="tab-cheatsheet" class="tab-panel hidden space-y-5">
+      <div class="rounded-xl border border-border bg-panel p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-slate-100">Infra-to-Dev Cheat Sheet (Extracted from hub)</h2>
+            <p class="mt-1 text-xs text-slate-400">
+              Every row maps a real TypeScript / Next.js / React / Firebase construct found in <code class="font-mono text-emerald-400">hub</code> directly to its Linux, Networking, or DevOps counterpart.
+            </p>
+          </div>
+          <input
+            id="cheatsheet-search"
+            type="text"
+            oninput="renderCheatSheet()"
+            placeholder="Filter concepts, files, or infra terms..."
+            class="w-full rounded-lg border border-border bg-bg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-sky-500 focus:outline-none sm:w-72"
+          />
+        </div>
+      </div>
+
+      <div class="overflow-hidden rounded-xl border border-border bg-panel">
+        <div class="overflow-x-auto">
+          <table class="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr class="border-b border-border bg-bg/70 text-xs uppercase tracking-wider text-slate-400">
+                <th class="px-4 py-3 font-semibold">Dev Concept / Syntax</th>
+                <th class="px-4 py-3 font-semibold">Infra / Linux / DevOps Equivalent</th>
+                <th class="px-4 py-3 font-semibold">How hub Uses It</th>
+                <th class="px-4 py-3 font-semibold">Real File Location</th>
+              </tr>
+            </thead>
+            <tbody id="cheatsheet-body" class="divide-y divide-border/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: DEVOPS, IAM & PRODUCTION READINESS ==================== -->
+    <section id="tab-devops" class="tab-panel hidden space-y-6">
+      <!-- Section A: IAM & Auth Deep-Dive -->
+      <div class="space-y-4">
+        <div class="rounded-xl border border-border bg-panel p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-300">SECTION A</span>
+              <h2 class="mt-1.5 text-base font-semibold text-slate-100">IAM &amp; Auth Deep-Dive (SSO, MFA, Session/JWT, RBAC)</h2>
+              <p class="mt-1 text-xs text-slate-400">
+                Audited across all 13 repos. Every app uses Google OAuth2/OIDC via Firebase Auth (or is intentionally public/local). None implement SAML, app-level TOTP/MFA, or multi-role RBAC.
+              </p>
+            </div>
+          </div>
+
+          <!-- Auth Mechanism Summary Cards -->
+          <div id="iam-patterns-grid" class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4"></div>
+
+          <!-- Explicit IAM Gap Alert -->
+          <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div class="rounded-lg border border-amber-500/30 bg-amber-950/20 p-3.5 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-mono font-semibold text-amber-300">App-Level MFA / TOTP</span>
+                <span class="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-300">Missing | Medium Risk</span>
+              </div>
+              <p class="mt-1.5 leading-relaxed text-slate-300">
+                No Firebase <code class="font-mono text-sky-300">multiFactor</code> or TOTP check exists in code. Security relies on Google Account 2FA at the IdP layer. Hook point in hub: check <code class="font-mono text-sky-300">decoded.firebase.sign_in_second_factor</code> inside <code class="font-mono text-sky-300">hub/src/lib/costs/sources.ts</code>.
+              </p>
+            </div>
+            <div class="rounded-lg border border-border bg-bg/70 p-3.5 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-mono font-semibold text-slate-200">Enterprise SAML SSO</span>
+                <span class="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-300">Missing | Low Risk</span>
+              </div>
+              <p class="mt-1.5 leading-relaxed text-slate-300">
+                No <code class="font-mono text-sky-300">SAMLAuthProvider</code> configured. Google OIDC via Firebase Auth acts as the single personal IdP across all 9 authenticated apps.
+              </p>
+            </div>
+            <div class="rounded-lg border border-border bg-bg/70 p-3.5 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-mono font-semibold text-slate-200">Multi-Role RBAC</span>
+                <span class="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-300">Missing | Low Risk</span>
+              </div>
+              <p class="mt-1.5 leading-relaxed text-slate-300">
+                Single-owner allowlist only (<code class="font-mono text-sky-300">ALLOWED_USER_EMAIL</code> / <code class="font-mono text-sky-300">ALLOWED_USER_UID</code>). No role claims (<code class="font-mono text-sky-300">admin/viewer</code>) or per-route permission matrix.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Real Auth Sequence Diagram + MFA Integration Hook -->
+        <div class="rounded-xl border border-border bg-panel">
+          <div class="border-b border-border px-4 py-3">
+            <h3 class="text-sm font-semibold text-slate-100">Real Auth Token Flow in hub (Google OIDC + /__/auth/* Proxy + Bearer JWT) &amp; MFA Hook Points</h3>
+            <p class="text-xs text-slate-400">
+              Traces actual files in <code class="font-mono text-emerald-400">hub</code>, plus dashed notes showing exact locations to attach App-Level MFA and Edge Middleware (<code class="font-mono text-sky-300">hub/src/proxy.ts</code>).
+            </p>
+          </div>
+          <div class="scrollbar-thin overflow-x-auto bg-[#090c11] p-4">
+            <div id="mermaid-auth-flow" class="diagram-stage min-w-[780px]"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section B: Production Readiness Matrix -->
+      <div class="space-y-3">
+        <div class="rounded-xl border border-border bg-panel p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span class="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">SECTION B</span>
+              <h2 class="mt-1.5 text-base font-semibold text-slate-100">Production Readiness Matrix (All 13 Apps)</h2>
+              <p class="mt-1 text-xs text-slate-400">
+                Click any status badge or app name to inspect real file evidence, missing controls, and risk severity.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <span class="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-emerald-300">Pass</span>
+              <span class="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-amber-300">Basic</span>
+              <span class="rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-rose-300">Missing</span>
+              <span class="rounded border border-border bg-bg px-2 py-0.5 text-slate-400">N/A</span>
+            </div>
+          </div>
+
+          <div class="mt-4 overflow-x-auto rounded-lg border border-border">
+            <table class="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr class="border-b border-border bg-bg/80 uppercase tracking-wider text-slate-400">
+                  <th class="px-3.5 py-3 font-semibold">App</th>
+                  <th class="px-3 py-3 font-semibold">IAM / Auth &amp; RBAC</th>
+                  <th class="px-3 py-3 font-semibold">Secrets &amp; Config</th>
+                  <th class="px-3 py-3 font-semibold">Observability</th>
+                  <th class="px-3 py-3 font-semibold">Lifecycle &amp; Resilience</th>
+                  <th class="px-3 py-3 font-semibold">Security Baseline</th>
+                  <th class="px-3 py-3 font-semibold">Container &amp; Runtime</th>
+                </tr>
+              </thead>
+              <tbody id="readiness-matrix-body" class="divide-y divide-border/70"></tbody>
+            </table>
+          </div>
+
+          <!-- Interactive Readiness Detail Inspector -->
+          <div id="readiness-inspector" class="mt-4 rounded-lg border border-sky-500/30 bg-bg/90 p-4">
+            <div class="text-xs text-slate-400">
+              Select any cell or app row in the matrix above to view real file paths, missing controls, and risk assessment.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section C: 4 Deep-Dive DevOps Tutor Prompts -->
+      <div class="space-y-3">
+        <div class="rounded-xl border border-border bg-panel p-5">
+          <span class="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">SECTION C</span>
+          <h2 class="mt-1.5 text-base font-semibold text-slate-100">Deep-Dive DevOps Tutor Prompts (Lab App: hub)</h2>
+          <p class="mt-1 text-xs text-slate-400">
+            4 role-locked, read-only prompts wired to real files in <code class="font-mono text-emerald-400">hub</code> (plus <code class="font-mono text-sky-300">fina</code> &amp; <code class="font-mono text-sky-300">cogi</code> comparisons) so you can study production DevOps patterns without AI modifying your code.
+          </p>
+          <div id="devops-prompts-grid" class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Right-Side Slide-Over Drawer for App Inventory -->
+  <div id="drawer-backdrop" onclick="closeDrawer()" class="fixed inset-0 z-40 hidden bg-black/60 backdrop-blur-xs"></div>
+  <aside
+    id="app-drawer"
+    class="scrollbar-thin fixed right-0 top-0 z-50 hidden h-full w-full max-w-lg overflow-y-auto border-l border-border bg-panel p-6 shadow-2xl"
+    aria-label="App details drawer"
+  >
+    <div id="drawer-content"></div>
+  </aside>
+
+  <!-- Toast Notification for Copy Feedback -->
+  <div
+    id="toast"
+    class="pointer-events-none fixed bottom-5 right-5 z-50 translate-y-4 rounded-lg border border-emerald-500/40 bg-panel px-4 py-2 text-xs font-medium text-emerald-300 opacity-0 shadow-lg transition-all duration-200"
+  >
+    Copied to clipboard
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. REAL REPO DATA (EXTRACTED FROM /Users/kyphan/ws/app - ZERO FABRICATION)
+    // =========================================================================
+
+    const APPS = [
+      {
+        id: 'hub',
+        name: 'hub',
+        group: 'control',
+        groupLabel: 'Control Plane',
+        recommended: true,
+        url: 'https://kyphan38.com',
+        purpose: 'Central control plane: app launcher, daily habit strip, GCP/AI cost dashboard, live app health probes, and browser error inbox.',
+        stack: 'Next.js 16.4.6, React 19, TypeScript, Firebase Auth/Admin, BigQuery, node:test',
+        entrypoint: 'hub/src/app/layout.tsx & hub/src/app/page.tsx',
+        runtime: 'Vercel (sin1) | Dev port 3060 (prod preview 3062) | Node 24.x',
+        srcFiles: 57,
+        envVars: [
+          'NEXT_PUBLIC_FIREBASE_API_KEY',
+          'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
+          'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+          'NEXT_PUBLIC_FIREBASE_APP_ID',
+          'ALLOWED_USER_EMAIL',
+          'HUB_COSTS_SA',
+          'BILLING_TABLE',
+          'COSTS_BUDGET_VND',
+          'GITHUB_TOKEN (optional)'
+        ],
+        backends: [
+          'Firebase Auth (kyphan38-hub-app, /__/auth/* proxy)',
+          'Cloud Firestore (hub errors + cross-project read of fina, hodi, legi, logi, navi, noda, cogi via HUB_COSTS_SA)',
+          'GCP BigQuery (BILLING_TABLE export)',
+          'GitHub REST API (Actions runs + Production deployments)',
+          'Live HTTP probes to all 11 *.kyphan38.com endpoints'
+        ],
+        routes: [
+          'GET / (src/app/page.tsx)',
+          'GET /costs (src/app/costs/page.tsx)',
+          'GET /health (src/app/health/page.tsx)',
+          'GET /links (src/app/links/page.tsx)',
+          'GET /api/costs (src/app/api/costs/route.ts)',
+          'GET /api/today (src/app/api/today/route.ts)',
+          'GET /api/health (src/app/api/health/route.ts)',
+          'POST /api/errors (src/app/api/errors/route.ts)'
+        ]
+      },
+      {
+        id: 'fina',
+        name: 'fina',
+        group: 'daily',
+        groupLabel: 'Daily',
+        url: 'https://fina.kyphan38.com',
+        purpose: 'Personal money log replacing spreadsheets and iOS Shortcuts, with AI insights and MoMo import.',
+        stack: 'Next.js 16.4.6, React, Firebase Auth/Admin, Cloud Functions (push reminders), node:test',
+        entrypoint: 'fina/src/app/layout.tsx & fina/src/app/page.tsx',
+        runtime: 'Vercel (sin1) | Dev port 3030 (prod preview 3060) | Firebase Functions',
+        srcFiles: 207,
+        envVars: [
+          'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+          'FIREBASE_ADMIN_PROJECT_ID',
+          'FIREBASE_ADMIN_CLIENT_EMAIL',
+          'FIREBASE_ADMIN_PRIVATE_KEY',
+          'ALLOWED_USER_EMAIL',
+          'AUTH_COOKIE_NAME',
+          'GEMINI_API_KEY'
+        ],
+        backends: [
+          'Firebase Project: kyphan38-fina-app (Firestore users/{uid}/transactions, aiUsage/{YYYY-MM})',
+          'Firebase Cloud Functions (push reminders)',
+          'Google Gemini API (AI insights)'
+        ],
+        routes: [
+          'GET /log, /summary, /history, /salary, /import, /insights, /settings',
+          'POST /api/auth/session (src/app/api/auth/session/route.ts)',
+          'POST /api/insight (src/app/api/insight/route.ts)',
+          'POST /api/momo-import (src/app/api/momo-import/route.ts)',
+          'GET /api/widget (src/app/api/widget/route.ts)'
+        ]
+      },
+      {
+        id: 'logi',
+        name: 'logi',
+        group: 'daily',
+        groupLabel: 'Daily',
+        url: 'https://logi.kyphan38.com',
+        purpose: 'Personal time log tracking daily activities, weekly targets, analytics, and mora focus ingestion.',
+        stack: 'Next.js 16.4.6, React, Recharts, Firebase Auth/Admin, Cloud Functions, node:test',
+        entrypoint: 'logi/src/app/layout.tsx & logi/src/app/page.tsx',
+        runtime: 'Vercel (sin1) | Dev port 3000 (alt 3010, prod 3061) | Firebase Functions',
+        srcFiles: 285,
+        envVars: [
+          'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+          'NEXT_PUBLIC_FIREBASE_VAPID_KEY',
+          'FIREBASE_ADMIN_PROJECT_ID',
+          'ALLOWED_USER_EMAIL',
+          'AUTH_COOKIE_NAME',
+          'GEMINI_API_KEY'
+        ],
+        backends: [
+          'Firebase Project: kyphan38-logi-app (Firestore users/{uid}/activities, aiUsage/{YYYY-MM})',
+          'Firebase Cloud Functions + Web Push (VAPID)',
+          'Google Gemini API (parse & insight)'
+        ],
+        routes: [
+          'GET /now, /day, /targets, /reminders, /history, /analytics, /settings',
+          'POST /api/auth/session (src/app/api/auth/session/route.ts)',
+          'POST /api/parse (src/app/api/parse/route.ts)',
+          'POST /api/insight (src/app/api/insight/route.ts)',
+          'POST /api/ingest/mora/live & /api/ingest/mora/routine'
+        ]
+      },
+      {
+        id: 'hodi',
+        name: 'hodi',
+        group: 'daily',
+        groupLabel: 'Daily',
+        url: 'https://hodi.kyphan38.com',
+        purpose: 'Minimal daily journal PWA talking straight to Firestore, with Gemini insights via Cloud Functions.',
+        stack: 'Next.js 16.4.6 (static export), React, Firebase Client SDK, Cloud Functions (@google/genai), node:test',
+        entrypoint: 'hodi/src/app/layout.tsx & hodi/src/app/(main)/page.tsx',
+        runtime: 'Vercel static (sin1) | Dev emu port 3040 (static out 3041/3063) | Firebase Functions',
+        srcFiles: 163,
+        envVars: [
+          'NEXT_PUBLIC_FIREBASE_API_KEY',
+          'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+          'NEXT_PUBLIC_ALLOWED_USER_EMAIL',
+          'ALLOWED_USER_EMAIL',
+          'GEMINI_API_KEY (Secret Manager in Functions)'
+        ],
+        backends: [
+          'Firebase Project: kyphan38-hodi-app (Firestore users/{uid}/entries, firestore.rules)',
+          'Firebase Cloud Functions (hodi/functions/src/index.ts)',
+          'Google Gemini API via GCP Secret Manager'
+        ],
+        routes: [
+          'GET / (src/app/(main)/page.tsx)',
+          'GET /day, /days, /review, /insight, /print, /guide, /settings',
+          'GET /login (src/app/login/page.tsx)',
+          'Cloud Functions: Gemini summaries, embeddings, semantic search'
+        ]
+      },
+      {
+        id: 'legi',
+        name: 'legi',
+        group: 'daily',
+        groupLabel: 'Daily',
+        url: 'https://legi.kyphan38.com',
+        purpose: 'Book quotes and reading thoughts PWA with direct Firestore storage and Gemini Cloud Functions.',
+        stack: 'Next.js 16.4.6 (static export), React, Firebase Client SDK, Cloud Functions (@google/genai), node:test',
+        entrypoint: 'legi/src/app/layout.tsx & legi/src/app/(main)/page.tsx',
+        runtime: 'Vercel static (sin1) | Dev emu port 3070 (emulator 8080) | Firebase Functions',
+        srcFiles: 167,
+        envVars: [
+          'NEXT_PUBLIC_FIREBASE_API_KEY',
+          'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+          'NEXT_PUBLIC_ALLOWED_USER_EMAIL',
+          'ALLOWED_USER_EMAIL',
+          'GEMINI_API_KEY'
+        ],
+        backends: [
+          'Firebase Project: kyphan38-legi-app (Firestore users/{uid}/quotes, aiUsage/{YYYY-MM})',
+          'Firebase Cloud Functions',
+          'Google Gemini API'
+        ],
+        routes: [
+          'GET / (src/app/(main)/page.tsx)',
+          'GET /capture, /inbox, /shelf, /book, /questions, /search, /slow, /year, /trash',
+          'GET /guide, /settings, /login'
+        ]
+      },
+      {
+        id: 'navi',
+        name: 'navi',
+        group: 'learn',
+        groupLabel: 'Learn',
+        url: 'https://navi.kyphan38.com',
+        purpose: 'Engineer growth companion: daily drills, course plan, technical terms, roadmap map, and interview prep.',
+        stack: 'Next.js 16.4.6 (static export), React, Firebase Client SDK, Cloud Functions (@google/genai), node:test',
+        entrypoint: 'navi/src/app/layout.tsx & navi/src/app/(main)/page.tsx',
+        runtime: 'Vercel static (sin1) | Dev emu port 3110 (emulator 8110) | Firebase Functions',
+        srcFiles: 240,
+        envVars: [
+          'NEXT_PUBLIC_FIREBASE_API_KEY',
+          'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+          'NEXT_PUBLIC_ALLOWED_USER_EMAIL',
+          'ALLOWED_USER_EMAIL'
+        ],
+        backends: [
+          'Firebase Project: kyphan38-navi-app (Firestore + aiUsage/{YYYY-MM})',
+          'Firebase Cloud Functions',
+          'Google Gemini API'
+        ],
+        routes: [
+          'GET / (src/app/(main)/page.tsx)',
+          'GET /drill, /drill/play, /learn, /basics, /map, /terms, /ask, /interview, /career, /news, /review',
+          'GET /guide, /settings, /login'
+        ]
+      },
+      {
+        id: 'noda',
+        name: 'noda',
+        group: 'learn',
+        groupLabel: 'Learn',
+        url: 'https://noda.kyphan38.com',
+        purpose: 'Language practice PWA for dictation, listening, shadowing, speaking, and flashcards.',
+        stack: 'Next.js 16.4.6 (static export), React, IndexedDB (idb), Firebase, Cloud Functions (ffmpeg + @google/genai), Vitest + Playwright',
+        entrypoint: 'noda/src/app/layout.tsx & noda/src/app/page.tsx',
+        runtime: 'Vercel static (sin1) | Dev port 3011 (e2e 3010) | Firebase Functions',
+        srcFiles: 423,
+        envVars: [
+          'NEXT_PUBLIC_FIREBASE_API_KEY',
+          'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+          'NEXT_PUBLIC_ALLOWED_USER_UID',
+          'NEXT_PUBLIC_ALLOWED_EMAIL'
+        ],
+        backends: [
+          'Firebase Project: kyphan38-noda-app (Firestore + Storage + aiUsage/{YYYY-MM})',
+          'Browser IndexedDB (offline audio/state via idb)',
+          'Cloud Functions with ffmpeg-static + Google Gemini API'
+        ],
+        routes: [
+          'GET / (src/app/page.tsx)',
+          'GET /speaking, /talk, /review, /mistakes, /guide'
+        ]
+      },
+      {
+        id: 'cogi',
+        name: 'cogi',
+        group: 'learn',
+        groupLabel: 'Learn',
+        url: 'https://cogi.kyphan38.com',
+        purpose: 'Thinking practice app with mental models, simulators, geo-strait maps, and multi-mode Gemini AI routes.',
+        stack: 'Next.js 16.4.6 (in cogi/web), React, @xyflow/react, d3-geo, Firebase Auth/Admin, @google/genai, Vitest + Playwright',
+        entrypoint: 'cogi/web/src/app/layout.tsx & cogi/web/src/proxy.ts',
+        runtime: 'Vercel (root: web, sin1) | Dev port 3020 | No Cloud Functions',
+        srcFiles: 603,
+        envVars: [
+          'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+          'ALLOWED_USER_UID',
+          'ALLOWED_USER_EMAIL',
+          'FIREBASE_ADMIN_PROJECT_ID',
+          'FIREBASE_ADMIN_PRIVATE_KEY',
+          'GEMINI_API_KEY',
+          'GEMINI_MODEL_THINKING'
+        ],
+        backends: [
+          'Firebase Project: kyphan38-cogi-app (Firestore rules in cogi/web/)',
+          'Google Gemini API (11 dedicated server-side /api/ai/* endpoints)'
+        ],
+        routes: [
+          'GET /, /simulators, /terms, /terms/review, /settings',
+          'POST /api/auth/session (web/src/app/api/auth/session/route.ts)',
+          'POST /api/ai, /api/ai/deep-dive, /api/ai/quick, /api/ai/brief, /api/ai/perspective',
+          'POST /api/ai/geo-strait, /api/ai/monthly-review, /api/ai/recommend-mode'
+        ]
+      },
+      {
+        id: 'mora',
+        name: 'mora',
+        group: 'tools',
+        groupLabel: 'Tools & Ops',
+        url: 'https://mora.kyphan38.com',
+        purpose: 'Quiet focus timer PWA (Pomodoro/sessions) with Google sign-in and Firebase sync.',
+        stack: 'Vite + React, Zustand state store, Tailwind CSS, Firebase Client SDK, Cloud Functions, Vitest',
+        entrypoint: 'mora/src/main.tsx & mora/src/App.tsx',
+        runtime: 'Vercel (sin1) | Dev port 1420 (emu 1430, preview 4173) | Firebase Functions',
+        srcFiles: 149,
+        envVars: [
+          'VITE_FIREBASE_API_KEY',
+          'VITE_FIREBASE_AUTH_DOMAIN',
+          'VITE_FIREBASE_PROJECT_ID',
+          'VITE_ALLOWED_USER_EMAIL',
+          'VITE_USE_EMULATORS'
+        ],
+        backends: [
+          'Firebase Project: kyphan38-mora-app (Firestore + Cloud Functions)',
+          'Pushes routine/live focus sessions to logi (/api/ingest/mora/*)'
+        ],
+        routes: [
+          'SPA Root: / (mora/src/main.tsx -> App.tsx)',
+          'Client-side Zustand store + Firebase real-time sync'
+        ]
+      },
+      {
+        id: 'cskills',
+        name: 'cskills',
+        group: 'tools',
+        groupLabel: 'Tools & Ops',
+        url: 'https://cskills.kyphan38.com',
+        purpose: 'Public catalog of the owner\'s Claude Code skills (symlinked from ~/.claude/skills).',
+        stack: 'Next.js 16.3.4, React, TypeScript (no Firebase, no secrets)',
+        entrypoint: 'cskills/src/app/layout.tsx & cskills/src/app/page.tsx',
+        runtime: 'Vercel (sin1) | Public static/SSR site | No DB',
+        srcFiles: 25,
+        envVars: ['None (public repository, strictly no secrets)'],
+        backends: ['Local filesystem markdown skills directory (cskills/skills/)'],
+        routes: [
+          'GET / (src/app/page.tsx)',
+          'GET /s/[name] (src/app/s/[name]/page.tsx)'
+        ]
+      },
+      {
+        id: 'arca',
+        name: 'arca',
+        group: 'learn',
+        groupLabel: 'Learn',
+        url: 'https://arca.kyphan38.com',
+        purpose: 'Personal knowledge base on technical foundations, technologies, and tools.',
+        stack: 'Docusaurus (Rspack/SWC faster preset), React, Mermaid theme, local search plugin',
+        entrypoint: 'arca/docusaurus.config.ts',
+        runtime: 'Cloudflare Worker (built from git branch docs) | Dev port 3300',
+        srcFiles: 6,
+        envVars: ['None (static documentation site)'],
+        backends: ['Git-backed Markdown/MDX docs + local search index'],
+        routes: [
+          'GET / (static Docusaurus routes + custom llms-txt plugin)'
+        ]
+      },
+      {
+        id: 'moni',
+        name: 'moni',
+        group: 'tools',
+        groupLabel: 'Tools & Ops',
+        url: 'https://github.com/kyphan38/moni',
+        purpose: 'Laptop health monitoring and workspace sign-in verification scripts for macOS and Ubuntu.',
+        stack: 'POSIX/Bash shell scripts, launchd (macOS), systemd (Linux)',
+        entrypoint: 'moni/install.sh, moni/cleanup/check-app-signin.sh',
+        runtime: 'Local macOS (launchd) & Ubuntu (systemd) | Preview port 4848',
+        srcFiles: 8,
+        envVars: ['Local shell environment'],
+        backends: ['Local OS metrics + HTTP probes to *.kyphan38.com/__/auth/handler'],
+        routes: [
+          'CLI: moni/cleanup/check-app-signin.sh',
+          'CLI: moni/install_mac.sh & moni/install_linux.sh'
+        ]
+      },
+      {
+        id: 'upkeep',
+        name: 'upkeep',
+        group: 'tools',
+        groupLabel: 'Tools & Ops',
+        url: 'Local workspace CLI',
+        purpose: 'Workspace orchestration CLI (ws status/check/smoke/deploy) and Gemini model evaluation harness.',
+        stack: 'Node.js scripts, Bash CLI (upkeep/bin/ws), TypeScript ai-evals',
+        entrypoint: 'upkeep/bin/ws',
+        runtime: 'Local macOS CLI + launchd monthly checks',
+        srcFiles: 26,
+        envVars: ['Eval Gemini API key (AI Studio project "evals")'],
+        backends: ['All 13 local git repos + Vercel CLI + Firebase CLI + Gemini Eval API'],
+        routes: [
+          'CLI: ws status | ws check [app] | ws smoke [app] | ws deploy <app>',
+          'CLI: cd upkeep/ai-evals && npm run list'
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // 2. MERMAID DIAGRAMS (CLEAN SYNTAX, LAZILY RENDERED ONLY WHEN VISIBLE)
+    // =========================================================================
+
+    const DIAGRAMS = {
+      topology: `graph TD
+  User["User Browser / PWA"]
+
+  subgraph Edge["Edge & Hosting Layer"]
+    Vercel["Vercel Edge - Region sin1"]
+    CF["Cloudflare Worker"]
+    LocalOS["Local macOS / Ubuntu"]
+  end
+
+  subgraph Control["Control Plane"]
+    Hub["hub - kyphan38.com<br/>RECOMMENDED LAB APP"]
+  end
+
+  subgraph Daily["Daily Apps - Next.js 16"]
+    Fina["fina - Money"]
+    Logi["logi - Time"]
+    Hodi["hodi - Journal"]
+    Legi["legi - Quotes"]
+  end
+
+  subgraph Learn["Learning Apps"]
+    Cogi["cogi - Thinking"]
+    Navi["navi - Career"]
+    Noda["noda - Language"]
+    Arca["arca - Docs"]
+  end
+
+  subgraph Tools["Tools & Local Ops"]
+    Mora["mora - Vite Timer"]
+    Cskills["cskills - Skills"]
+    Moni["moni - Shell Ops"]
+    Upkeep["upkeep - ws CLI & Evals"]
+  end
+
+  subgraph Data["Cloud Data & External APIs"]
+    FBAuth["Firebase Auth<br/>/__/auth/* Proxy"]
+    Firestore["Cloud Firestore<br/>Per-App Projects + errors + aiUsage"]
+    Functions["Firebase Cloud Functions"]
+    BQ["GCP BigQuery<br/>BILLING_TABLE"]
+    Gemini["Google Gemini API"]
+    GitHub["GitHub REST API<br/>Actions & Deploys"]
+  end
+
+  User --> Vercel
+  User --> CF
+  User --> LocalOS
+
+  Vercel --> Hub
+  Vercel --> Fina
+  Vercel --> Logi
+  Vercel --> Hodi
+  Vercel --> Legi
+  Vercel --> Cogi
+  Vercel --> Navi
+  Vercel --> Noda
+  Vercel --> Mora
+  Vercel --> Cskills
+  CF --> Arca
+  LocalOS --> Moni
+  LocalOS --> Upkeep
+
+  Hub --> FBAuth
+  Hub --> Firestore
+  Hub --> BQ
+  Hub --> GitHub
+
+  Fina --> Firestore
+  Fina --> Gemini
+  Logi --> Firestore
+  Logi --> Gemini
+  Cogi --> Firestore
+  Cogi --> Gemini
+  Hodi --> Functions
+  Legi --> Functions
+  Navi --> Functions
+  Noda --> Functions
+  Mora --> Firestore
+  Mora -.-> Logi
+  Functions --> Firestore
+  Functions --> Gemini
+  Upkeep --> Gemini
+
+  style Hub fill:#064e3b,stroke:#10b981,stroke-width:2px,color:#ecfdf5
+  style Edge fill:#111827,stroke:#334155,color:#94a3b8
+  style Control fill:#0f172a,stroke:#10b981,color:#a7f3d0
+  style Daily fill:#0f172a,stroke:#38bdf8,color:#bae6fd
+  style Learn fill:#0f172a,stroke:#818cf8,color:#c7d2fe
+  style Tools fill:#0f172a,stroke:#f59e0b,color:#fde68a
+  style Data fill:#111827,stroke:#475569,color:#cbd5e1`,
+
+      erDiagram: `erDiagram
+  HUB_ERRORS {
+    string docId PK "YYYY-MM-DD-app-hash"
+    string app "known app name"
+    string message "clipped 500 chars"
+    string stack "clipped 2000 chars"
+    string path "pathname without query"
+    number count "atomic FieldValue.increment"
+    number last "epoch ms"
+    timestamp expireAt "Firestore TTL 14 days"
+  }
+
+  APP_AI_USAGE {
+    string month PK "YYYY-MM doc in 7 apps"
+    number usd "accumulated USD"
+    number calls "total Gemini calls"
+  }
+
+  DAILY_COLLECTIONS {
+    string uid PK "users doc id"
+    string fina_tx "users/uid/transactions"
+    string hodi_entry "users/uid/entries"
+    string legi_quote "users/uid/quotes"
+    string logi_act "users/uid/activities"
+  }
+
+  BIGQUERY_BILLING {
+    date day "Asia/Ho_Chi_Minh"
+    string service "GCP service description"
+    string project "project id and name"
+    string sku "SKU description"
+    float net "cost plus credits"
+    float rate "currency conversion rate"
+  }
+
+  HUB_MEMORY_CACHE {
+    string route PK "/api/health /api/costs /api/today"
+    number at "timestamp ms"
+    number ttl_ms "30m / 60m / 1m"
+    json body "cached response payload"
+  }
+
+  HUB_ERRORS ||--o{ HUB_MEMORY_CACHE : "readErrors() cached 30m"
+  APP_AI_USAGE ||--o{ HUB_MEMORY_CACHE : "readAiUsage() cached 60m"
+  BIGQUERY_BILLING ||--o{ HUB_MEMORY_CACHE : "readBilling() cached 60m"
+  DAILY_COLLECTIONS ||--o{ HUB_MEMORY_CACHE : "readDays() cached 1m"`,
+
+      sequenceDiagram: `sequenceDiagram
+  autonumber
+  participant Browser as Browser /health<br/>hub/src/app/health/page.tsx
+  participant FBClient as Firebase Auth SDK<br/>hub/src/lib/firebase.ts
+  participant Route as GET /api/health<br/>hub/src/app/api/health/route.ts
+  participant Guard as verifyOwner()<br/>hub/src/lib/costs/sources.ts
+  participant Sources as readHealth() + readErrors()<br/>hub/src/lib/health/sources.ts
+  participant Ext as GitHub API + Live URLs + Firestore
+  participant Pure as summarize()<br/>hub/src/lib/health/summary.ts
+  participant View as HealthView<br/>hub/src/components/HealthView.tsx
+
+  Browser->>FBClient: auth.currentUser.getIdToken()
+  FBClient-->>Browser: Signed Firebase JWT
+  Browser->>Route: GET /api/health (Authorization: Bearer JWT)
+  Route->>Guard: verifyOwner(authHeader)
+  Guard-->>Route: true (verified email == ALLOWED_USER_EMAIL)
+  Note over Route: Check in-memory cache (TTL_MS = 30 min)<br/>Bypass if ?fresh=1
+  Route->>Sources: Promise.all([readHealth(), readErrors(now)])
+  Sources->>Ext: Parallel fetch (10s timeout) + Firestore query
+  Ext-->>Sources: CI runs, Deploy state, HTTP codes, 7d errors
+  Sources-->>Route: AppInput[] and ErrorRow[]
+  Route->>Pure: summarize(inputs)
+  Pure-->>Route: Row[] with worst() level (ok/warn/fail)
+  Route-->>Browser: 200 JSON { rows, errors, fetchedAt }
+  Browser->>View: Pass data prop + onRefresh callback
+  View-->>Browser: Render Ops Health Table & 7-Day Errors`,
+
+      authFlow: `sequenceDiagram
+  autonumber
+  participant Browser as Browser / PWA<br/>hub/src/lib/firebase.ts
+  participant Proxy as Next.js Rewrite<br/>hub/next.config.ts
+  participant Google as Google OIDC IdP<br/>(2FA enforced here)
+  participant FBAuth as Firebase Auth<br/>kyphan38-hub-app
+  participant API as GET /api/health<br/>hub/src/app/api/health/route.ts
+  participant Guard as verifyOwner()<br/>hub/src/lib/costs/sources.ts
+
+  Browser->>Proxy: signInWithPopup / signInWithRedirect<br/>via /__/auth/handler (first-party cookie)
+  Proxy->>FBAuth: Reverse proxy to firebaseapp.com/__/auth/*
+  FBAuth->>Google: OAuth2 / OIDC Authorization Code flow
+  Google-->>FBAuth: OIDC ID Token (Google 2FA checked by IdP)
+  FBAuth-->>Browser: Firebase User + ID Token (stored in IndexedDB)
+  Note over Browser: Future App-Level MFA Hook:<br/>multiFactor(user).enroll / resolveSignIn<br/>in hub/src/lib/firebase.ts
+  Browser->>API: GET /api/health<br/>Authorization: Bearer Firebase_JWT
+  Note over API: Future Edge Middleware Hook:<br/>Add hub/src/proxy.ts (like cogi/web/src/proxy.ts)<br/>for centralized JWT + CORS + Rate-Limit
+  API->>Guard: verifyOwner(req.headers.get("authorization"))
+  Guard->>FBAuth: adminAuth.verifyIdToken(token, checkRevoked=true)
+  FBAuth-->>Guard: Decoded JWT { email, email_verified }
+  Note over Guard: Future MFA Enforcement Hook:<br/>Verify decoded.firebase.sign_in_second_factor<br/>in hub/src/lib/costs/sources.ts
+  Guard-->>API: true if email == ALLOWED_USER_EMAIL
+  API-->>Browser: 200 JSON (or 401 Unauthorized)`
+    };
+
+    // =========================================================================
+    // 3. 5-STAGE LEARNING ROADMAP DATA (FOR LAB APP: hub)
+    // =========================================================================
+
+    const STAGES = [
+      {
+        id: 'stage-1',
+        num: 1,
+        title: 'Runtime, Topology & Config',
+        subtitle: 'Boot sequence, env vars, reverse-proxy rewrites, and directory layout',
+        objective:
+          'Infra -> Dev lens: Treat hub like a Linux service daemon. Before reading business logic, inspect its systemd unit (package.json), Nginx reverse-proxy rules (next.config.ts), secret config (.env.example), and directory boundaries.',
+        files: [
+          'hub/package.json',
+          'hub/next.config.ts',
+          'hub/.env.example',
+          'hub/src/app/layout.tsx',
+          'hub/src/lib/apps.ts'
+        ],
+        highlights: [
+          {
+            label: 'Runtime & Scripts',
+            text: 'Node 24.x (engines.node). "npm run dev -- -p 3060" boots the local dev server; "npm test" runs native Node test runner (node --test test/*.test.ts) with TZ=Asia/Ho_Chi_Minh.'
+          },
+          {
+            label: 'Reverse Proxy in Code',
+            text: 'hub/next.config.ts rewrites /__/auth/:path* to https://<project>.firebaseapp.com/__/auth/:path* so Safari does not block Google Sign-In as third-party cookies. Identical to Nginx proxy_pass.'
+          },
+          {
+            label: 'Zero-Magic Layout',
+            text: 'src/app/ holds HTTP routes & pages, src/components/ holds UI, src/lib/<domain>/sources.ts holds network/DB I/O, and src/lib/<domain>/summary.ts holds pure deterministic functions.'
+          }
+        ],
+        diagramId: null,
+        prompt: `I am a System/Infra/DevOps engineer learning to read application code. Act as my tutor: explain concisely using Infra/DevOps analogies, clearly trace Input -> Processing -> Output, and ABSOLUTELY DO NOT modify any of my code files.
+
+Let's study Stage 1 (Runtime, Topology & Config) of the "hub" app using these real files:
+- hub/package.json
+- hub/next.config.ts
+- hub/.env.example
+- hub/src/app/layout.tsx
+
+Please explain:
+1. How Next.js boots and routes requests compared to Nginx + a backend service.
+2. Why next.config.ts proxies /__/auth/:path* and what breaks if that rewrite fails.
+3. The difference between NEXT_PUBLIC_* env vars and server-only secrets like HUB_COSTS_SA.`,
+        microLab:
+          'Open a terminal in hub/. Run "npm run check" (typecheck + unit tests) and inspect how fast node:test finishes. Then curl "https://kyphan38.com/__/auth/handler?apiKey=check" with "curl -I" to see the next.config.ts reverse proxy working live.',
+        checkpoints: [
+          'Why is HUB_COSTS_SA NOT prefixed with NEXT_PUBLIC_, and what would happen if someone accidentally renamed it to NEXT_PUBLIC_HUB_COSTS_SA?',
+          'In hub/src/app/layout.tsx, what is the role of <ErrorReporter /> and why is it mounted in the root layout instead of individual pages?'
+        ]
+      },
+      {
+        id: 'stage-2',
+        num: 2,
+        title: 'Data Model & State',
+        subtitle: 'Cross-project Firestore collections, BigQuery billing, in-memory TTL cache, and client state',
+        objective:
+          'Infra -> Dev lens: Map every place where state lives (persistent DB vs ephemeral RAM vs browser storage). hub has no SQL migrations of its own - it reads 7 other Firebase projects, queries BigQuery, writes 1 TTL-backed Firestore collection (errors), and caches results in RAM.',
+        files: [
+          'hub/src/lib/errors/report.ts',
+          'hub/src/lib/costs/sources.ts',
+          'hub/src/lib/today/sources.ts',
+          'hub/src/lib/health/sources.ts',
+          'hub/src/lib/firebase.ts'
+        ],
+        highlights: [
+          {
+            label: 'Write Store (Firestore TTL)',
+            text: 'hub writes only to its own Firestore collection "errors/{YYYY-MM-DD-app-hash}" with an expireAt timestamp set 14 days ahead (KEEP_DAYS = 14) so Firestore garbage-collects old logs automatically.'
+          },
+          {
+            label: 'Cross-Project Read Plane',
+            text: 'adminApp() in hub/src/lib/costs/sources.ts decodes base64 HUB_COSTS_SA once and opens named Firebase Admin connections to kyphan38-<app>-app for aiUsage/{YYYY-MM} and daily activity collections.'
+          },
+          {
+            label: 'Ephemeral Server RAM Cache',
+            text: 'Each API route keeps a module-level "let cache = { at, body }" (30 min for /api/health, 60 min for /api/costs, 60 sec for /api/today) to protect GitHub and BigQuery quotas.'
+          }
+        ],
+        diagramId: 'erDiagram',
+        diagramTitle: 'Data & State Relationship Map (Firestore + BigQuery + In-Memory Cache)',
+        prompt: `I am a System/Infra/DevOps engineer learning to read application code. Act as my tutor: explain concisely using Infra/DevOps analogies, clearly trace Input -> Processing -> Output, and ABSOLUTELY DO NOT modify any of my code files.
+
+Let's study Stage 2 (Data Model & State) of the "hub" app using these real files:
+- hub/src/lib/errors/report.ts (reportId, parseReport, KEEP_DAYS)
+- hub/src/lib/costs/sources.ts (adminApp, readBilling, readAiUsage)
+- hub/src/lib/today/sources.ts (READERS, readDays)
+- hub/src/lib/firebase.ts (createAuth, indexedDBLocalPersistence)
+
+Please explain:
+1. How adminApp() manages multiple Firebase project connections like a connection pool.
+2. How reportId() deduplicates repeated browser errors into a single Firestore document per day.
+3. Why the in-memory "let cache" in route.ts behaves differently on Vercel serverless instances compared to Redis.`,
+        microLab:
+          'Read hub/src/lib/today/sources.ts lines 29-70. Trace which exact Firestore collection path hub reads from fina, hodi, legi, and logi. Compare those 4 paths against the contract checks in hub/src/shared/contracts/hub-today.ts.',
+        checkpoints: [
+          'If fina renames its subcollection from "users/{uid}/transactions" to "users/{uid}/ledger", what happens to hub\'s /api/today response, and does it crash the other 3 apps?',
+          'In hub/src/app/api/health/route.ts, why does the server still work if Vercel cold-starts a fresh container and "let cache" resets to null?'
+        ]
+      },
+      {
+        id: 'stage-3',
+        num: 3,
+        title: 'Trace 1 Golden Path (End-to-End)',
+        subtitle: 'Request lifecycle of /health -> GET /api/health -> live HTTP probes + CI -> rendered table',
+        objective:
+          'Infra -> Dev lens: Follow one packet from browser click to backend fan-out and back to pixels on screen. This is the exact equivalent of tracing a curl request through an API gateway, auth middleware, upstream collectors, and a JSON formatter.',
+        files: [
+          'hub/src/app/health/page.tsx',
+          'hub/src/app/api/health/route.ts',
+          'hub/src/lib/health/sources.ts',
+          'hub/src/lib/health/summary.ts',
+          'hub/src/components/HealthView.tsx'
+        ],
+        highlights: [
+          {
+            label: '1. Auth & Fetch (Client)',
+            text: 'HealthPage (page.tsx) waits for onAuthStateChanged(auth, setUser), calls auth.currentUser.getIdToken(), and sends GET /api/health with "Authorization: Bearer <token>".'
+          },
+          {
+            label: '2. Gatekeeper & Parallel Fan-Out (Server)',
+            text: 'GET() in api/health/route.ts runs verifyOwner(), checks TTL_MS (30 min) unless ?fresh=1, then executes Promise.all([readHealth(), readErrors(now)]).'
+          },
+          {
+            label: '3. Pure Aggregation & Render',
+            text: 'summarize(inputs) in summary.ts computes worst([ci, deploy, live]) per app with zero I/O. HealthView.tsx renders the resulting JSON rows and 7-day errors.'
+          }
+        ],
+        diagramId: 'sequenceDiagram',
+        diagramTitle: 'Golden Path Sequence: /health Page to External Probes & Back',
+        prompt: `I am a System/Infra/DevOps engineer learning to read application code. Act as my tutor: explain concisely using Infra/DevOps analogies, clearly trace Input -> Processing -> Output, and ABSOLUTELY DO NOT modify any of my code files.
+
+Let's trace Stage 3 (Golden Path End-to-End) for the /health feature across these real files:
+1. hub/src/app/health/page.tsx (HealthPage, load)
+2. hub/src/app/api/health/route.ts (GET)
+3. hub/src/lib/health/sources.ts (readHealth, probe, gh, readErrors)
+4. hub/src/lib/health/summary.ts (summarize, liveCell, worst)
+5. hub/src/components/HealthView.tsx (HealthView)
+
+Walk me step-by-step from the moment the browser loads /health to the final DOM render. Point out where execution crosses from browser to server and back.`,
+        microLab:
+          'Open hub/src/lib/health/sources.ts and look at APPS (lines 9-22). Pick "fina" and manually run the same two HTTP probes from your terminal using "curl -i -s -o /dev/null -w \"%{http_code}\\n\"" without following redirects, verifying you get 307 on / and 200 on /__/auth/handler?apiKey=check.',
+        checkpoints: [
+          'What happens in hub/src/app/api/health/route.ts when the user clicks the "refresh" button in HealthView.tsx? Which query parameter bypasses the 30-minute cache?',
+          'Why does hub/src/lib/health/summary.ts not import firebase-admin or call fetch()? How does that design make hub/test/health.test.ts run without network access?'
+        ]
+      },
+      {
+        id: 'stage-4',
+        num: 4,
+        title: 'Code Anatomy & 4 Risk Zones',
+        subtitle: 'Production failure modes: Auth/Origin gates, DB writes, external API loops/timeouts, and try/catch',
+        objective:
+          'Infra -> Dev lens: Every production outage lives in one of 4 zones: authentication/perimeter, state mutation, outbound network calls, or error handling. Audit all 4 zones directly in hub\'s code.',
+        files: [
+          'hub/src/lib/costs/sources.ts',
+          'hub/src/app/api/errors/route.ts',
+          'hub/src/lib/health/sources.ts',
+          'hub/src/shared/errors/reportErrors.ts',
+          'hub/src/app/api/costs/route.ts'
+        ],
+        highlights: [
+          {
+            label: 'Risk Zone 1: Auth, Origin & Rate Limit',
+            text: 'verifyOwner() calls verifyIdToken(token, true) with revocation checking + email_verified === true. POST /api/errors has no user token (browser beacon), so it guards with allowedOrigin() regex + LIMIT_PER_MIN = 30 sliding window.'
+          },
+          {
+            label: 'Risk Zone 2: DB Write & Mutation',
+            text: 'POST /api/errors calls db.collection("errors").doc(reportId(report, now)).set({ ...report, count: FieldValue.increment(1), last: now, expireAt }, { merge: true }). Atomic upsert prevents race conditions.'
+          },
+          {
+            label: 'Risk Zone 3: Outbound Loops & Timeouts',
+            text: 'readHealth() fans out over 12 apps with Promise.all(). Both gh() and probe() enforce AbortSignal.timeout(10_000) and probe() sets redirect: "manual" + cache: "no-store" so hung upstreams cannot stall the route forever.'
+          },
+          {
+            label: 'Risk Zone 4: try/catch & Error Handling',
+            text: 'Notice deliberate partial degradation: readAiUsage() catches per-app failures into failed[] instead of crashing /api/costs; probe() catches network errors as got: 0; verifyOwner() logs console.warn and returns false (fail-closed).'
+          }
+        ],
+        diagramId: null,
+        prompt: `I am a System/Infra/DevOps engineer learning to read application code. Act as my tutor: explain concisely using Infra/DevOps analogies, clearly trace Input -> Processing -> Output, and ABSOLUTELY DO NOT modify any of my code files.
+
+Let's audit Stage 4 (4 Production Risk Zones) in "hub" using these real files:
+1. Auth/Perimeter: verifyOwner() in hub/src/lib/costs/sources.ts AND allowedOrigin() + rate limit in hub/src/app/api/errors/route.ts
+2. DB Write: POST() in hub/src/app/api/errors/route.ts (set with merge:true, FieldValue.increment, expireAt)
+3. Outbound Loops/Timeouts: readHealth(), gh(), probe() in hub/src/lib/health/sources.ts
+4. Error Handling: try/catch blocks in hub/src/app/api/costs/route.ts and hub/src/lib/health/sources.ts
+
+For each of the 4 risk zones, explain: what could go wrong in production, what safeguard the code currently has, and one edge case or limitation an SRE should watch out for.`,
+        microLab:
+          'Inspect hub/src/app/api/errors/route.ts and hub/src/lib/errors/report.ts. Trace what HTTP status code (403, 429, 400, 204) is returned for: (a) an unknown Origin header, (b) the 31st request in 60 seconds, (c) a payload > 8,000 bytes, and (d) a valid error report.',
+        checkpoints: [
+          'In hub/src/lib/health/sources.ts, what would happen if AbortSignal.timeout(10_000) were removed and one subdomain silently dropped TCP packets?',
+          'Why does POST /api/errors use { merge: true } together with FieldValue.increment(1) instead of reading the document first, adding 1 in JS, and writing it back?'
+        ]
+      },
+      {
+        id: 'stage-5',
+        num: 5,
+        title: 'Hands-On Poke & Patch',
+        subtitle: '3 progressive exercises on an isolated git branch (no pre-written code solutions)',
+        objective:
+          'Infra -> Dev lens: You only truly own a service after you safely change it, break a test, fix it, and verify the diff. Create a throwaway branch in hub (git checkout -b lab/hub-practice) and complete these 3 tasks without pushing to main.',
+        files: [
+          'hub/test/health.test.ts',
+          'hub/test/errors.test.ts',
+          'hub/src/lib/health/summary.ts',
+          'hub/src/lib/errors/report.ts',
+          'hub/src/app/api/health/route.ts'
+        ],
+        highlights: [
+          {
+            label: 'Exercise 1 (Easy - Pure Logic & Test)',
+            text: 'In hub/test/health.test.ts, add a new test verifying how liveCell() handles a network timeout (got: 0) and how summarize() escalates a single "warn" cell when all other cells are "ok". Run "npm test" to confirm green, then intentionally break an assertion to see node:test failure output.'
+          },
+          {
+            label: 'Exercise 2 (Medium - Input Validation)',
+            text: 'In hub/src/lib/errors/report.ts, examine parseReport() and allowedOrigin(). Add unit tests in hub/test/errors.test.ts covering edge cases: HTTP (non-HTTPS) origin, spoofed suffix like "https://kyphan38.com.evil.com", and a path containing "?token=secret" to confirm query stripping.'
+          },
+          {
+            label: 'Exercise 3 (Hard - Small Feature Patch)',
+            text: 'In hub/src/lib/health/summary.ts, inspect ago(iso, now). Decide how it should behave if an upstream clock skew makes iso slightly in the future or invalid (NaN). Update ago(), add regression tests in hub/test/health.test.ts, and run "npm run check". When finished, inspect "git diff" and delete your lab branch.'
+          }
+        ],
+        diagramId: null,
+        prompt: `I am a System/Infra/DevOps engineer learning to read application code. Act as my tutor: explain concisely using Infra/DevOps analogies, clearly trace Input -> Processing -> Output, and ABSOLUTELY DO NOT modify any of my code files.
+
+I am working on Stage 5 (Hands-On Poke & Patch) on a local git branch "lab/hub-practice" inside hub/.
+Files I am editing:
+- hub/test/health.test.ts
+- hub/test/errors.test.ts
+- hub/src/lib/health/summary.ts
+- hub/src/lib/errors/report.ts
+
+Do NOT write the full solution code for me. Instead:
+1. Give me a step-by-step checklist for Exercise 1, 2, or 3 (I will tell you which one I am on).
+2. If I paste my git diff or test error output, review it like a senior engineer and give me hints rather than rewriting it for me.`,
+        microLab:
+          'In hub/, run "git status" to confirm a clean tree, create "git checkout -b lab/hub-practice", complete Exercise 1, run "npm run check", review "git diff", and switch back with "git checkout main && git branch -D lab/hub-practice" when done.',
+        checkpoints: [
+          'What is the difference between running "npm test" vs "npm run check" in hub/package.json, and which bugs does TypeScript (tsc --noEmit) catch before tests even execute?',
+          'When you finished Exercise 2, did allowedOrigin() already reject "https://kyphan38.com.evil.com"? Explain why based on the regex anchors (^ and $) in hub/src/lib/errors/report.ts.'
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // 4. INFRA-TO-DEV CHEAT SHEET (10 REAL CONSTRUCTS FROM hub)
+    // =========================================================================
+
+    const CHEAT_SHEET = [
+      {
+        concept: 'next.config.ts rewrites()',
+        infra: 'Nginx proxy_pass / HAProxy backend route',
+        usage: 'Forwards /__/auth/:path* on kyphan38.com to Firebase Auth host so Safari treats OAuth cookies as first-party.',
+        file: 'hub/next.config.ts'
+      },
+      {
+        concept: "'use client' vs import 'server-only'",
+        infra: 'Public DMZ / Edge vs Private VPC Subnet',
+        usage: 'Build-time firewall: prevents browser bundles from ever importing HUB_COSTS_SA, BigQuery, or firebase-admin.',
+        file: 'hub/src/lib/costs/sources.ts'
+      },
+      {
+        concept: 'Route Handler (export async function GET/POST)',
+        infra: 'Stateless HTTP microservice endpoint / CGI handler',
+        usage: 'Handles HTTP requests directly at /api/health, /api/costs, /api/today, and /api/errors without a separate Express server.',
+        file: 'hub/src/app/api/health/route.ts'
+      },
+      {
+        concept: 'Promise.all(array.map(async ...))',
+        infra: 'Parallel xargs -P / Ansible concurrent fan-out',
+        usage: 'Probes all 12 apps and reads 7 Firebase projects concurrently instead of waiting sequentially for each network RTT.',
+        file: 'hub/src/lib/health/sources.ts'
+      },
+      {
+        concept: 'AbortSignal.timeout(10_000)',
+        infra: 'curl --max-time 10 / systemd TimeoutStartSec',
+        usage: 'Hard 10-second watchdog on every GitHub API call and live HTTP probe so a dead upstream cannot hang the serverless function.',
+        file: 'hub/src/lib/health/sources.ts'
+      },
+      {
+        concept: 'Module-level let cache + TTL_MS',
+        infra: 'Local Varnish / Nginx proxy_cache with max-age',
+        usage: 'Caches upstream responses in container RAM (30m for /api/health, 60m for /api/costs, 60s for /api/today) to protect API quotas.',
+        file: 'hub/src/app/api/health/route.ts'
+      },
+      {
+        concept: 'Pure Functions (summary.ts) vs I/O (sources.ts)',
+        infra: 'Stateless jq/awk filter vs network daemon',
+        usage: 'Keeps business rules (worst(), liveCell(), summarize()) deterministic and zero-I/O so node:test runs them offline in milliseconds.',
+        file: 'hub/src/lib/health/summary.ts'
+      },
+      {
+        concept: 'React useState & useEffect',
+        infra: 'In-memory daemon state + inotify/event reconcile loop',
+        usage: 'HealthPage stores user/data/error state and triggers load() whenever Firebase onAuthStateChanged emits a new auth state.',
+        file: 'hub/src/app/health/page.tsx'
+      },
+      {
+        concept: 'FieldValue.increment(1) & { merge: true }',
+        infra: 'Atomic Prometheus Counter.inc() / SQL UPSERT',
+        usage: 'Safely increments repeated browser error counts in Firestore without read-modify-write race conditions across concurrent requests.',
+        file: 'hub/src/app/api/errors/route.ts'
+      },
+      {
+        concept: 'navigator.sendBeacon(..., text/plain)',
+        infra: 'Fire-and-forget UDP Syslog / StatsD packet',
+        usage: 'Ships uncaught browser errors to https://kyphan38.com/api/errors asynchronously without blocking page unload or triggering CORS preflight.',
+        file: 'hub/src/shared/errors/reportErrors.ts'
+      }
+    ];
+
+    // =========================================================================
+    // 5. STATE, CLIPBOARD (WITH file:// FALLBACK), AND MERMAID LAZY RENDERING
+    // =========================================================================
+
+    const STORAGE_KEY = 'ws_app_hub_learning_progress_v1';
+    let currentTab = 'topology';
+    let currentFilter = 'all';
+    let topologyZoom = 1.0;
+    const renderedDiagrams = new Set();
+
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'dark',
+      securityLevel: 'loose',
+      fontFamily: '-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif',
+      themeVariables: {
+        darkMode: true,
+        background: '#090c11',
+        primaryColor: '#1e293b',
+        primaryTextColor: '#e2e8f0',
+        primaryBorderColor: '#38bdf8',
+        lineColor: '#64748b',
+        secondaryColor: '#121721',
+        tertiaryColor: '#0f172a'
+      }
+    });
+
+    async function renderMermaidInto(containerId, diagramKey) {
+      if (renderedDiagrams.has(containerId)) return;
+      const el = document.getElementById(containerId);
+      if (!el || el.offsetParent === null) return; // Never render while hidden
+      const code = DIAGRAMS[diagramKey];
+      if (!code) return;
+      try {
+        const uniqueId = 'mmd-' + containerId + '-' + Date.now();
+        const { svg } = await mermaid.render(uniqueId, code);
+        el.innerHTML = svg;
+        renderedDiagrams.add(containerId);
+      } catch (err) {
+        el.innerHTML =
+          '<div class="rounded border border-rose-500/40 bg-rose-950/30 p-3 font-mono text-xs text-rose-300">Mermaid render error: ' +
+          escapeHtml(String(err)) +
+          '</div>';
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Clipboard helper with reliable fallback for file:// protocol
+    function copyText(text, label = 'Copied to clipboard') {
+      const done = () => showToast(label);
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+
+    function fallbackCopy(text, onDone) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        onDone();
+      } catch {
+        showToast('Copy failed - please select and copy manually');
+      }
+      document.body.removeChild(ta);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0', 'translate-y-4');
+      t.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        t.classList.add('opacity-0', 'translate-y-4');
+        t.classList.remove('opacity-100', 'translate-y-0');
+      }, 1800);
+    }
+
+    // =========================================================================
+    // 6. TAB NAVIGATION & ZOOM CONTROLS
+    // =========================================================================
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+      document.getElementById('tab-' + tab).classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach((b) => {
+        b.classList.remove('bg-sky-500/15', 'text-sky-300', 'border-sky-500/30');
+        b.classList.add('text-slate-400', 'border-transparent');
+        b.setAttribute('aria-selected', 'false');
+      });
+      const activeBtn = document.getElementById('tab-btn-' + tab);
+      activeBtn.classList.add('bg-sky-500/15', 'text-sky-300', 'border-sky-500/30');
+      activeBtn.classList.remove('text-slate-400', 'border-transparent');
+      activeBtn.setAttribute('aria-selected', 'true');
+
+      if (tab === 'topology') {
+        requestAnimationFrame(() => renderMermaidInto('mermaid-topology', 'topology'));
+      } else if (tab === 'roadmap') {
+        requestAnimationFrame(() => renderVisibleStageDiagrams());
+      } else if (tab === 'devops') {
+        requestAnimationFrame(() => renderMermaidInto('mermaid-auth-flow', 'authFlow'));
+      }
+    }
+
+    function zoomTopology(delta) {
+      topologyZoom = Math.min(2.0, Math.max(0.5, +(topologyZoom + delta).toFixed(2)));
+      applyTopologyZoom();
+    }
+
+    function resetTopologyZoom() {
+      topologyZoom = 1.0;
+      applyTopologyZoom();
+    }
+
+    function applyTopologyZoom() {
+      const wrap = document.getElementById('topology-zoom-wrapper');
+      wrap.style.transform = `scale(${topologyZoom})`;
+      document.getElementById('topology-zoom-label').textContent = Math.round(topologyZoom * 100) + '%';
+    }
+
+    // =========================================================================
+    // 7. TAB 1: APP INVENTORY & DRAWER
+    // =========================================================================
+
+    function filterApps(group) {
+      currentFilter = group;
+      document.querySelectorAll('.filter-btn').forEach((btn) => {
+        const active = btn.dataset.filter === group;
+        btn.className = active
+          ? 'filter-btn rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300'
+          : 'filter-btn rounded-md border border-border bg-panel px-2.5 py-1 text-xs font-medium text-slate-400 hover:text-slate-200';
+      });
+      renderAppInventory();
+    }
+
+    function renderAppInventory() {
+      const grid = document.getElementById('app-inventory-grid');
+      const items = currentFilter === 'all' ? APPS : APPS.filter((a) => a.group === currentFilter);
+      grid.innerHTML = items
+        .map((app) => {
+          const isRec = app.recommended;
+          return `
+            <button
+              type="button"
+              onclick="openDrawer('${app.id}')"
+              class="group flex flex-col justify-between rounded-xl border ${
+                isRec
+                  ? 'border-emerald-500/50 bg-emerald-950/20 hover:border-emerald-400'
+                  : 'border-border bg-panel hover:border-sky-500/50 hover:bg-panelHover'
+              } p-4 text-left transition"
+            >
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono text-sm font-semibold text-slate-100 group-hover:text-sky-300">${escapeHtml(app.name)}</span>
+                    ${
+                      isRec
+                        ? '<span class="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">RECOMMENDED LAB</span>'
+                        : ''
+                    }
+                  </div>
+                  <span class="rounded border border-border bg-bg px-2 py-0.5 font-mono text-[11px] text-slate-400">${escapeHtml(app.groupLabel)}</span>
+                </div>
+                <p class="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-300">${escapeHtml(app.purpose)}</p>
+              </div>
+              <div class="mt-4 flex items-center justify-between border-t border-border/60 pt-2.5 font-mono text-[11px] text-slate-400">
+                <span>${app.srcFiles} files</span>
+                <span class="text-sky-400 group-hover:translate-x-0.5 transition">Inspect -&gt;</span>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    function openDrawer(appId) {
+      const app = APPS.find((a) => a.id === appId);
+      if (!app) return;
+      const content = document.getElementById('drawer-content');
+      content.innerHTML = `
+        <div class="flex items-start justify-between gap-4 border-b border-border pb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="font-mono text-lg font-bold text-slate-100">${escapeHtml(app.name)}</h3>
+              ${
+                app.recommended
+                  ? '<span class="rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">RECOMMENDED LAB APP</span>'
+                  : ''
+              }
+            </div>
+            <p class="mt-1 font-mono text-xs text-sky-400">${escapeHtml(app.url)}</p>
+          </div>
+          <button
+            type="button"
+            onclick="closeDrawer()"
+            class="rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-slate-400 hover:text-slate-100"
+          >
+            Close (Esc)
+          </button>
+        </div>
+
+        <div class="mt-5 space-y-5 text-xs">
+          <div>
+            <div class="font-semibold uppercase tracking-wider text-slate-400">Purpose</div>
+            <p class="mt-1 text-sm leading-relaxed text-slate-200">${escapeHtml(app.purpose)}</p>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 rounded-lg border border-border bg-bg/60 p-3.5">
+            <div>
+              <span class="text-slate-400">Language / Framework:</span>
+              <div class="mt-0.5 font-mono text-slate-200">${escapeHtml(app.stack)}</div>
+            </div>
+            <div>
+              <span class="text-slate-400">Entrypoint:</span>
+              <div class="mt-0.5 font-mono text-sky-300">${escapeHtml(app.entrypoint)}</div>
+            </div>
+            <div>
+              <span class="text-slate-400">Port / Runtime:</span>
+              <div class="mt-0.5 font-mono text-amber-300">${escapeHtml(app.runtime)}</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="font-semibold uppercase tracking-wider text-slate-400">Key .env Variables</div>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              ${app.envVars
+                .map(
+                  (v) =>
+                    `<span class="rounded border border-border bg-bg px-2 py-1 font-mono text-[11px] text-slate-300">${escapeHtml(v)}</span>`
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <div>
+            <div class="font-semibold uppercase tracking-wider text-slate-400">Connected DBs & External APIs</div>
+            <ul class="mt-2 space-y-1.5">
+              ${app.backends
+                .map(
+                  (b) =>
+                    `<li class="flex items-start gap-2 text-slate-300"><span class="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span><span>${escapeHtml(b)}</span></li>`
+                )
+                .join('')}
+            </ul>
+          </div>
+
+          <div>
+            <div class="font-semibold uppercase tracking-wider text-slate-400">Main Routes / Endpoints</div>
+            <div class="mt-2 space-y-1.5">
+              ${app.routes
+                .map(
+                  (r) =>
+                    `<div class="flex items-center justify-between gap-2 rounded border border-border bg-bg px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
+                      <span class="break-all">${escapeHtml(r)}</span>
+                    </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+
+          ${
+            app.recommended
+              ? `<div class="pt-2">
+                  <button
+                    type="button"
+                    onclick="closeDrawer(); switchTab('roadmap');"
+                    class="w-full rounded-lg bg-emerald-500 py-2.5 text-center text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                  >
+                    Start 5-Stage Learning Roadmap for hub -&gt;
+                  </button>
+                </div>`
+              : ''
+          }
+        </div>
+      `;
+      document.getElementById('drawer-backdrop').classList.remove('hidden');
+      document.getElementById('app-drawer').classList.remove('hidden');
+    }
+
+    function closeDrawer() {
+      document.getElementById('drawer-backdrop').classList.add('hidden');
+      document.getElementById('app-drawer').classList.add('hidden');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeDrawer();
+    });
+
+    // =========================================================================
+    // 8. TAB 2: 5-STAGE ROADMAP & LOCALSTORAGE PROGRESS
+    // =========================================================================
+
+    function loadProgress() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      } catch {
+        return {};
+      }
+    }
+
+    function saveProgress(state) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
+    }
+
+    let progressState = loadProgress();
+
+    function toggleCheck(key) {
+      progressState[key] = !progressState[key];
+      saveProgress(progressState);
+      updateProgressUI();
+    }
+
+    function resetProgress() {
+      progressState = {};
+      saveProgress(progressState);
+      document.querySelectorAll('.roadmap-checkbox').forEach((cb) => (cb.checked = false));
+      updateProgressUI();
+      showToast('Progress reset');
+    }
+
+    function updateProgressUI() {
+      const total = STAGES.length * 3; // 1 Micro-Lab + 2 Checkpoints per stage
+      let done = 0;
+      STAGES.forEach((s) => {
+        let stageDone = 0;
+        const keys = [s.id + '-lab', s.id + '-cp-0', s.id + '-cp-1'];
+        keys.forEach((k) => {
+          if (progressState[k]) {
+            done++;
+            stageDone++;
+          }
+        });
+        const badge = document.getElementById('stage-badge-' + s.id);
+        if (badge) {
+          badge.textContent = `${stageDone}/3 done`;
+          badge.className =
+            stageDone === 3
+              ? 'rounded-full border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-0.5 font-mono text-xs text-emerald-300'
+              : 'rounded-full border border-border bg-bg px-2.5 py-0.5 font-mono text-xs text-slate-400';
+        }
+      });
+      const pct = Math.round((done / total) * 100);
+      document.getElementById('progress-percent').textContent = pct + '%';
+      document.getElementById('progress-count').textContent = `${done} / ${total} items`;
+      document.getElementById('progress-bar-fill').style.width = pct + '%';
+    }
+
+    function toggleAccordion(stageId) {
+      const body = document.getElementById('body-' + stageId);
+      const chevron = document.getElementById('chev-' + stageId);
+      const isHidden = body.classList.contains('hidden');
+      if (isHidden) {
+        body.classList.remove('hidden');
+        chevron.classList.add('rotate-180');
+        requestAnimationFrame(() => renderVisibleStageDiagrams());
+      } else {
+        body.classList.add('hidden');
+        chevron.classList.remove('rotate-180');
+      }
+    }
+
+    function renderVisibleStageDiagrams() {
+      STAGES.forEach((s) => {
+        if (!s.diagramId) return;
+        const body = document.getElementById('body-' + s.id);
+        if (body && !body.classList.contains('hidden')) {
+          renderMermaidInto('mermaid-' + s.id, s.diagramId);
+        }
+      });
+    }
+
+    function copyStagePrompt(stageIndex) {
+      copyText(STAGES[stageIndex].prompt, 'Tutor prompt copied');
+    }
+
+    function renderRoadmap() {
+      const container = document.getElementById('roadmap-stages');
+      container.innerHTML = STAGES.map((s, idx) => {
+        const openByDefault = idx === 0;
+        const labKey = s.id + '-lab';
+        return `
+          <article class="overflow-hidden rounded-xl border border-border bg-panel">
+            <button
+              type="button"
+              onclick="toggleAccordion('${s.id}')"
+              class="flex w-full items-center justify-between gap-4 px-5 py-4 text-left hover:bg-panelHover transition"
+            >
+              <div class="flex items-center gap-3.5">
+                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-500/40 bg-sky-500/15 font-mono text-sm font-bold text-sky-300">
+                  ${s.num}
+                </div>
+                <div>
+                  <h3 class="text-sm font-semibold text-slate-100 sm:text-base">Stage ${s.num}: ${escapeHtml(s.title)}</h3>
+                  <p class="text-xs text-slate-400">${escapeHtml(s.subtitle)}</p>
+                </div>
+              </div>
+              <div class="flex shrink-0 items-center gap-3">
+                <span id="stage-badge-${s.id}" class="rounded-full border border-border bg-bg px-2.5 py-0.5 font-mono text-xs text-slate-400">0/3 done</span>
+                <svg id="chev-${s.id}" class="h-4 w-4 text-slate-400 transition-transform ${openByDefault ? 'rotate-180' : ''}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </button>
+
+            <div id="body-${s.id}" class="${openByDefault ? '' : 'hidden'} space-y-5 border-t border-border px-5 py-5">
+              <!-- Objective -->
+              <div class="rounded-lg border border-sky-500/25 bg-sky-950/20 p-3.5 text-xs leading-relaxed text-slate-200 sm:text-sm">
+                <span class="font-semibold text-sky-300">Objective: </span>${escapeHtml(s.objective)}
+              </div>
+
+              <!-- Key Infra->Dev Highlights -->
+              <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                ${s.highlights
+                  .map(
+                    (h) => `
+                  <div class="rounded-lg border border-border bg-bg/70 p-3.5">
+                    <div class="font-mono text-xs font-semibold text-amber-300">${escapeHtml(h.label)}</div>
+                    <p class="mt-1.5 text-xs leading-relaxed text-slate-300">${escapeHtml(h.text)}</p>
+                  </div>
+                `
+                  )
+                  .join('')}
+              </div>
+
+              <!-- Embedded Mermaid Diagram (Stage 2 ER / Stage 3 Sequence) -->
+              ${
+                s.diagramId
+                  ? `
+                <div class="rounded-lg border border-border bg-[#090c11]">
+                  <div class="border-b border-border px-3.5 py-2 font-mono text-xs font-semibold text-slate-300">
+                    ${escapeHtml(s.diagramTitle)}
+                  </div>
+                  <div class="scrollbar-thin overflow-x-auto p-4">
+                    <div id="mermaid-${s.id}" class="diagram-stage min-w-[680px]"></div>
+                  </div>
+                </div>
+              `
+                  : ''
+              }
+
+              <!-- Real Files to Open -->
+              <div>
+                <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Real Files to Inspect (Click to Copy Path)</div>
+                <div class="mt-2 flex flex-wrap gap-2">
+                  ${s.files
+                    .map(
+                      (f) => `
+                    <button
+                      type="button"
+                      onclick="copyText('${escapeHtml(f)}', 'Copied path: ${escapeHtml(f)}')"
+                      class="flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1.5 font-mono text-xs text-sky-300 hover:border-sky-500/50 hover:bg-panelHover transition"
+                    >
+                      <span>${escapeHtml(f)}</span>
+                      <span class="text-[10px] text-slate-500">copy</span>
+                    </button>
+                  `
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              <!-- Tutor Prompt Box -->
+              <div class="rounded-lg border border-emerald-500/30 bg-bg/90">
+                <div class="flex items-center justify-between border-b border-border px-3.5 py-2">
+                  <span class="font-mono text-xs font-semibold text-emerald-400">AI Tutor Prompt (Read-Only Role Lock)</span>
+                  <button
+                    type="button"
+                    onclick="copyStagePrompt(${idx})"
+                    class="rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25"
+                  >
+                    Copy Prompt
+                  </button>
+                </div>
+                <pre class="scrollbar-thin max-h-48 overflow-auto whitespace-pre-wrap p-3.5 font-mono text-xs leading-relaxed text-slate-300">${escapeHtml(s.prompt)}</pre>
+              </div>
+
+              <!-- Micro-Lab & 2 Checkpoints -->
+              <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div class="rounded-lg border border-border bg-bg/60 p-4">
+                  <div class="text-xs font-semibold uppercase tracking-wider text-amber-400">Micro-Lab (10-15 min)</div>
+                  <label class="mt-2.5 flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-slate-200">
+                    <input
+                      type="checkbox"
+                      class="roadmap-checkbox mt-0.5 h-4 w-4 rounded border-slate-600 bg-panel text-emerald-500 focus:ring-emerald-500"
+                      ${progressState[labKey] ? 'checked' : ''}
+                      onchange="toggleCheck('${labKey}')"
+                    />
+                    <span>${escapeHtml(s.microLab)}</span>
+                  </label>
+                </div>
+
+                <div class="rounded-lg border border-border bg-bg/60 p-4">
+                  <div class="text-xs font-semibold uppercase tracking-wider text-sky-400">2 Checkpoint Questions (Answer in Your Own Words)</div>
+                  <div class="mt-2.5 space-y-2.5">
+                    ${s.checkpoints
+                      .map((cp, cIdx) => {
+                        const cpKey = `${s.id}-cp-${cIdx}`;
+                        return `
+                        <label class="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-slate-200">
+                          <input
+                            type="checkbox"
+                            class="roadmap-checkbox mt-0.5 h-4 w-4 rounded border-slate-600 bg-panel text-emerald-500 focus:ring-emerald-500"
+                            ${progressState[cpKey] ? 'checked' : ''}
+                            onchange="toggleCheck('${cpKey}')"
+                          />
+                          <span>${escapeHtml(cp)}</span>
+                        </label>
+                      `;
+                      })
+                      .join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+      updateProgressUI();
+    }
+
+    // =========================================================================
+    // 9. TAB 3: INFRA-TO-DEV CHEAT SHEET
+    // =========================================================================
+
+    function renderCheatSheet() {
+      const q = (document.getElementById('cheatsheet-search')?.value || '').trim().toLowerCase();
+      const rows = CHEAT_SHEET.filter(
+        (item) =>
+          !q ||
+          item.concept.toLowerCase().includes(q) ||
+          item.infra.toLowerCase().includes(q) ||
+          item.usage.toLowerCase().includes(q) ||
+          item.file.toLowerCase().includes(q)
+      );
+      const tbody = document.getElementById('cheatsheet-body');
+      tbody.innerHTML = rows
+        .map(
+          (item) => `
+        <tr class="hover:bg-panelHover/60 transition">
+          <td class="px-4 py-3.5 align-top font-mono text-xs font-semibold text-sky-300">${escapeHtml(item.concept)}</td>
+          <td class="px-4 py-3.5 align-top text-xs font-medium text-emerald-300">${escapeHtml(item.infra)}</td>
+          <td class="px-4 py-3.5 align-top text-xs leading-relaxed text-slate-300">${escapeHtml(item.usage)}</td>
+          <td class="px-4 py-3.5 align-top">
+            <button
+              type="button"
+              onclick="copyText('${escapeHtml(item.file)}', 'Copied path: ${escapeHtml(item.file)}')"
+              class="rounded border border-border bg-bg px-2 py-1 font-mono text-[11px] text-slate-300 hover:border-sky-500/50 hover:text-sky-300"
+              title="Click to copy path"
+            >
+              ${escapeHtml(item.file)}
+            </button>
+          </td>
+        </tr>
+      `
+        )
+        .join('');
+    }
+
+    // =========================================================================
+    // 10. TAB 4: DEVOPS, IAM & PRODUCTION READINESS
+    // =========================================================================
+
+    const IAM_PATTERNS = [
+      {
+        title: 'OIDC + Bearer JWT (API)',
+        badge: 'hub',
+        color: 'emerald',
+        summary: 'Google OIDC via Firebase Auth. Browser attaches short-lived ID token as Authorization: Bearer; server verifies signature, revocation, and ALLOWED_USER_EMAIL.',
+        files: ['hub/src/lib/firebase.ts', 'hub/src/lib/costs/sources.ts', 'hub/next.config.ts']
+      },
+      {
+        title: 'OIDC + HttpOnly Session Cookie',
+        badge: 'fina, logi, cogi',
+        color: 'sky',
+        summary: 'Exchanges Firebase ID token at POST /api/auth/session for a 14-day HttpOnly, Secure, SameSite=Lax cookie. cogi also gates every route at the Edge via proxy.ts.',
+        files: ['fina/src/app/api/auth/session/route.ts', 'logi/src/app/api/auth/session/route.ts', 'cogi/web/src/proxy.ts']
+      },
+      {
+        title: 'OIDC Client + Firestore Rules',
+        badge: 'hodi, legi, navi, noda, mora',
+        color: 'amber',
+        summary: 'Static/SPA frontend signs in directly with Firebase Auth; zero Next.js API server. Data access is enforced by Firestore Security Rules and Cloud Functions auth context.',
+        files: ['hodi/firestore.rules', 'legi/firestore.rules', 'mora/firestore.rules']
+      },
+      {
+        title: 'Public / Local OS Auth',
+        badge: 'cskills, arca, moni, upkeep',
+        color: 'slate',
+        summary: 'cskills and arca are public static/docs sites (zero secrets). moni and upkeep run locally under your macOS/Linux user permissions via launchd/systemd/CLI.',
+        files: ['cskills/src/app/page.tsx', 'arca/docusaurus.config.ts', 'upkeep/bin/ws']
+      }
+    ];
+
+    const PILLAR_KEYS = [
+      { key: 'iam', label: 'IAM / Auth & RBAC' },
+      { key: 'secrets', label: 'Secrets & Config' },
+      { key: 'obs', label: 'Observability' },
+      { key: 'resilience', label: 'Lifecycle & Resilience' },
+      { key: 'security', label: 'Security Baseline' },
+      { key: 'container', label: 'Container & Runtime' }
+    ];
+
+    const READINESS_MATRIX = [
+      {
+        app: 'hub',
+        iam: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Google OIDC + Bearer JWT with checkRevoked=true & email allowlist. Default-deny Firestore rules. Missing: app-level MFA/TOTP, multi-role RBAC, Edge proxy.ts.',
+          files: ['hub/src/lib/costs/sources.ts', 'hub/src/lib/firebase.ts', 'hub/firestore.rules']
+        },
+        secrets: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'No hardcoded secrets; HUB_COSTS_SA decoded from base64 env; server-only guard prevents client leak. Missing: startup schema validation (fails lazily at request time).',
+          files: ['hub/.env.example', 'hub/src/lib/costs/sources.ts']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Mounts ErrorReporter and ingests cross-app browser errors at POST /api/errors. Missing: structured JSON logger (pino/winston) and X-Request-ID correlation.',
+          files: ['hub/src/app/api/errors/route.ts', 'hub/src/shared/errors/reportErrors.ts']
+        },
+        resilience: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Exposes GET /api/health, enforces AbortSignal.timeout(10_000) on probes/GitHub API, partial degradation on readAiUsage, Vercel maxDuration=30s. Missing: SIGTERM handler (managed by Vercel serverless) and retry backoff.',
+          files: ['hub/src/app/api/health/route.ts', 'hub/src/lib/health/sources.ts', 'hub/vercel.json']
+        },
+        security: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Origin regex check (allowedOrigin), 30/min sliding-window rate limit, and parseReport() input clipping on /api/errors. Missing: CSP/HSTS/X-Frame-Options security headers in next.config.ts.',
+          files: ['hub/src/app/api/errors/route.ts', 'hub/src/lib/errors/report.ts', 'hub/next.config.ts']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile (serverless deploy on Vercel sin1, Node 24.x). Reuses Firebase Admin singletons via getApps() in RAM; no container memory limits or non-root USER config.',
+          files: ['hub/vercel.json', 'hub/package.json']
+        }
+      },
+      {
+        app: 'fina',
+        iam: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Google OIDC + 14-day HttpOnly Secure SameSite=Lax session cookie + ALLOWED_USER_EMAIL + Firestore rules. Missing: app-level MFA/TOTP & multi-role RBAC.',
+          files: ['fina/src/app/api/auth/session/route.ts', 'fina/src/lib/server-auth.ts', 'fina/firestore.rules']
+        },
+        secrets: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'No hardcoded secrets; .env.example documents client/admin/Gemini keys. Missing: startup env validation.',
+          files: ['fina/.env.example']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Client ErrorReporter ships uncaught errors to hub; AI calls write aiUsage/{YYYY-MM}. Missing: structured JSON logs & request IDs.',
+          files: ['fina/src/app/layout.tsx', 'fina/src/shared/errors/reportErrors.ts']
+        },
+        resilience: {
+          status: 'missing',
+          risk: 'Medium',
+          note: 'Missing: /api/health endpoint, explicit AbortSignal timeouts on server routes, and SIGTERM handler (Vercel serverless).',
+          files: ['fina/vercel.json']
+        },
+        security: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'HttpOnly session cookie + AI quota tests. Missing: security headers (CSP/HSTS) in next.config.ts and general API rate limiting.',
+          files: ['fina/next.config.ts', 'fina/test/ai-quota.test.ts']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile. Deploys serverlessly to Vercel sin1 + Firebase Cloud Functions.',
+          files: ['fina/vercel.json', 'fina/package.json']
+        }
+      },
+      {
+        app: 'logi',
+        iam: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Google OIDC + HttpOnly session cookie + server-auth + Firestore rules. Missing: app-level MFA/TOTP & RBAC.',
+          files: ['logi/src/app/api/auth/session/route.ts', 'logi/src/lib/server-auth.ts', 'logi/firestore.rules']
+        },
+        secrets: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Uses GCP Secret Manager (defineSecret) in Cloud Functions and .env.example for Next.js. Missing: startup env schema validator.',
+          files: ['logi/functions/src/index.ts', 'logi/.env.example']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'ErrorReporter + global-error boundary + requestId tracking in /api/parse. Missing: structured JSON server logger.',
+          files: ['logi/src/app/api/parse/route.ts', 'logi/src/app/global-error.tsx']
+        },
+        resilience: {
+          status: 'missing',
+          risk: 'Medium',
+          note: 'Missing: /api/health endpoint, SIGTERM handler, and outbound HTTP retry policy.',
+          files: ['logi/vercel.json']
+        },
+        security: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'AI rate limiting / quota checks on /api/parse and /api/insight. Missing: CSP/HSTS security headers in next.config.ts.',
+          files: ['logi/src/app/api/parse/route.ts', 'logi/src/app/api/insight/route.ts']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile. Serverless Vercel sin1 + Firebase Cloud Functions.',
+          files: ['logi/vercel.json']
+        }
+      },
+      {
+        app: 'cogi',
+        iam: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Strongest perimeter in workspace: Next.js 16 Edge proxy.ts verifies JWT via jose, fails closed (503) if allowlist env is missing, plus /api/auth/session and Firestore rules. Missing: app-level MFA/TOTP.',
+          files: ['cogi/web/src/proxy.ts', 'cogi/web/src/lib/auth/server-route-auth.ts', 'cogi/web/firestore.rules']
+        },
+        secrets: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Fail-closed env guard (hasEdgeAllowlistConfig) in proxy.ts + .env.example. No hardcoded secrets.',
+          files: ['cogi/web/src/proxy.ts', 'cogi/web/.env.example']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'ErrorReporter + error boundaries + requestId in evaluative feedback route. Missing: structured JSON logging.',
+          files: ['cogi/web/src/app/layout.tsx', 'cogi/web/src/app/api/ai/evaluative-criteria-feedback/route.ts']
+        },
+        resilience: {
+          status: 'missing',
+          risk: 'Medium',
+          note: 'Missing: /api/health endpoint, explicit outbound fetch timeout wrapper, and SIGTERM handler.',
+          files: ['cogi/web/vercel.json']
+        },
+        security: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Zod schema validation across /api/ai/* routes + rate limiting in server-route-auth.ts + Edge JWT gate. Missing: CSP/HSTS security headers.',
+          files: ['cogi/web/src/app/api/ai/deep-dive/route.ts', 'cogi/web/src/lib/auth/server-route-auth.ts']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile. Serverless Vercel deploy (root: cogi/web, sin1).',
+          files: ['cogi/web/vercel.json']
+        }
+      },
+      {
+        app: 'hodi',
+        iam: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Google OIDC client sign-in + Firestore rules + Cloud Functions access check. Missing: app-level MFA/TOTP & RBAC.',
+          files: ['hodi/src/contexts/AuthContext.tsx', 'hodi/firestore.rules', 'hodi/functions/src/access.ts']
+        },
+        secrets: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Gemini API key stored in GCP Secret Manager (defineSecret in functions/src/shared.ts); static frontend holds only public Firebase config.',
+          files: ['hodi/functions/src/shared.ts', 'hodi/.env.example']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'ErrorReporter + aiCostLog in Functions. Missing: structured JSON logging & correlation IDs.',
+          files: ['hodi/src/shared/errors/reportErrors.ts', 'hodi/functions/src/aiCostLog.ts']
+        },
+        resilience: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Cloud Functions set explicit timeoutSeconds. Static export has no server process (SIGTERM N/A). Missing: /health endpoint.',
+          files: ['hodi/functions/src/more.ts']
+        },
+        security: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Rate limit guard in functions/src/shared.ts + Firestore rules verification script. Missing: CSP/HSTS headers in vercel.json.',
+          files: ['hodi/functions/src/shared.ts', 'hodi/scripts/rules-check.mjs']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile. Static Next.js export on Vercel + Firebase Functions.',
+          files: ['hodi/vercel.json', 'hodi/next.config.ts']
+        }
+      },
+      {
+        app: 'legi',
+        iam: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Google OIDC client sign-in + Firestore rules + Cloud Functions auth. Missing: app-level MFA/TOTP & RBAC.',
+          files: ['legi/src/contexts/AuthContext.tsx', 'legi/firestore.rules']
+        },
+        secrets: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Uses GCP Secret Manager (defineSecret) in functions/src/index.ts; static client holds no server secrets.',
+          files: ['legi/functions/src/index.ts', 'legi/.env.example']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'ErrorReporter ships client errors to hub. Missing: structured JSON logs & correlation IDs.',
+          files: ['legi/src/shared/errors/reportErrors.ts']
+        },
+        resilience: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Cloud Functions configure timeoutSeconds. Missing: /health endpoint and standardized retry wrapper.',
+          files: ['legi/functions/src/index.ts']
+        },
+        security: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Rate limiting in Cloud Functions + rules-check script. Missing: security headers in vercel.json.',
+          files: ['legi/functions/src/index.ts', 'legi/scripts/rules-check.mjs']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile. Static Next.js export on Vercel + Firebase Functions.',
+          files: ['legi/vercel.json']
+        }
+      },
+      {
+        app: 'navi',
+        iam: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Google OIDC client sign-in + Firestore rules + Functions auth. Missing: app-level MFA/TOTP & RBAC.',
+          files: ['navi/src/contexts/AuthContext.tsx', 'navi/firestore.rules']
+        },
+        secrets: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Uses GCP Secret Manager (defineSecret) in functions/src/shared.ts. No hardcoded secrets.',
+          files: ['navi/functions/src/shared.ts', 'navi/.env.example']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'ErrorReporter mounted in root layout. Missing: structured JSON logs & request IDs.',
+          files: ['navi/src/app/layout.tsx', 'navi/src/shared/errors/reportErrors.ts']
+        },
+        resilience: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Cloud Functions configure timeoutSeconds (basicsFns, newsFns, monthFns). Missing: /health endpoint.',
+          files: ['navi/functions/src/basicsFns.ts', 'navi/functions/src/newsFns.ts']
+        },
+        security: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Rate limiting in functions/src/shared.ts + rules-check script. Missing: CSP/HSTS headers.',
+          files: ['navi/functions/src/shared.ts', 'navi/scripts/rules-check.mjs']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile. Static Next.js export on Vercel + Firebase Functions.',
+          files: ['navi/vercel.json']
+        }
+      },
+      {
+        app: 'noda',
+        iam: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Google OIDC client sign-in + UID/email allowlist + Firestore rules. Missing: app-level MFA/TOTP & RBAC.',
+          files: ['noda/src/components/auth/LoginView.tsx', 'noda/firestore.rules']
+        },
+        secrets: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Public Firebase config in .env.example; no hardcoded keys. Missing: startup env validation.',
+          files: ['noda/.env.example']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'ErrorReporter + error.tsx / global-error.tsx boundaries. Missing: structured JSON server logging.',
+          files: ['noda/src/app/layout.tsx', 'noda/src/app/global-error.tsx']
+        },
+        resilience: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Cloud Functions configure timeoutSeconds (talkSpeak, talkHint, translateSentences). Missing: /health endpoint.',
+          files: ['noda/functions/src/talkSpeak.ts', 'noda/functions/src/translateSentences.ts']
+        },
+        security: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Daily limit tests & Gemini error classification. Missing: CSP/HSTS security headers.',
+          files: ['noda/functions/src/lib/geminiErrors.ts']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile. Static Next.js export + Cloud Functions (bundles ffmpeg-static).',
+          files: ['noda/vercel.json', 'noda/functions/package.json']
+        }
+      },
+      {
+        app: 'mora',
+        iam: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Google OIDC client sign-in + Firestore rules (tested with emulator via test:emu). Missing: app-level MFA/TOTP.',
+          files: ['mora/firestore.rules', 'mora/.env.example']
+        },
+        secrets: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Uses GCP Secret Manager (defineSecret) in functions/src/index.ts; Vite exposes only VITE_* public config.',
+          files: ['mora/functions/src/index.ts', 'mora/.env.example']
+        },
+        obs: {
+          status: 'missing',
+          risk: 'Medium',
+          note: 'Missing: ErrorReporter beacon, structured JSON logging, and request IDs.',
+          files: ['mora/src/main.tsx']
+        },
+        resilience: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Client-side Vite SPA (no backend server). Missing: explicit fetch timeouts when posting to logi ingest.',
+          files: ['mora/vercel.json']
+        },
+        security: {
+          status: 'basic',
+          risk: 'Medium',
+          note: 'Firestore rules unit-tested with emulator. Missing: CSP/HSTS security headers in vercel.json.',
+          files: ['mora/firestore.rules', 'mora/vercel.json']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile. Static Vite build on Vercel + Firebase Functions.',
+          files: ['mora/vercel.json', 'mora/vite.config.ts']
+        }
+      },
+      {
+        app: 'cskills',
+        iam: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Intentionally public static/SSR catalog (no user accounts, no private data).',
+          files: ['cskills/src/app/page.tsx']
+        },
+        secrets: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Zero secrets by policy (public repo; APPS.md enforces "never secrets").',
+          files: ['cskills/AGENTS.md']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Low',
+          note: 'Mounts ErrorReporter in root layout to ship browser errors to hub.',
+          files: ['cskills/src/app/layout.tsx', 'cskills/src/shared/errors/reportErrors.ts']
+        },
+        resilience: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Read-only static/SSR site probed by hub GET /api/health.',
+          files: ['cskills/vercel.json']
+        },
+        security: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: CSP/HSTS/X-Content-Type-Options headers in next.config.ts.',
+          files: ['cskills/next.config.ts']
+        },
+        container: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: Dockerfile. Serverless Vercel deployment.',
+          files: ['cskills/vercel.json']
+        }
+      },
+      {
+        app: 'arca',
+        iam: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Intentionally public Docusaurus knowledge base (no auth required).',
+          files: ['arca/docusaurus.config.ts']
+        },
+        secrets: {
+          status: 'pass',
+          risk: 'Low',
+          note: 'Static documentation site with zero runtime secrets.',
+          files: ['arca/docusaurus.config.ts']
+        },
+        obs: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: client error reporting beacon (monitored externally by hub HTTP probe).',
+          files: ['arca/docusaurus.config.ts']
+        },
+        resilience: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Static assets served at Cloudflare Worker edge.',
+          files: ['arca/docusaurus.config.ts']
+        },
+        security: {
+          status: 'missing',
+          risk: 'Low',
+          note: 'Missing: custom security headers config in repo (relies on Cloudflare defaults).',
+          files: ['arca/docusaurus.config.ts']
+        },
+        container: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Cloudflare Worker git build (no container runtime).',
+          files: ['arca/package.json']
+        }
+      },
+      {
+        app: 'moni',
+        iam: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Local macOS/Ubuntu shell scripts; access governed by OS user permissions.',
+          files: ['moni/install.sh']
+        },
+        secrets: {
+          status: 'basic',
+          risk: 'Low',
+          note: 'Uses local shell environment; no hardcoded cloud credentials.',
+          files: ['moni/cleanup/check-app-signin.sh']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Low',
+          note: 'Plain stdout/exit codes + launchd/systemd logs. Missing: JSON log formatting.',
+          files: ['moni/cleanup/check-app-signin.sh']
+        },
+        resilience: {
+          status: 'basic',
+          risk: 'Low',
+          note: 'Scheduled via macOS launchd / Linux systemd units. Missing: curl retry/backoff flags in some scripts.',
+          files: ['moni/install_mac.sh', 'moni/install_linux.sh']
+        },
+        security: {
+          status: 'basic',
+          risk: 'Low',
+          note: 'Local scripts only; no exposed network listener in normal operation.',
+          files: ['moni/install.sh']
+        },
+        container: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Host-level OS monitoring tool (runs directly on macOS/Ubuntu, not in Docker).',
+          files: ['moni/install_mac.sh']
+        }
+      },
+      {
+        app: 'upkeep',
+        iam: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Local operator CLI (ws) and eval runner; inherits local git/Vercel/Firebase CLI auth.',
+          files: ['upkeep/bin/ws']
+        },
+        secrets: {
+          status: 'basic',
+          risk: 'Low',
+          note: 'Uses separate Gemini eval API key (project "evals") isolated from production apps.',
+          files: ['upkeep/AGENTS.md']
+        },
+        obs: {
+          status: 'basic',
+          risk: 'Low',
+          note: 'One-line-per-app terminal output (ws status/check/smoke) + JSON eval reports.',
+          files: ['upkeep/bin/ws']
+        },
+        resilience: {
+          status: 'basic',
+          risk: 'Low',
+          note: 'ai-evals/src/gemini.ts includes timeout and retry handling for Gemini eval calls.',
+          files: ['upkeep/ai-evals/src/gemini.ts']
+        },
+        security: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Local CLI only; no exposed HTTP endpoints.',
+          files: ['upkeep/bin/ws']
+        },
+        container: {
+          status: 'na',
+          risk: 'Low',
+          note: 'Local Node/Bash CLI + monthly macOS launchd job.',
+          files: ['upkeep/package.json']
+        }
+      }
+    ];
+
+    const DEVOPS_PROMPTS = [
+      {
+        id: 'sso-mfa',
+        tag: 'IAM / SSO / MFA',
+        title: '1. How SSO (OIDC/OAuth2) & MFA Work in hub (and Where to Add App-Level MFA)',
+        files: ['hub/src/lib/firebase.ts', 'hub/next.config.ts', 'hub/src/lib/costs/sources.ts', 'fina/src/app/api/auth/session/route.ts', 'cogi/web/src/proxy.ts'],
+        prompt: `I am a System/Infra/DevOps engineer learning to read application code. Act as my tutor: explain concisely using Infra/DevOps analogies, clearly trace Input -> Processing -> Output, and ABSOLUTELY DO NOT modify any of my code files.
+
+Read these real files in my workspace:
+- hub/src/lib/firebase.ts (signIn, authDomain, finishRedirect)
+- hub/next.config.ts (rewrites for /__/auth/:path*)
+- hub/src/lib/costs/sources.ts (verifyOwner)
+- fina/src/app/api/auth/session/route.ts (for session-cookie comparison)
+- cogi/web/src/proxy.ts (for Edge JWT gate comparison)
+
+Please explain:
+1. How Google OIDC SSO works end-to-end in hub compared to fina's HttpOnly session cookie.
+2. Why verifyOwner() passes checkRevoked=true to verifyIdToken() and what IAM permission that requires.
+3. Exactly where and how I would attach Firebase App-Level TOTP MFA (client enrollment + server JWT claim check) if I wanted MFA enforced inside hub rather than relying only on Google Account 2FA.`
+      },
+      {
+        id: 'pool-timeout-sigterm',
+        tag: 'RESILIENCE / LIFECYCLE',
+        title: '2. DB Connection Reuse, Timeouts & SIGTERM Graceful Shutdown',
+        files: ['hub/src/lib/costs/sources.ts', 'hub/src/lib/health/sources.ts', 'hub/vercel.json'],
+        prompt: `I am a System/Infra/DevOps engineer learning to read application code. Act as my tutor: explain concisely using Infra/DevOps analogies, clearly trace Input -> Processing -> Output, and ABSOLUTELY DO NOT modify any of my code files.
+
+Read these real files in hub:
+- hub/src/lib/costs/sources.ts (adminApp, readBilling, readAiUsage)
+- hub/src/lib/health/sources.ts (gh, probe, readHealth)
+- hub/vercel.json (maxDuration: 30)
+
+Please explain:
+1. How adminApp() avoids leaking Firestore/Firebase connections across warm serverless invocations (and how this differs from a Postgres/MySQL connection pool).
+2. How AbortSignal.timeout(10_000) in hub/src/lib/health/sources.ts interacts with Vercel's 30s maxDuration when Promise.all fans out across 12 apps.
+3. Why hub currently has no process.on('SIGTERM') handler on Vercel serverless, and exactly how I would implement Graceful Shutdown (drain HTTP connections, flush logs, close DB clients) if I moved hub into Kubernetes/Docker.`
+      },
+      {
+        id: 'middleware-logging',
+        tag: 'SECURITY / OBSERVABILITY',
+        title: '3. Designing Middleware for Rate Limit, CORS & Structured JSON Logging + Request ID',
+        files: ['hub/src/app/api/errors/route.ts', 'hub/src/lib/errors/report.ts', 'hub/src/app/api/costs/route.ts', 'cogi/web/src/proxy.ts'],
+        prompt: `I am a System/Infra/DevOps engineer learning to read application code. Act as my tutor: explain concisely using Infra/DevOps analogies, clearly trace Input -> Processing -> Output, and ABSOLUTELY DO NOT modify any of my code files.
+
+Read these real files:
+- hub/src/app/api/errors/route.ts (LIMIT_PER_MIN sliding window, allowedOrigin)
+- hub/src/lib/errors/report.ts (allowedOrigin, parseReport)
+- hub/src/app/api/costs/route.ts (console.error logging)
+- cogi/web/src/proxy.ts (Next.js 16 Edge proxy pattern)
+
+Please explain:
+1. Why the module-level LIMIT_PER_MIN rate limiter in hub/src/app/api/errors/route.ts is per-instance only, and how an SRE would upgrade it to a distributed rate limiter (e.g., Upstash Redis / Edge) if traffic scaled out.
+2. How hub handles CORS/Origin validation and why navigator.sendBeacon with text/plain skips CORS preflight.
+3. How to design a centralized Next.js 16 proxy.ts + structured JSON logger that attaches a UUID X-Request-ID to every request and propagates it into all downstream logs.`
+      },
+      {
+        id: 'dockerfile-security',
+        tag: 'CONTAINER / BUILD',
+        title: '4. Reviewing Build Pipeline & Designing a Hardened Multi-Stage Non-Root Dockerfile',
+        files: ['hub/package.json', 'hub/next.config.ts', 'hub/vercel.json'],
+        prompt: `I am a System/Infra/DevOps engineer learning to read application code. Act as my tutor: explain concisely using Infra/DevOps analogies, clearly trace Input -> Processing -> Output, and ABSOLUTELY DO NOT modify any of my code files.
+
+Read these real files in hub:
+- hub/package.json (Node 24.x, scripts, dependencies)
+- hub/next.config.ts (rewrites, redirects)
+- hub/vercel.json (Vercel serverless config)
+
+hub currently has no Dockerfile because it deploys to Vercel sin1. Walk me through:
+1. What changes in hub/next.config.ts (e.g., output: 'standalone') would be needed to containerize hub for Docker/Kubernetes.
+2. How a 3-stage Dockerfile (deps -> builder -> runner) minimizes image attack surface and runs as a non-root UID (e.g., nextjs:1001) with read-only root filesystem and memory limits.
+3. Which secrets in hub/.env.example must be injected only at runtime (never baked into build layers or NEXT_PUBLIC_*).`
+      }
+    ];
+
+    function statusBadgeHtml(status, interactive = true) {
+      const styles = {
+        pass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+        basic: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+        missing: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+        na: 'border-border bg-bg text-slate-400'
+      };
+      const labels = { pass: 'Pass', basic: 'Basic', missing: 'Missing', na: 'N/A' };
+      return `<span class="inline-block rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${styles[status]} ${
+        interactive ? 'hover:brightness-125' : ''
+      }">${labels[status]}</span>`;
+    }
+
+    function renderIamPatterns() {
+      const grid = document.getElementById('iam-patterns-grid');
+      if (!grid) return;
+      const borderMap = {
+        emerald: 'border-emerald-500/35 bg-emerald-950/15',
+        sky: 'border-sky-500/35 bg-sky-950/15',
+        amber: 'border-amber-500/35 bg-amber-950/15',
+        slate: 'border-border bg-bg/60'
+      };
+      grid.innerHTML = IAM_PATTERNS.map(
+        (p) => `
+        <div class="flex flex-col justify-between rounded-lg border ${borderMap[p.color]} p-3.5 text-xs">
+          <div>
+            <div class="font-semibold text-slate-100">${escapeHtml(p.title)}</div>
+            <div class="mt-1 font-mono text-[11px] text-sky-300">${escapeHtml(p.badge)}</div>
+            <p class="mt-2 leading-relaxed text-slate-300">${escapeHtml(p.summary)}</p>
+          </div>
+          <div class="mt-3 flex flex-wrap gap-1.5 border-t border-border/50 pt-2.5">
+            ${p.files
+              .map(
+                (f) => `
+              <button
+                type="button"
+                onclick="copyText('${escapeHtml(f)}', 'Copied path: ${escapeHtml(f)}')"
+                class="rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-[10px] text-slate-300 hover:border-sky-500/50 hover:text-sky-300"
+              >
+                ${escapeHtml(f)}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+      ).join('');
+    }
+
+    function renderReadinessMatrix() {
+      const tbody = document.getElementById('readiness-matrix-body');
+      if (!tbody) return;
+      tbody.innerHTML = READINESS_MATRIX.map(
+        (row) => `
+        <tr class="hover:bg-panelHover/60 transition">
+          <td class="px-3.5 py-2.5">
+            <button
+              type="button"
+              onclick="inspectReadiness('${row.app}', null)"
+              class="font-mono font-semibold text-slate-100 hover:text-sky-300"
+            >
+              ${escapeHtml(row.app)}${row.app === 'hub' ? ' <span class="text-[10px] text-emerald-400">(LAB)</span>' : ''}
+            </button>
+          </td>
+          ${PILLAR_KEYS.map(
+            (pk) => `
+            <td class="px-3 py-2.5">
+              <button type="button" onclick="inspectReadiness('${row.app}', '${pk.key}')" class="cursor-pointer">
+                ${statusBadgeHtml(row[pk.key].status)}
+              </button>
+            </td>
+          `
+          ).join('')}
+        </tr>
+      `
+      ).join('');
+      // Pre-select hub IAM cell so inspector is immediately useful
+      inspectReadiness('hub', 'iam');
+    }
+
+    function inspectReadiness(appName, pillarKey) {
+      const row = READINESS_MATRIX.find((r) => r.app === appName);
+      const box = document.getElementById('readiness-inspector');
+      if (!row || !box) return;
+
+      if (pillarKey) {
+        const pk = PILLAR_KEYS.find((p) => p.key === pillarKey);
+        const cell = row[pillarKey];
+        const riskColor =
+          cell.risk === 'High'
+            ? 'text-rose-400'
+            : cell.risk === 'Medium'
+            ? 'text-amber-300'
+            : 'text-emerald-300';
+        box.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-sm font-bold text-slate-100">${escapeHtml(appName)}</span>
+              <span class="text-slate-500">/</span>
+              <span class="text-xs font-semibold text-sky-300">${escapeHtml(pk.label)}</span>
+              ${statusBadgeHtml(cell.status, false)}
+            </div>
+            <div class="font-mono text-xs">
+              Risk Level: <span class="font-semibold ${riskColor}">${escapeHtml(cell.risk)}</span>
+            </div>
+          </div>
+          <p class="mt-2.5 text-xs leading-relaxed text-slate-200">${escapeHtml(cell.note)}</p>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Evidence Files:</span>
+            ${cell.files
+              .map(
+                (f) => `
+              <button
+                type="button"
+                onclick="copyText('${escapeHtml(f)}', 'Copied path: ${escapeHtml(f)}')"
+                class="rounded border border-border bg-panel px-2 py-0.5 font-mono text-[11px] text-sky-300 hover:border-sky-500/50"
+              >
+                ${escapeHtml(f)}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        `;
+      } else {
+        box.innerHTML = `
+          <div class="flex items-center justify-between border-b border-border pb-2">
+            <span class="font-mono text-sm font-bold text-slate-100">${escapeHtml(appName)} - Full 6-Pillar Audit</span>
+            <span class="text-xs text-slate-400">Click any badge in the table for single-pillar focus</span>
+          </div>
+          <div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+            ${PILLAR_KEYS.map((pk) => {
+              const cell = row[pk.key];
+              return `
+                <div class="rounded border border-border bg-panel/80 p-3 text-xs">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-semibold text-slate-200">${escapeHtml(pk.label)}</span>
+                    <div class="flex items-center gap-2">
+                      ${statusBadgeHtml(cell.status, false)}
+                      <span class="font-mono text-[10px] text-slate-400">Risk: ${escapeHtml(cell.risk)}</span>
+                    </div>
+                  </div>
+                  <p class="mt-1.5 leading-relaxed text-slate-300">${escapeHtml(cell.note)}</p>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }
+    }
+
+    function copyDevOpsPrompt(idx) {
+      copyText(DEVOPS_PROMPTS[idx].prompt, 'DevOps tutor prompt copied');
+    }
+
+    function renderDevOpsPrompts() {
+      const grid = document.getElementById('devops-prompts-grid');
+      if (!grid) return;
+      grid.innerHTML = DEVOPS_PROMPTS.map(
+        (p, idx) => `
+        <div class="flex flex-col justify-between rounded-lg border border-emerald-500/30 bg-bg/90">
+          <div>
+            <div class="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
+              <div>
+                <span class="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-300">${escapeHtml(p.tag)}</span>
+                <h3 class="mt-1 text-xs font-semibold text-slate-100">${escapeHtml(p.title)}</h3>
+              </div>
+              <button
+                type="button"
+                onclick="copyDevOpsPrompt(${idx})"
+                class="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25"
+              >
+                Copy Prompt
+              </button>
+            </div>
+            <div class="flex flex-wrap gap-1.5 border-b border-border/60 px-3.5 py-2">
+              ${p.files
+                .map(
+                  (f) => `
+                <button
+                  type="button"
+                  onclick="copyText('${escapeHtml(f)}', 'Copied path: ${escapeHtml(f)}')"
+                  class="rounded border border-border bg-panel px-1.5 py-0.5 font-mono text-[10px] text-sky-300 hover:border-sky-500/50"
+                >
+                  ${escapeHtml(f)}
+                </button>
+              `
+                )
+                .join('')}
+            </div>
+            <pre class="scrollbar-thin max-h-48 overflow-auto whitespace-pre-wrap p-3.5 font-mono text-xs leading-relaxed text-slate-300">${escapeHtml(p.prompt)}</pre>
+          </div>
+        </div>
+      `
+      ).join('');
+    }
+
+    // =========================================================================
+    // 11. BOOTSTRAP
+    // =========================================================================
+
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAppInventory();
+      renderRoadmap();
+      renderCheatSheet();
+      renderIamPatterns();
+      renderReadinessMatrix();
+      renderDevOpsPrompts();
+      renderMermaidInto('mermaid-topology', 'topology');
+    });
+  </script>
+</body>
+</html>
