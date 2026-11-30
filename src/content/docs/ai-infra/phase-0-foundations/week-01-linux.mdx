@@ -1,0 +1,37 @@
+---
+title: "Week 1: Linux Systems Foundations"
+description: 7-day hands-on Linux sprint bridging core OS mechanics to AI Infrastructure.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+This week builds deep Linux systems fluency before entering GPU & memory hierarchy in Phase 1.
+
+<div class="console-cta-row">
+  <a class="console-cta" href="/roadmaps/consoles/ai-infra/week-01-linux.html" target="_blank">
+    Launch Interactive 7-Day Study Console (Checklists, Mermaid, Scratchpad) -&gt;
+  </a>
+</div>
+
+<Aside type="note" title="macOS Host Lab Sandbox">
+Run `/proc`, `/sys`, `mkfs.ext4`, and `unshare` labs safely inside a Linux VM or privileged container:
+
+```bash
+docker run --rm -it --privileged ubuntu:24.04 bash
+apt-get update && apt-get install -y lsof strace iproute2 dnsutils tcpdump e2fsprogs procps psmisc util-linux
+```
+</Aside>
+
+## 7-Day Schedule
+
+| Day | Topic | Duration | Primary Reference (`~/Downloads`) | Core Lab |
+|---|---|---|---|---|
+| **Day 1** | Filesystem, FHS, Inodes & File Descriptors | 3-4h | *Bite Size Linux* (p.4, 5, 8, 22), *How Linux Works* Ch.2-4 | Loopback `mkfs.ext4 -N 256` inode exhaustion + `lsof +L1` |
+| **Day 2** | Processes, Signals, `/proc` & `strace` | 3h | *How Linux Works* Ch.8 (p.223), *Bite Size Command Line* | `SIGTERM` trap drain, zombie reproduction, `strace -c` |
+| **Day 3** | Boot Sequence, `systemd` & `journald` | 3h | *How Linux Works* Ch.5-7 (p.141-222) | Unit file with `Restart=on-failure`, `MemoryMax`, `journalctl -p err` |
+| **Day 4** | Virtual Memory, Page Cache & OOM Killer | 3-4h | *How Linux Works* Ch.8 (p.223), *Phase 1* bridge | Trigger controlled cgroup OOM (Exit Code 137) + `/proc/meminfo` |
+| **Day 5** | Networking, Sockets, Routing & DNS | 3-4h | *How Linux Works* Ch.9-10 (p.247-314), *Bite Size Networking*, *How DNS Works* | `ip route`, `ss -tulpn`, `dig +trace`, `curl -w` timing |
+| **Day 6** | Containers Internals (Namespaces, cgroups v2, OverlayFS) | 3-4h | *How Containers Work* (24p), *How Linux Works* Ch.17 (p.425) | `unshare --pid --fork --mount-proc` + manual `mount -t overlay` |
+| **Day 7** | Safe Bash Automation & 60-Min Incident Drill | 3h | *Bite Size Bash* (28p), *How Linux Works* Ch.11 (p.315) | `set -euo pipefail` triage script + AI-free timed drill |

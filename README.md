@@ -1,32 +1,42 @@
-# Engineering Roadmaps Hub
+# Engineering Roadmaps Hub (Astro Starlight)
 
-Centralized, multi-layered static hub for personal engineering roadmaps and hands-on weekly study consoles, deployed automatically to GitHub Pages via GitHub Actions.
+Multi-layered engineering roadmaps and interactive study consoles, built with **Astro Starlight** and deployed automatically to GitHub Pages via GitHub Actions.
 
-## Folder Structure (Multi-Layer)
+## Folder Structure
 
 ```text
-.github/workflows/deploy-pages.yml      # Auto-deploys site/ to GitHub Pages on push to main
-site/
-├── .nojekyll
-├── index.html                          # Layer 0: Master Hub (reads site/data/catalog.js)
-├── data/
-│   └── catalog.js                      # Single source of truth for all tracks & modules
-└── tracks/
+.github/workflows/deploy-pages.yml         # Builds Astro Starlight & deploys dist/ to GitHub Pages
+astro.config.mjs                           # Starlight site, sidebar & theme config
+src/
+├── content.config.ts                      # Starlight content collection schema
+├── styles/custom.css                      # Monochrome editorial theme (light & dark)
+└── content/docs/                          # Markdown / MDX pages (auto-indexed by Pagefind search)
+    ├── index.mdx                          # Layer 0: Master Hub
     ├── ai-infra/
-    │   ├── index.html                  # Layer 1: AI Infrastructure Engineer Roadmap (Phases 0-6)
+    │   ├── index.mdx                      # Layer 1: AI Infra Roadmap (Phases 0-6)
     │   └── phase-0-foundations/
-    │       └── week-01-linux.html      # Layer 2: 7-Day Linux Systems Study Console
+    │       └── week-01-linux.mdx          # Layer 2: Week 1 Linux Guide
     ├── ml-platform/
-    │   ├── index.html                  # Layer 1: ML Platform Engineer Roadmap Hub
-    │   ├── part1_strategy.html         # Layer 2: Strategy & Goal-setting
-    │   ├── part2_skills.html           # Layer 2: Skill Building
-    │   └── part3_execution.html        # Layer 2: Execution & Career Prep
+    │   └── index.mdx                      # Layer 1: ML Platform 3-Part Guide
     └── infra-to-dev/
-        └── index.html                  # Layer 1: Infra-to-Dev Code & Production Readiness Console
+        └── index.mdx                      # Layer 1: Infra-to-Dev & Readiness Guide
+public/
+├── .nojekyll
+└── consoles/                              # Standalone interactive HTML study consoles
+    ├── ai-infra/week-01-linux.html
+    ├── ml-platform/{index,part1_strategy,part2_skills,part3_execution}.html
+    └── infra-to-dev/index.html
 ```
 
-## How to Add a New Week or Track
+## Local Development
 
-1. Add the standalone HTML file under `site/tracks/<track>/<phase>/<module>.html`.
-2. Register it in `site/data/catalog.js` (and link it from the track's `index.html`).
-3. Commit and push to `main` - GitHub Actions deploys automatically.
+```bash
+npm install
+npm run dev
+```
+
+## Adding New Weeks or Tracks
+
+1. Create a new `.mdx` or `.md` file under `src/content/docs/<track>/<phase>/`.
+2. Starlight automatically adds it to the sidebar (for `autogenerate` folders) and Pagefind search.
+3. Push to `main` - GitHub Actions builds and deploys automatically.
