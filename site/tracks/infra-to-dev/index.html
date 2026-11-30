@@ -1,11 +1,14 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ws/app - Infra-to-Dev Architecture & Learning Dashboard</title>
+  <title>ws/app - Infra-to-Dev Architecture &amp; Learning Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="../../_shared/tailwind-editorial-bridge.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Track 03: Infra-to-Dev" defer></script>
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -1355,19 +1358,9 @@ Do NOT write the full solution code for me. Instead:
 
     mermaid.initialize({
       startOnLoad: false,
-      theme: 'dark',
+      theme: 'neutral',
       securityLevel: 'loose',
-      fontFamily: '-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif',
-      themeVariables: {
-        darkMode: true,
-        background: '#090c11',
-        primaryColor: '#1e293b',
-        primaryTextColor: '#e2e8f0',
-        primaryBorderColor: '#38bdf8',
-        lineColor: '#64748b',
-        secondaryColor: '#121721',
-        tertiaryColor: '#0f172a'
-      }
+      fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, sans-serif'
     });
 
     async function renderMermaidInto(containerId, diagramKey) {

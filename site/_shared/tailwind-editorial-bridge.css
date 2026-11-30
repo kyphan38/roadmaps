@@ -1,0 +1,121 @@
+/* ============================================================================
+   Bridge stylesheet: adapts existing Tailwind-styled console pages
+   (week-01-linux.html & infra-to-dev/index.html) to Editorial Paper tokens
+   in both Light and Dark modes without losing any data or interactivity.
+   ============================================================================ */
+
+body {
+  background-color: var(--bg) !important;
+  color: var(--ink) !important;
+  font-family: var(--font-sans) !important;
+}
+
+/* Surfaces & borders */
+.bg-bg, .bg-bg\/95, .bg-bg\/90, .bg-bg\/80, .bg-bg\/70, .bg-bg\/60, .bg-\[\#090c11\] {
+  background-color: var(--surface-2) !important;
+}
+
+.bg-panel, .bg-panel\/80 {
+  background-color: var(--surface) !important;
+}
+
+.hover\:bg-panelHover:hover, .hover\:bg-panelHover\/60:hover {
+  background-color: var(--surface-hover) !important;
+}
+
+.border-border, .border-border\/70, .border-border\/60, .border-border\/50,
+.divide-border\/70 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border) !important;
+}
+
+/* Typography colors */
+.text-slate-100, .text-slate-200 {
+  color: var(--ink) !important;
+}
+
+.text-slate-300, .text-slate-400, .text-slate-500 {
+  color: var(--muted) !important;
+}
+
+/* Accent & semantic tints (muted Editorial Paper instead of neon) */
+.text-sky-200, .text-sky-300, .text-sky-400 {
+  color: var(--accent) !important;
+}
+
+.text-emerald-200, .text-emerald-300, .text-emerald-400 {
+  color: var(--ok) !important;
+}
+
+.text-amber-200, .text-amber-300, .text-amber-400 {
+  color: var(--warn) !important;
+}
+
+.text-rose-300, .text-rose-400 {
+  color: var(--danger) !important;
+}
+
+.bg-sky-500\/15, .bg-sky-950\/20, .bg-sky-950\/15 {
+  background-color: var(--accent-soft) !important;
+}
+
+.bg-emerald-500\/15, .bg-emerald-500\/20, .bg-emerald-500\/10, .bg-emerald-500\/5, .bg-emerald-950\/20, .bg-emerald-950\/15, .from-emerald-950\/40 {
+  background-color: var(--ok-soft) !important;
+  background-image: none !important;
+}
+
+.bg-amber-500\/15, .bg-amber-950\/20, .bg-amber-950\/15 {
+  background-color: var(--warn-soft) !important;
+}
+
+.bg-rose-500\/15, .bg-rose-500\/20, .bg-rose-950\/30 {
+  background-color: var(--danger-soft) !important;
+}
+
+.border-sky-500\/30, .border-sky-500\/35, .border-sky-500\/40, .border-sky-500\/50, .border-sky-500\/60, .border-sky-500\/25 {
+  border-color: var(--accent) !important;
+}
+
+.border-emerald-500\/30, .border-emerald-500\/35, .border-emerald-500\/40, .border-emerald-500\/50, .border-emerald-400\/40 {
+  border-color: var(--ok) !important;
+}
+
+.border-amber-500\/30, .border-amber-500\/35, .border-amber-500\/40 {
+  border-color: var(--warn) !important;
+}
+
+.border-rose-500\/40 {
+  border-color: var(--danger) !important;
+}
+
+.bg-emerald-500 {
+  background-color: var(--accent) !important;
+  color: #ffffff !important;
+}
+
+html.dark .bg-emerald-500 {
+  color: #0b0e14 !important;
+}
+
+.from-sky-500.to-emerald-400 {
+  background-image: none !important;
+  background-color: var(--accent) !important;
+}
+
+/* Code blocks stay crisp & readable in Light/Dark */
+pre {
+  background-color: var(--surface-2) !important;
+  color: var(--ink) !important;
+  border-color: var(--border) !important;
+}
+
+/* Mermaid container background matches Editorial surface */
+.mermaid-box, .diagram-stage, .diagram-box {
+  background: var(--surface) !important;
+  border-radius: 8px;
+}
+
+/* Hide redundant old sticky headers since _shared/shell.js provides the unified topbar */
+header.sticky {
+  position: static !important;
+  background: var(--bg) !important;
+}

@@ -1,32 +1,37 @@
-# Engineering Roadmaps Hub
+# Engineering Roadmaps Hub (Editorial Paper)
 
-Centralized, multi-layered static hub for personal engineering roadmaps and hands-on weekly study consoles, deployed automatically to GitHub Pages via GitHub Actions.
+Multi-layered standalone HTML roadmaps sharing one reusable design system (`site/_shared/`) and deployed automatically to GitHub Pages via GitHub Actions.
 
-## Folder Structure (Multi-Layer)
+## Folder Structure
 
 ```text
-.github/workflows/deploy-pages.yml      # Auto-deploys site/ to GitHub Pages on push to main
+.github/workflows/deploy-pages.yml         # Deploys site/ to GitHub Pages on push to main
 site/
 ├── .nojekyll
-├── index.html                          # Layer 0: Master Hub (reads site/data/catalog.js)
+├── _shared/                               # Reusable Editorial Paper foundation
+│   ├── editorial.css                      # Shared Light/Dark tokens, typography, sidebar, tables, callouts
+│   ├── tailwind-editorial-bridge.css      # Editorial Paper token bridge for Tailwind-based consoles
+│   ├── shell.js                           # Auto-injects top breadcrumb + persistent Light/Dark toggle
+│   └── starter-template.html              # Copy this skeleton whenever creating a new roadmap HTML
 ├── data/
-│   └── catalog.js                      # Single source of truth for all tracks & modules
+│   └── catalog.js                         # Single source of truth for Layer 0 Master Hub
+├── index.html                             # Layer 0: Master Hub
 └── tracks/
     ├── ai-infra/
-    │   ├── index.html                  # Layer 1: AI Infrastructure Engineer Roadmap (Phases 0-6)
+    │   ├── index.html                     # Layer 1: AI Infrastructure Overview (Phases 0-6)
     │   └── phase-0-foundations/
-    │       └── week-01-linux.html      # Layer 2: 7-Day Linux Systems Study Console
+    │       └── week-01-linux.html         # Layer 2: 7-Day Linux Sprint (Editorial Paper + Left Sidebar)
     ├── ml-platform/
-    │   ├── index.html                  # Layer 1: ML Platform Engineer Roadmap Hub
-    │   ├── part1_strategy.html         # Layer 2: Strategy & Goal-setting
-    │   ├── part2_skills.html           # Layer 2: Skill Building
-    │   └── part3_execution.html        # Layer 2: Execution & Career Prep
+    │   ├── index.html                     # Layer 1: ML Platform Hub
+    │   ├── part1_strategy.html            # Layer 2: Strategy & Goal-Setting (8 tabs)
+    │   ├── part2_skills.html              # Layer 2: Skill Building (9 tabs)
+    │   └── part3_execution.html           # Layer 2: Execution & Career Prep (5 tabs)
     └── infra-to-dev/
-        └── index.html                  # Layer 1: Infra-to-Dev Code & Production Readiness Console
+        └── index.html                     # Layer 1: 4-Tab Infra-to-Dev & Production Readiness Console
 ```
 
-## How to Add a New Week or Track
+## How to Add a New Roadmap HTML (Zero Boilerplate)
 
-1. Add the standalone HTML file under `site/tracks/<track>/<phase>/<module>.html`.
-2. Register it in `site/data/catalog.js` (and link it from the track's `index.html`).
-3. Commit and push to `main` - GitHub Actions deploys automatically.
+1. Copy `site/_shared/starter-template.html` into `site/tracks/<track>/<phase>/<name>.html`.
+2. Adjust the relative path to `_shared/editorial.css` and `_shared/shell.js`.
+3. Add 1 entry to `site/data/catalog.js` and push to `main`.
