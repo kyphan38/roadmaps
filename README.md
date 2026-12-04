@@ -26,8 +26,10 @@ site/
     │   ├── part1_strategy.html            # Layer 2: Strategy & Goal-Setting (8 tabs)
     │   ├── part2_skills.html              # Layer 2: Skill Building (9 tabs)
     │   └── part3_execution.html           # Layer 2: Execution & Career Prep (5 tabs)
-    └── infra-to-dev/
-        └── index.html                     # Layer 1: 4-Tab Infra-to-Dev & Production Readiness Console
+    ├── infra-to-dev/
+    │   └── index.html                     # Layer 1: 4-Tab Infra-to-Dev & Production Readiness Console
+    └── interview-prep/
+        └── index.html                     # Layer 1: 30-Day Interview Checklist (SRE transfer 70% / DevOps 30%)
 ```
 
 ## How to Add a New Roadmap HTML (Zero Boilerplate)

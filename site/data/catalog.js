@@ -65,5 +65,17 @@ window.ROADMAP_CATALOG = [
     entryHref: 'tracks/infra-to-dev/index.html',
     entryLabel: 'Open Learning Console ->',
     children: []
+  },
+  {
+    id: 'interview-prep',
+    layer: 'Track 04',
+    status: 'Active',
+    accent: 'sky',
+    title: 'Interview Prep: SRE Transfer & DevOps (30 days)',
+    summary:
+      '30-day checklist: 70% internal SRE transfer, 30% external DevOps interviews. Progress saved in the browser.',
+    entryHref: 'tracks/interview-prep/index.html',
+    entryLabel: 'Open 30-Day Checklist ->',
+    children: []
   }
 ];
