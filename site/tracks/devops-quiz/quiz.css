@@ -255,6 +255,14 @@
 .qz-item summary .qz-q { margin: 4px 0 0; font-size: 1rem; }
 .qz-ans { margin: 10px 0 6px; padding: 10px 12px; border-radius: 8px; background: var(--ok-soft); border: 1px solid var(--ok); }
 .qz-wrongs { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.9rem; }
+.qz-why {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.qz-opt.wrong .qz-why { color: var(--ink); }
 .qz-tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 
 .qz-textarea {

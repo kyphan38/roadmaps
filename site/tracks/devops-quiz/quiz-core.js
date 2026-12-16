@@ -5,7 +5,7 @@
   const MASTERED_BOX = 3; // 3 sure, correct answers in a row
   const TOPIC_ORDER = [
     'Kubernetes', 'Linux', 'Networking', 'Docker', 'Terraform / IaC',
-    'AWS', 'CI/CD & Git', 'Observability / SRE', 'Security', 'Scripting',
+    'AWS', 'CI/CD & Git', 'Observability / SRE', 'Security', 'Scripting', 'DevOps General',
   ];
 
   // FNV-1a over the question text: stable ids, so progress survives reordering.
@@ -27,6 +27,7 @@
       correct: q[2][0],
       wrongs: q[2].slice(1),
       expl: q[4] || '',
+      why: Array.isArray(q[5]) ? q[5] : [], // why[j] explains wrongs[j]
     }));
   }
 
@@ -172,9 +173,10 @@
     return shuffle(picked, rnd).slice(0, n);
   }
 
-  // Options shown in random order; returns [{text, ok}].
+  // Options shown in random order; returns [{text, ok, why}].
   function options(q, rnd) {
-    return shuffle([{ text: q.correct, ok: true }].concat(q.wrongs.map((t) => ({ text: t, ok: false }))), rnd);
+    const wrong = q.wrongs.map((t, j) => ({ text: t, ok: false, why: (q.why || [])[j] || '' }));
+    return shuffle([{ text: q.correct, ok: true, why: '' }].concat(wrong), rnd);
   }
 
   // Merge two progress objects (phone and iPad). Per question, the newer answer history

@@ -73,7 +73,7 @@ window.ROADMAP_CATALOG = [
     accent: 'emerald',
     title: 'DevOps Practice Quiz',
     summary:
-      '267 multiple-choice questions on Kubernetes, Linux, Networking, Docker, Terraform, AWS, CI/CD, SRE, Security and Scripting, with explanations, weak-question review and a 20-question timed exam.',
+      '352 multiple-choice questions on Kubernetes, Linux, Networking, Docker, Terraform, AWS, CI/CD, SRE, Security, Scripting and DevOps culture. Every wrong option is explained. Weak-question review and a 20-question timed exam.',
     entryHref: 'tracks/devops-quiz/index.html',
     entryLabel: 'Start Practising ->',
     children: []

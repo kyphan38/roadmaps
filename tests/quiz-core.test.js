@@ -105,3 +105,12 @@ test('merge keeps the newer flag change even when answers are older', () => {
   C.toggleFlag(a, id, 1100);
   assert.equal(C.merge(a, b).q[id].f, 0);
 });
+
+test('every wrong option carries its own reason', () => {
+  BANK.forEach((q) => assert.equal(q.why.length, 3, q.question));
+  const q = BANK[0];
+  C.options(q).forEach((o) => {
+    if (o.ok) assert.equal(o.why, '');
+    else assert.equal(o.why, q.why[q.wrongs.indexOf(o.text)]);
+  });
+});

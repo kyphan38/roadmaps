@@ -156,7 +156,8 @@
         if (o.ok) cls = 'right';
         else if (k === v.picked) cls = 'wrong';
       }
-      html += `<button class="qz-opt ${cls}" data-pick="${k}" ${done ? 'disabled' : ''}><span class="k">${LETTERS[k]}</span><span>${md(o.text)}</span></button>`;
+      const why = done && !o.ok && o.why ? `<span class="qz-why">${md(o.why)}</span>` : '';
+      html += `<button class="qz-opt ${cls}" data-pick="${k}" ${done ? 'disabled' : ''}><span class="k">${LETTERS[k]}</span><span>${md(o.text)}${why}</span></button>`;
     });
     if (done) {
       html += `
@@ -300,7 +301,7 @@
       html += `<div class="qz-card">
         <div class="qz-small">${k + 1}. ${esc(r.q.topic)} · <b style="color:var(${r.ok ? '--ok' : '--danger'})">${r.ok ? 'Đúng' : r.pick < 0 ? 'Bỏ trống' : 'Sai'}</b></div>
         <div class="qz-q">${md(r.q.question)}</div>
-        ${r.opts.map((o, j) => `<div class="qz-opt ${o.ok ? 'right' : j === r.pick ? 'wrong' : ''}"><span class="k">${LETTERS[j]}</span><span>${md(o.text)}</span></div>`).join('')}
+        ${r.opts.map((o, j) => `<div class="qz-opt ${o.ok ? 'right' : j === r.pick ? 'wrong' : ''}"><span class="k">${LETTERS[j]}</span><span>${md(o.text)}${!o.ok && o.why ? `<span class="qz-why">${md(o.why)}</span>` : ''}</span></div>`).join('')}
         <div class="qz-expl ${r.ok ? 'ok' : 'bad'}">${md(r.q.expl)}</div>
       </div>`;
     });
@@ -320,7 +321,7 @@
         ${open ? '' : '<div class="qz-small">Nghĩ đáp án trước, rồi chạm để xem.</div>'}
       </summary>
       <div class="qz-ans">${md(q.correct)}</div>
-      <ul class="qz-wrongs">${q.wrongs.map((w) => `<li>${md(w)}</li>`).join('')}</ul>
+      <ul class="qz-wrongs">${q.wrongs.map((w, j) => `<li>${md(w)}${q.why[j] ? `<span class="qz-why">${md(q.why[j])}</span>` : ''}</li>`).join('')}</ul>
       <div class="qz-expl">${md(q.expl)}</div>
       <button class="qz-btn-sm ${e.f ? 'on' : ''}" data-flag="${q.id}">${e.f ? 'Bỏ đánh dấu' : 'Đánh dấu'}</button>
     </details>`;
@@ -333,7 +334,7 @@
       if (v.filter === 'flag' && !C.entry(P, q.id).f) return false;
       if (v.filter === 'weak' && C.status(P, q.id) !== 'weak') return false;
       if (!needle) return true;
-      return [q.question, q.correct, q.expl].concat(q.wrongs).join(' ').toLowerCase().includes(needle);
+      return [q.question, q.correct, q.expl].concat(q.wrongs, q.why).join(' ').toLowerCase().includes(needle);
     });
   }
 
