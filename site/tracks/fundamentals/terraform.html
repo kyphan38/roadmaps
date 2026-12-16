@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Terraform &amp; Infrastructure as Code | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Terraform &amp; Infrastructure as Code" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">Terraform &amp; Infrastructure as Code</h1>
+    <p class="ed-lead">Nền tảng Terraform và IaC: quy trình làm việc chuẩn, state và remote backend, khóa phiên bản provider, vòng đời tài nguyên, module, phát hiện drift và vận hành an toàn trong CI/CD.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-quy-trinh-cot-loi-va-vong-lap-lam-viec">2. Quy trình cốt lõi và vòng lặp làm việc</a></li><li><a href="#3-state-remote-backend-va-bao-mat-du-lieu-nhay-cam">3. State, Remote Backend và Bảo mật dữ liệu nhạy cảm</a></li><li><a href="#4-khoi-resource-data-locals-bien-va-o-thi-phu-thuoc">4. Khối resource, data, locals, Biến và Đồ thị phụ thuộc</a></li><li><a href="#5-vong-lap-for_each-vs-count-va-quan-ly-vong-oi-lifecycle">5. Vòng lặp (for_each vs count) và Quản lý vòng đời (lifecycle)</a></li><li><a href="#6-thao-tac-voi-state-refactoring-va-xu-ly-drift">6. Thao tác với State, Refactoring và Xử lý Drift</a></li><li><a href="#7-to-chuc-ma-nguon-module-va-tach-moi-truong-dev-vs-prod">7. Tổ chức mã nguồn: Module và Tách môi trường (dev vs prod)</a></li><li><a href="#8-con-so-ky-hieu-va-lenh-can-nho">8. Con số, ký hiệu và lệnh cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Trước khi có <strong>IaC (Infrastructure as Code - Hạ tầng dưới dạng mã nguồn)</strong>, kỹ sư thường bấm chuột trên giao diện web (Console) để tạo VPC, EC2, Security Group hay RDS. Cách làm thủ công này gặp ba vấn đề lớn: khó nhớ đã bấm những gì, không thể dựng lại môi trường <code>staging</code> giống hệt <code>prod</code>, và khi ai đó sửa nhầm một luật firewall thì không có lịch sử để đối chiếu hay hoàn tác.</p>
+<p><strong>Terraform</strong> (do HashiCorp phát triển) giải quyết bài toán này bằng phương pháp <strong>khai báo (declarative)</strong>: bạn mô tả <strong>trạng thái mong muốn (desired state)</strong> của hạ tầng trong các tệp văn bản <code>.tf</code> viết bằng ngôn ngữ <strong>HCL (HashiCorp Configuration Language)</strong>. Terraform sẽ tự so sánh trạng thái mong muốn trong code với trạng thái hiện tại trên cloud, rồi tự tính ra danh sách việc cần làm (tạo mới, sửa tại chỗ, hay xóa rồi tạo lại).</p>
+<p>Hãy hình dung <strong>bản vẽ kiến trúc của một ngôi nhà</strong>: bạn không cần chỉ tay bảo thợ xây từng viên gạch theo trình tự (cách mệnh lệnh - imperative). Bạn đưa cho nhà thầu bản vẽ hoàn chỉnh và hiện trạng mảnh đất; nhà thầu sẽ tự xem bức tường nào chưa có thì xây, cửa sổ nào sai kích thước thì thay, sao cho kết quả cuối cùng khớp hoàn toàn với bản vẽ.</p>
+<pre><code class="language-text">  Code HCL (.tf)           State (terraform.tfstate)         Cloud thực tế (AWS...)
+  (Trạng thái mong muốn)   (Bản đồ ánh xạ code &lt;-&gt; cloud)    (Tài nguyên đang chạy)
+         |                              |                              |
+         +-------&gt; terraform plan &lt;-----+-------&gt; Refresh API &lt;--------+
+                         |
+                         v
+              Kế hoạch thay đổi (+, ~, -, -/+)
+                         |
+                         v
+                 terraform apply  ------------------------------&gt; Tạo / Sửa / Xóa
+</code></pre>
+<h2 id="2-quy-trinh-cot-loi-va-vong-lap-lam-viec">2. Quy trình cốt lõi và vòng lặp làm việc</h2>
+<p>Mọi dự án Terraform đều xoay quanh năm lệnh cơ bản. Hiểu rõ lệnh nào đụng tới API cloud và lệnh nào chỉ chạy cục bộ (offline) sẽ giúp bạn tránh rất nhiều sự cố khi chạy trên máy cá nhân hoặc trong CI/CD.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Lệnh</th>
+<th style="text-align: left;">Mục đích chính</th>
+<th style="text-align: left;">Có gọi API cloud?</th>
+<th style="text-align: left;">Có sửa hạ tầng thật?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>terraform init</code></td>
+<td style="text-align: left;">Cấu hình backend lưu state, tải <strong>provider plugin</strong> và <strong>module</strong> vào thư mục <code>.terraform/</code></td>
+<td style="text-align: left;">Có (tải plugin/kết nối backend)</td>
+<td style="text-align: left;">Không</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>terraform fmt</code></td>
+<td style="text-align: left;">Định dạng lại toàn bộ tệp <code>.tf</code> theo chuẩn HCL (dấu cách, thụt lề)</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Không</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>terraform validate</code></td>
+<td style="text-align: left;">Kiểm tra cú pháp HCL và tính hợp lệ nội bộ của cấu hình (chạy offline)</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Không</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>terraform plan</code></td>
+<td style="text-align: left;">Đối chiếu code, state và hạ tầng thực tế để lập kế hoạch thay đổi</td>
+<td style="text-align: left;">Có (đọc trạng thái)</td>
+<td style="text-align: left;">Không</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>terraform apply</code></td>
+<td style="text-align: left;">Thực thi kế hoạch thay đổi lên cloud và cập nhật tệp state</td>
+<td style="text-align: left;">Có (đọc và ghi)</td>
+<td style="text-align: left;">Có</td>
+</tr>
+</tbody>
+</table></div>
+<p>Lưu ý hai cặp lệnh rất hay bị hỏi so sánh trong phỏng vấn:
+- <strong><code>terraform fmt</code> và <code>terraform validate</code></strong>: <code>fmt</code> chỉ căn chỉnh hình thức code cho đẹp và thống nhất (nó không báo biến thừa và không liên quan tới khóa state). <code>validate</code> kiểm tra logic nội bộ như thiếu thuộc tính bắt buộc hay sai kiểu dữ liệu, hoạt động hoàn toàn <strong>offline</strong>, vì thế nó không kiểm tra quyền IAM trên AWS và không phát hiện được sai lệch hạ tầng (drift).
+- <strong><code>terraform plan -refresh-only</code></strong>: dùng khi bạn chỉ muốn đối chiếu state với tài nguyên thật trên cloud để phát hiện <strong>drift</strong> (thay đổi làm bằng tay ngoài Terraform) mà <strong>không đề xuất thay đổi cấu hình nào</strong>. Nếu chấp nhận trạng thái thực tế trên cloud, bạn chạy <code>terraform apply -refresh-only</code> để cập nhật lại state.</p>
+<pre><code class="language-bash">$ terraform init
+Initializing the backend...
+Successfully configured the backend &quot;s3&quot;!
+Initializing provider plugins...
+- Finding hashicorp/aws versions matching &quot;~&gt; 5.70&quot;...
+- Installing hashicorp/aws v5.76.0...
+Terraform has been successfully initialized!
+
+$ terraform fmt -check -recursive
+$ terraform validate
+Success! The configuration is valid.
+
+$ terraform plan -out=tfplan
+aws_security_group.web: Refreshing state... [id=sg-0a1b2c3d4e5f]
+
+Terraform will perform the following actions:
+
+  # aws_instance.app must be replaced
+-/+ resource &quot;aws_instance&quot; &quot;app&quot; {
+      ~ ami           = &quot;ami-01111111&quot; -&gt; &quot;ami-02222222&quot; # forces replacement
+      ~ id            = &quot;i-0987654321&quot; -&gt; (known after apply)
+        instance_type = &quot;t3.small&quot;
+    }
+
+Plan: 1 to add, 0 to change, 1 to destroy.
+Saved the plan to: tfplan
+</code></pre>
+<p>Đọc output:
+- Trong kết quả <code>plan</code>, ký hiệu <code>+</code> là tạo mới, <code>-</code> là xóa, <code>~</code> là cập nhật tại chỗ (in-place, thường không gây gián đoạn), còn <strong><code>-/+</code> kèm chú thích <code># forces replacement</code></strong> nghĩa là thuộc tính vừa sửa (ở đây là <code>ami</code>) không thể đổi tại chỗ, nên Terraform bắt buộc phải <strong>xóa tài nguyên cũ rồi tạo tài nguyên mới</strong>.
+- Trong CI/CD, luôn dùng cặp <strong><code>terraform plan -out=tfplan</code></strong> rồi <strong><code>terraform apply tfplan</code></strong>. Cách này đảm bảo những gì người duyệt thấy ở bước <code>plan</code> chính xác là những gì <code>apply</code> sẽ chạy, tránh trường hợp có người khác thay đổi hạ tầng giữa lúc chờ duyệt. Lưu ý rằng <code>apply tfplan</code> vẫn khóa state và xác thực cloud bình thường, đồng thời tệp <code>tfplan</code> có thể chứa giá trị bí mật nên cần bảo vệ cẩn thận và xóa sau khi chạy.</p>
+<h2 id="3-state-remote-backend-va-bao-mat-du-lieu-nhay-cam">3. State, Remote Backend và Bảo mật dữ liệu nhạy cảm</h2>
+<h3 id="tep-state-la-gi-va-vi-sao-can-remote-backend">Tệp State là gì và vì sao cần Remote Backend?</h3>
+<p><strong>State</strong> (<code>terraform.tfstate</code>) là tệp JSON lưu ánh xạ giữa khối <code>resource</code> trong code HCL và ID tài nguyên thật trên cloud (ví dụ <code>aws_instance.app</code> ứng với <code>i-0987654321</code>), cùng toàn bộ thuộc tính của nó. Nhờ có state, Terraform mới biết tài nguyên nào do mình quản lý để cập nhật hoặc xóa.</p>
+<p>Khi làm việc nhóm, bạn <strong>không bao giờ</strong> lưu state trên máy cá nhân hoặc commit lên Git, vì hai lý do: các thành viên sẽ ghi đè nhau, và state chứa thông tin nhạy cảm. Thay vào đó, ta lưu trên <strong>remote backend</strong>, phổ biến nhất trên AWS là <strong>Amazon S3</strong>.</p>
+<p>Một backend S3 chuẩn production cần hai lớp bảo vệ cốt lõi (và một lớp bổ trợ):
+1. <strong>State locking (Khóa trạng thái)</strong>: ngăn hai người hoặc hai pipeline CI chạy <code>apply</code> cùng lúc làm hỏng state. Trên AWS S3, ta dùng bảng <strong>DynamoDB</strong> (cách truyền thống) hoặc cơ chế khóa gốc ngay trên S3 với <strong><code>use_lockfile = true</code></strong> (từ Terraform 1.10+).
+2. <strong>Encryption (Mã hóa)</strong>: bật mã hóa lúc lưu trữ (<code>encrypt = true</code> với SSE-S3 hoặc SSE-KMS) và siết quyền IAM chỉ cho phép những role cần thiết đọc bucket.
+3. <strong>Versioning (Lưu phiên bản trên S3)</strong>: giúp khôi phục lại bản state cũ nếu xảy ra sự cố ngoài ý muốn.</p>
+<pre><code class="language-hcl">terraform {
+  required_version = &quot;&gt;= 1.10.0&quot;
+
+  backend &quot;s3&quot; {
+    bucket       = &quot;infra-tfstate-prod-ap-southeast-1&quot;
+    key          = &quot;network/terraform.tfstate&quot;
+    region       = &quot;ap-southeast-1&quot;
+    encrypt      = true
+    use_lockfile = true # Khóa state gốc trên S3 (bản cũ hơn dùng dynamodb_table)
+  }
+}
+</code></pre>
+<p>Đọc output: mỗi khi có người chạy <code>apply</code>, Terraform tạo khóa trên backend, mọi lệnh <code>plan</code>/<code>apply</code> khác trong lúc đó sẽ phải chờ hoặc báo lỗi lock để bảo vệ tính toàn vẹn của state.</p>
+<h3 id="bay-bao-mat-voi-sensitive-true">Bẫy bảo mật với <code>sensitive = true</code></h3>
+<p>Nhiều kỹ sư lầm tưởng rằng đánh dấu <code>sensitive = true</code> trên biến mật khẩu RDS hay khối <code>output</code> sẽ mã hóa mật khẩu đó. Thực tế, <strong><code>sensitive = true</code> chỉ che giá trị khi in ra màn hình terminal hoặc log CI</strong> (hiển thị thành <code>(sensitive value)</code>).</p>
+<p>Mật khẩu vẫn nằm ở dạng <strong>văn bản rõ (plaintext)</strong> ngay bên trong tệp <strong><code>terraform.tfstate</code></strong> (và cả tệp <code>tfplan</code>). Vì vậy, tuyệt đối không commit state lên Git, luôn bật mã hóa trên remote backend, và hạn chế tối đa quyền đọc bucket state.</p>
+<h3 id="tep-terraformlockhcl">Tệp <code>.terraform.lock.hcl</code></h3>
+<p>Khi bạn chạy <code>terraform init</code>, Terraform tạo tệp <strong><code>.terraform.lock.hcl</code></strong> ghi lại <strong>phiên bản chính xác và mã băm kiểm tra (checksum)</strong> của từng provider plugin.</p>
+<ul>
+<li><strong>Luôn commit <code>.terraform.lock.hcl</code> lên Git</strong>: giúp máy của mọi kỹ sư và máy chạy CI tải đúng một phiên bản provider giống hệt nhau, tránh lỗi bất ngờ khi provider phát hành bản mới.</li>
+<li><strong>Luôn đưa thư mục <code>.terraform/</code> vào <code>.gitignore</code></strong>: thư mục này chỉ chứa tệp nhị phân plugin và mã module tải về cục bộ, rất nặng và có thể tải lại bằng <code>terraform init</code>.</li>
+<li>Lưu ý không nhầm <code>.terraform.lock.hcl</code> (khóa phiên bản provider) với cơ chế <strong>state locking</strong> (khóa phiên chạy trên S3/DynamoDB).</li>
+</ul>
+<h2 id="4-khoi-resource-data-locals-bien-va-o-thi-phu-thuoc">4. Khối <code>resource</code>, <code>data</code>, <code>locals</code>, Biến và Đồ thị phụ thuộc</h2>
+<h3 id="phan-biet-resource-data-va-locals">Phân biệt <code>resource</code>, <code>data</code> và <code>locals</code></h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Khối HCL</th>
+<th style="text-align: left;">Vai trò</th>
+<th style="text-align: left;">Gọi API cloud?</th>
+<th style="text-align: left;">Terraform quản lý vòng đời (tạo/sửa/xóa)?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>resource</code></strong></td>
+<td style="text-align: left;">Tạo mới, cập nhật và xóa tài nguyên trên cloud</td>
+<td style="text-align: left;">Có</td>
+<td style="text-align: left;">Có</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>data</code></strong></td>
+<td style="text-align: left;">Chỉ <strong>đọc</strong> thông tin tài nguyên đã tồn tại sẵn (ví dụ AMI mới nhất, VPC dùng chung)</td>
+<td style="text-align: left;">Có (chỉ đọc)</td>
+<td style="text-align: left;">Không</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>locals</code></strong></td>
+<td style="text-align: left;">Đặt tên cho các biểu thức tính toán nội bộ để tái sử dụng trong module</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Không</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="thu-tu-uu-tien-cua-bien-au-vao-variable-precedence">Thứ tự ưu tiên của biến đầu vào (Variable Precedence)</h3>
+<p>Khi cùng một biến <code>env</code> được truyền từ nhiều nơi, Terraform áp dụng thứ tự ưu tiên từ <strong>thấp nhất đến cao nhất</strong> (giá trị đứng sau ghi đè giá trị đứng trước):</p>
+<ol>
+<li><code>default</code> khai báo trong khối <code>variable</code> (thấp nhất).</li>
+<li>Biến môi trường có tiền tố <code>TF_VAR_</code> (ví dụ <code>export TF_VAR_env=staging</code>).</li>
+<li>Tệp <code>terraform.tfvars</code> (hoặc <code>terraform.tfvars.json</code>).</li>
+<li>Các tệp <code>*.auto.tfvars</code> (theo thứ tự bảng chữ cái).</li>
+<li>Cờ <strong><code>-var</code></strong> hoặc <strong><code>-var-file</code></strong> truyền trực tiếp trên dòng lệnh CLI (cao nhất, ví dụ <code>-var="env=prod"</code>).</li>
+</ol>
+<pre><code class="language-hcl">data &quot;aws_ami&quot; &quot;al2023&quot; {
+  most_recent = true
+  owners      = [&quot;amazon&quot;]
+  filter {
+    name   = &quot;name&quot;
+    values = [&quot;al2023-ami-*-x86_64&quot;]
+  }
+}
+
+resource &quot;aws_vpc&quot; &quot;main&quot; {
+  cidr_block = &quot;10.0.0.0/16&quot;
+}
+
+resource &quot;aws_subnet&quot; &quot;public&quot; {
+  vpc_id     = aws_vpc.main.id # Tham chiếu ngầm tạo thứ tự: VPC tạo trước Subnet
+  cidr_block = &quot;10.0.1.0/24&quot;
+}
+</code></pre>
+<h3 id="o-thi-phu-thuoc-dag-va-depends_on">Đồ thị phụ thuộc (DAG) và <code>depends_on</code></h3>
+<p>Terraform <strong>không</strong> tạo tài nguyên theo thứ tự dòng từ trên xuống dưới trong tệp <code>.tf</code>, và cũng không theo thứ tự bảng chữ cái. Thay vào đó, Terraform đọc toàn bộ tệp <code>.tf</code> trong thư mục, phân tích các tham chiếu thuộc tính (như <code>aws_vpc.main.id</code>) rồi dựng lên một <strong>đồ thị có hướng không chu trình (DAG - Directed Acyclic Graph)</strong>.</p>
+<ul>
+<li>Nếu <code>aws_subnet.public</code> tham chiếu tới <code>aws_vpc.main.id</code>, Terraform chắc chắn tạo <code>aws_vpc.main</code> trước rồi mới tạo <code>aws_subnet.public</code>.</li>
+<li>Các tài nguyên không phụ thuộc lẫn nhau sẽ được tạo <strong>song song</strong> để tiết kiệm thời gian.</li>
+<li>Chỉ dùng <strong><code>depends_on</code></strong> khi có <strong>phụ thuộc ngầm</strong> không thể hiện qua tham chiếu thuộc tính (ví dụ một EC2 cần chạy user-data gọi S3 ngay lúc khởi động, nên phải chờ <code>aws_iam_role_policy</code> gắn xong dù khối EC2 không tham chiếu trực tiếp tới policy đó).</li>
+</ul>
+<h2 id="5-vong-lap-for_each-vs-count-va-quan-ly-vong-oi-lifecycle">5. Vòng lặp (<code>for_each</code> vs <code>count</code>) và Quản lý vòng đời (<code>lifecycle</code>)</h2>
+<h3 id="vi-sao-for_each-thuong-tot-hon-count">Vì sao <code>for_each</code> thường tốt hơn <code>count</code>?</h3>
+<p>Cả <code>count</code> và <code>for_each</code> đều cho phép tạo nhiều bản sao của một tài nguyên (và cả hai đều tạo song song theo DAG, đều dùng được trong module con). Tuy nhiên cách định danh địa chỉ trong state hoàn toàn khác nhau:</p>
+<ul>
+<li><strong><code>count</code></strong> đánh số thứ tự dạng mảng (<code>[0]</code>, <code>[1]</code>, <code>[2]</code>). Nếu bạn có danh sách <code>["app", "api", "worker"]</code> và xóa <code>"app"</code> ở đầu danh sách, <code>"api"</code> bị đẩy từ <code>[1]</code> về <code>[0]</code>, <code>"worker"</code> bị đẩy từ <code>[2]</code> về <code>[1]</code>. Terraform sẽ <strong>phá hủy và tạo lại hàng loạt tài nguyên phía sau</strong> dù chúng chẳng hề thay đổi.</li>
+<li><strong><code>for_each</code></strong> định danh theo <strong>key cố định</strong> (<code>["app"]</code>, <code>["api"]</code>, <code>["worker"]</code>). Khi bạn xóa <code>"app"</code>, Terraform chỉ xóa duy nhất tài nguyên có key <code>"app"</code>, các tài nguyên còn lại hoàn toàn nguyên vẹn.</li>
+</ul>
+<pre><code class="language-hcl">locals {
+  buckets = toset([&quot;app-logs&quot;, &quot;billing-reports&quot;, &quot;audit-trails&quot;])
+}
+
+resource &quot;aws_s3_bucket&quot; &quot;this&quot; {
+  for_each = local.buckets
+  bucket   = &quot;prod-${each.key}&quot;
+}
+</code></pre>
+<p>Đọc output: địa chỉ trong state sẽ là <code>aws_s3_bucket.this["app-logs"]</code>, <code>aws_s3_bucket.this["billing-reports"]</code>... Xóa <code>"app-logs"</code> khỏi set chỉ tác động đúng 1 bucket đó. Chỉ nên dùng <code>count</code> cho trường hợp bật/tắt có điều kiện (<code>count = var.enable_nat ? 1 : 0</code>).</p>
+<h3 id="cac-tuy-chon-quan-trong-trong-khoi-lifecycle">Các tùy chọn quan trọng trong khối <code>lifecycle</code></h3>
+<p>Khối <code>lifecycle</code> kiểm soát hành vi mặc định của Terraform khi cập nhật hoặc xóa một tài nguyên:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tùy chọn <code>lifecycle</code></th>
+<th style="text-align: left;">Hành vi</th>
+<th style="text-align: left;">Tình huống thực tế</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>create_before_destroy = true</code></strong></td>
+<td style="text-align: left;">Tạo tài nguyên mới <strong>trước</strong>, sau đó mới xóa tài nguyên cũ</td>
+<td style="text-align: left;">Thay thế Launch Template, Security Group đang gắn vào EC2, hoặc chứng chỉ TLS mà không gây downtime hay lỗi phụ thuộc.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>prevent_destroy = true</code></strong></td>
+<td style="text-align: left;">Làm <code>plan</code> và <code>apply</code> <strong>báo lỗi và dừng lại</strong> nếu kế hoạch dẫn tới việc xóa tài nguyên</td>
+<td style="text-align: left;">Bảo vệ database RDS production, S3 bucket chứa dữ liệu quan trọng khỏi thao tác xóa nhầm.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>ignore_changes = [tags]</code></strong></td>
+<td style="text-align: left;">Bỏ qua sai lệch ở các thuộc tính chỉ định khi tính <code>plan</code></td>
+<td style="text-align: left;">Tránh Terraform ghi đè các tag phân bổ chi phí do team khác gắn, hoặc <code>desired_capacity</code> của Auto Scaling Group đang tự co giãn.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>replace_triggered_by = [...]</code></strong></td>
+<td style="text-align: left;">Chủ động ép xóa và tạo lại tài nguyên này khi một tài nguyên hoặc thuộc tính khác thay đổi</td>
+<td style="text-align: left;">Khởi tạo lại máy ảo hoặc cấu hình khi tệp config liên quan (thường kết hợp <code>terraform_data</code>) đổi phiên bản.</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-hcl">resource &quot;aws_db_instance&quot; &quot;prod&quot; {
+  identifier     = &quot;orders-prod-db&quot;
+  engine         = &quot;postgres&quot;
+  instance_class = &quot;db.r6g.large&quot;
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [tags[&quot;CostCenter&quot;]]
+  }
+}
+</code></pre>
+<p>Đọc output: nếu ai đó sửa nhầm thuộc tính <code>identifier</code> (thuộc tính ép thay thế) trên <code>aws_db_instance.prod</code>, <code>terraform plan</code> sẽ dừng ngay với thông báo <code>Instance cannot be destroyed</code>, cứu bạn khỏi thảm họa mất dữ liệu production.</p>
+<h2 id="6-thao-tac-voi-state-refactoring-va-xu-ly-drift">6. Thao tác với State, Refactoring và Xử lý Drift</h2>
+<h3 id="inspect-di-chuyen-nhap-va-go-tai-nguyen">Inspect, Di chuyển, Nhập và Gỡ tài nguyên</h3>
+<p>Trong vận hành thực tế, hạ tầng luôn thay đổi cấu trúc. Bạn cần nắm rõ các công cụ thao tác state sau:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Nhu cầu</th>
+<th style="text-align: left;">Cách hiện đại (Declarative trong HCL)</th>
+<th style="text-align: left;">Lệnh CLI tương ứng</th>
+<th style="text-align: left;">Tác động lên cloud thật</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Xem danh sách địa chỉ trong state</td>
+<td style="text-align: left;">Không có</td>
+<td style="text-align: left;"><code>terraform state list</code></td>
+<td style="text-align: left;">Không</td>
+</tr>
+<tr>
+<td style="text-align: left;">Xem toàn bộ thuộc tính 1 tài nguyên</td>
+<td style="text-align: left;">Không có</td>
+<td style="text-align: left;"><code>terraform state show &lt;addr&gt;</code></td>
+<td style="text-align: left;">Không</td>
+</tr>
+<tr>
+<td style="text-align: left;">Đổi tên resource / chuyển vào module không gây xóa</td>
+<td style="text-align: left;">Khối <strong><code>moved { from = ... to = ... }</code></strong></td>
+<td style="text-align: left;"><code>terraform state mv &lt;old&gt; &lt;new&gt;</code></td>
+<td style="text-align: left;"><strong>Không xóa tài nguyên thật</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;">Đưa tài nguyên tạo bằng tay trên Console vào Terraform</td>
+<td style="text-align: left;">Khối <strong><code>import { to = ... id = ... }</code></strong> (TF 1.5+) + khối <code>resource</code> tương ứng</td>
+<td style="text-align: left;"><code>terraform import &lt;addr&gt; &lt;id&gt;</code></td>
+<td style="text-align: left;">Không sửa tài nguyên thật</td>
+</tr>
+<tr>
+<td style="text-align: left;">Để Terraform ngừng quản lý nhưng giữ nguyên trên cloud</td>
+<td style="text-align: left;">Khối <strong><code>removed { from = ... lifecycle { destroy = false } }</code></strong> (TF 1.7+)</td>
+<td style="text-align: left;"><code>terraform state rm &lt;addr&gt;</code></td>
+<td style="text-align: left;"><strong>Không xóa tài nguyên thật</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;">Ép tạo lại 1 tài nguyên bị hỏng (thay cho <code>taint</code> cũ)</td>
+<td style="text-align: left;">Không có</td>
+<td style="text-align: left;"><code>terraform apply -replace="&lt;addr&gt;"</code></td>
+<td style="text-align: left;">Xóa và tạo lại đúng tài nguyên đó</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-hcl"># Đổi tên bucket trong code mà KHÔNG xóa bucket thật trên AWS
+moved {
+  from = aws_s3_bucket.logs
+  to   = aws_s3_bucket.app_logs
+}
+
+# Nhập một VPC đã tạo thủ công trên AWS Console vào Terraform (TF 1.5+)
+import {
+  to = aws_vpc.legacy
+  id = &quot;vpc-0a1b2c3d4e5f67890&quot;
+}
+</code></pre>
+<p>Đọc output: ưu tiên dùng khối <code>moved</code> và <code>import</code> trong code Git thay cho lệnh <code>state mv</code> / <code>import</code> chạy tay, vì đồng đội có thể review thay đổi trên Pull Request và CI/CD sẽ tự thực thi nhất quán qua mọi môi trường.</p>
+<p>Lưu ý hai chi tiết hay bị hiểu sai:
+- Khi bạn chạy <strong><code>terraform state rm aws_instance.web</code></strong>, máy chủ EC2 thật trên AWS <strong>vẫn chạy bình thường</strong>, nhưng Terraform quên mất nó. Vì Terraform không bao giờ tự sửa tệp <code>.tf</code> của bạn, nếu bạn không xóa khối <code>resource</code> trong code thì lần <code>plan</code> tiếp theo sẽ muốn tạo thêm một EC2 thứ hai bị trùng.
+- <strong><code>-target=&lt;address&gt;</code></strong>: chỉ dùng trong tình huống khẩn cấp hoặc phá vòng lặp phụ thuộc. Nếu lạm dụng <code>-target</code> trong deploy thường ngày, hạ tầng và state sẽ chỉ được cập nhật một phần, dần dần lệch khỏi các tài nguyên phụ thuộc xung quanh.</p>
+<h3 id="hieu-ung-ve-drift">Hiểu đúng về Drift</h3>
+<p><strong>Drift</strong> xảy ra khi trạng thái thực tế trên cloud khác với code HCL (ví dụ ai đó vào AWS Console mở thêm một luật inbound trên Security Group đang do Terraform quản lý).</p>
+<p>Terraform luôn coi <strong>code HCL là nguồn sự thật</strong>: ở lần <code>terraform plan</code> tiếp theo, bước refresh phát hiện luật mở tay đó không có trong code và sẽ đề xuất <strong>xóa luật đó đi</strong> để đưa Security Group về đúng cấu hình đã khai báo. Terraform không bao giờ tự động sửa tệp <code>.tf</code> của bạn để khớp với Console.</p>
+<h2 id="7-to-chuc-ma-nguon-module-va-tach-moi-truong-dev-vs-prod">7. Tổ chức mã nguồn: Module và Tách môi trường (<code>dev</code> vs <code>prod</code>)</h2>
+<p><strong>Module</strong> là một thư mục chứa các tệp <code>.tf</code> có thể tái sử dụng (như một hàm trong lập trình: nhận <code>variables</code>, tạo tài nguyên, trả về <code>outputs</code>). Tách hạ tầng thành module dùng chung giúp giảm lặp code và chuẩn hóa bảo mật.</p>
+<p>Khi cần tách môi trường <code>dev</code>, <code>staging</code>, <code>prod</code>, Terraform có lệnh <code>terraform workspace</code> để tạo nhiều state từ cùng một thư mục code. Tuy nhiên, <strong>chỉ dùng <code>terraform workspace</code> cho production có nhược điểm lớn</strong>:
+- Tất cả môi trường dùng chung một bộ code và thường chung backend/quyền IAM. Chỉ cần một kỹ sư quên chạy <code>terraform workspace select dev</code> và chạy nhầm lệnh trong <code>prod</code>, thay đổi sẽ đánh thẳng vào production.
+- Khó nâng cấp phiên bản provider hoặc thử thay đổi kiến trúc riêng trên <code>dev</code> trước khi đưa lên <code>prod</code>.</p>
+<p>Trong thực tế production, mô hình an toàn hơn là <strong>tách thư mục riêng cho từng môi trường</strong> (mỗi thư mục gọi chung cùng một module đã gắn phiên bản, nhưng trỏ tới tệp state backend riêng và tốt nhất là tách riêng <strong>AWS account</strong> cho <code>dev</code> và <code>prod</code>) để cô lập bán kính ảnh hưởng (blast radius).</p>
+<pre><code class="language-text">infra/
+├── modules/
+│   └── vpc/                 # Module tái sử dụng, gắn version rõ ràng
+└── envs/
+    ├── dev/                 # Backend state riêng, AWS account dev
+    │   ├── backend.tf
+    │   └── main.tf
+    └── prod/                # Backend state riêng, AWS account prod, IAM riêng
+        ├── backend.tf
+        └── main.tf
+</code></pre>
+<h2 id="8-con-so-ky-hieu-va-lenh-can-nho">8. Con số, ký hiệu và lệnh cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Ký hiệu / Lệnh chuẩn</th>
+<th style="text-align: left;">Ý nghĩa thực tế</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Ký hiệu trong <code>terraform plan</code></td>
+<td style="text-align: left;"><code>+</code>, <code>-</code>, <code>~</code>, <code>-/+</code></td>
+<td style="text-align: left;">Tạo mới / Xóa / Sửa tại chỗ / Xóa cũ và tạo mới (forces replacement)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Kiểm tra drift không đổi hạ tầng</td>
+<td style="text-align: left;"><code>terraform plan -refresh-only</code></td>
+<td style="text-align: left;">So sánh live cloud với state, không tạo kế hoạch sửa đổi</td>
+</tr>
+<tr>
+<td style="text-align: left;">Tạo lại 1 tài nguyên hỏng</td>
+<td style="text-align: left;"><code>terraform apply -replace="&lt;addr&gt;"</code></td>
+<td style="text-align: left;">Thay thế lệnh <code>terraform taint</code> đã lỗi thời</td>
+</tr>
+<tr>
+<td style="text-align: left;">Gỡ khóa state bị treo</td>
+<td style="text-align: left;"><code>terraform force-unlock &lt;LOCK_ID&gt;</code></td>
+<td style="text-align: left;">Chỉ chạy sau khi chắc chắn không còn tiến trình <code>apply</code> nào đang chạy</td>
+</tr>
+<tr>
+<td style="text-align: left;">Tệp khóa provider</td>
+<td style="text-align: left;"><code>.terraform.lock.hcl</code></td>
+<td style="text-align: left;">Luôn commit vào Git để ghim phiên bản và checksum provider</td>
+</tr>
+<tr>
+<td style="text-align: left;">Thứ tự ưu tiên biến</td>
+<td style="text-align: left;"><code>default</code> &lt; <code>TF_VAR_*</code> &lt; <code>terraform.tfvars</code> &lt; <code>*.auto.tfvars</code> &lt; <code>-var</code></td>
+<td style="text-align: left;">CLI <code>-var</code> / <code>-var-file</code> luôn thắng</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong>Pipeline CI chết giữa chừng để lại lỗi <code>Error acquiring the state lock</code></strong>:
+   - <strong>Nguyên nhân</strong>: runner bị ngắt đột ngột khi đang <code>apply</code> nên không kịp nhả khóa trên DynamoDB/S3.
+   - <strong>Kiểm tra &amp; sửa</strong>: xác nhận chắc chắn không có pipeline hay đồng đội nào khác đang chạy <code>apply</code> trên state đó (xem <code>Lock Info</code> gồm <code>Who</code>, <code>Created</code>, <code>ID</code>), sau đó chạy <code>terraform force-unlock &lt;LOCK_ID&gt;</code>. <strong>Không</strong> dùng <code>-lock=false</code> làm thói quen vì hai lệnh <code>apply</code> chồng lên nhau sẽ làm hỏng state.</li>
+<li><strong>Xóa 1 phần tử ở giữa danh sách <code>count</code> khiến Terraform đòi xóa và tạo lại cả loạt tài nguyên</strong>:
+   - <strong>Nguyên nhân</strong>: <code>count</code> đánh chỉ số theo số nguyên, làm dịch index của mọi phần tử đứng sau.
+   - <strong>Kiểm tra &amp; sửa</strong>: chuyển sang dùng <code>for_each</code> với key ổn định kết hợp khối <code>moved</code> để chuyển địa chỉ cũ (<code>[1]</code>) sang địa chỉ mới (<code>["api"]</code>) mà không gây xóa tài nguyên thật.</li>
+<li><strong>Muốn thay đổi Launch Template hoặc Security Group đang gắn vào EC2 nhưng <code>apply</code> lỗi dependency hoặc gây gián đoạn</strong>:
+   - <strong>Nguyên nhân</strong>: mặc định Terraform xóa tài nguyên cũ trước khi tạo tài nguyên mới, nhưng AWS không cho xóa tài nguyên đang được sử dụng.
+   - <strong>Kiểm tra &amp; sửa</strong>: thêm <code>lifecycle { create_before_destroy = true }</code> (và bỏ thuộc tính <code>name</code> cố định, chuyển sang <code>name_prefix</code> để tránh trùng tên khi hai bản cùng tồn tại tạm thời).</li>
+<li><strong>Sửa tên khối <code>resource</code> cho gọn nhưng <code>plan</code> báo <code>1 to add, 1 to destroy</code></strong>:
+   - <strong>Nguyên nhân</strong>: Terraform không biết đó là đổi tên; nó tưởng bạn xóa tài nguyên cũ và tạo tài nguyên mới.
+   - <strong>Kiểm tra &amp; sửa</strong>: dùng khối <code>moved { from = ... to = ... }</code> (hoặc <code>terraform state mv</code>) trước khi apply.</li>
+<li><strong>Mật khẩu database đã đặt <code>sensitive = true</code> nhưng bị cảnh báo lộ trong quét bảo mật</strong>:
+   - <strong>Nguyên nhân</strong>: tệp <code>terraform.tfstate</code> hoặc <code>tfplan</code> vẫn chứa secret dạng plaintext và bị lưu sai chỗ (commit lên Git hoặc bucket S3 không mã hóa/mở quyền rộng).
+   - <strong>Kiểm tra &amp; sửa</strong>: xoay vòng (rotate) mật khẩu ngay, chuyển state lên remote backend có mã hóa KMS và siết IAM, đồng thời dọn tệp state khỏi lịch sử Git.</li>
+</ol>
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-what-is-the-difference-between-terraform-init-terraform-fmt-terraform-validate-terraform-plan-and-terraform-apply">Q: What is the difference between <code>terraform init</code>, <code>terraform fmt</code>, <code>terraform validate</code>, <code>terraform plan</code>, and <code>terraform apply</code>?</h3>
+<p><code>init</code> cấu hình backend và tải provider/module vào <code>.terraform/</code>. <code>fmt</code> chuẩn hóa định dạng code. <code>validate</code> kiểm tra cú pháp và tính hợp lệ nội bộ hoàn toàn offline (không gọi cloud API). <code>plan</code> đối chiếu code, state và hạ tầng thật để lập kế hoạch thay đổi, còn <code>apply</code> thực thi kế hoạch đó.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>terraform init</code> configures the backend and downloads providers and modules. <code>fmt</code> formats <code>.tf</code> files to canonical style, and <code>validate</code> checks syntax and internal consistency completely offline without calling cloud APIs. <code>plan</code> compares code, state, and live cloud resources to preview changes, and <code>apply</code> executes that plan.</p>
+</blockquote>
+<h3 id="q-why-is-for_each-generally-preferred-over-count-for-creating-multiple-resources">Q: Why is <code>for_each</code> generally preferred over <code>count</code> for creating multiple resources?</h3>
+<p><code>count</code> gắn tài nguyên theo chỉ số số nguyên (<code>[0]</code>, <code>[1]</code>, <code>[2]</code>), nên khi xóa phần tử ở giữa, toàn bộ phần tử phía sau bị dịch index và bị Terraform xóa rồi tạo lại. <code>for_each</code> gắn theo key cố định (map hoặc set), nên xóa một phần tử chỉ xóa đúng tài nguyên đó.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> With <code>count</code>, resources are indexed by list position, so removing an item in the middle shifts the remaining indices and forces Terraform to destroy and recreate unaffected resources. With <code>for_each</code>, instances are keyed by a stable name, so removing one item only destroys that specific resource.</p>
+</blockquote>
+<h3 id="q-how-does-terraform-state-work-in-a-team-and-what-protections-should-an-s3-remote-backend-have">Q: How does Terraform state work in a team, and what protections should an S3 remote backend have?</h3>
+<p>State lưu ánh xạ giữa code HCL và ID tài nguyên thật trên cloud. Trong nhóm, state phải đặt trên remote backend như S3 kèm <strong>state locking</strong> (DynamoDB hoặc <code>use_lockfile = true</code>) để tránh ghi đè đồng thời, bật <strong>encryption</strong> (SSE-KMS/SSE-S3), siết quyền IAM và bật <strong>versioning</strong> để khôi phục khi cần.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Terraform state maps your HCL resources to real cloud resource IDs. For a team using an S3 backend, you must enable state locking via DynamoDB or S3 lockfiles to prevent concurrent applies from corrupting state, enable encryption at rest with strict IAM access, and turn on bucket versioning for recovery.</p>
+</blockquote>
+<h3 id="q-if-you-mark-a-variable-or-output-as-sensitive-true-is-the-secret-safe-inside-terraform-state">Q: If you mark a variable or output as <code>sensitive = true</code>, is the secret safe inside Terraform state?</h3>
+<p>Không. <code>sensitive = true</code> chỉ ẩn giá trị khi hiển thị trên màn hình terminal và log CI. Giá trị thật vẫn nằm dạng văn bản rõ (plaintext) bên trong <code>terraform.tfstate</code> (và tệp <code>tfplan</code>), vì vậy phải mã hóa remote backend và giới hạn quyền truy cập state.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> No, marking a variable or output as <code>sensitive = true</code> only redacts the value from terminal output and logs. The secret is still stored in plaintext inside the state file, so you must store state in an encrypted remote backend with strict IAM permissions and never commit it to Git.</p>
+</blockquote>
+<h3 id="q-how-do-create_before_destroy-prevent_destroy-and-ignore_changes-differ-in-a-lifecycle-block">Q: How do <code>create_before_destroy</code>, <code>prevent_destroy</code>, and <code>ignore_changes</code> differ in a <code>lifecycle</code> block?</h3>
+<p><code>create_before_destroy</code> tạo bản mới trước khi xóa bản cũ để tránh downtime khi thay thế tài nguyên đang dùng. <code>prevent_destroy</code> làm plan/apply báo lỗi nếu có hành động xóa tài nguyên quan trọng như DB production. <code>ignore_changes</code> bỏ qua sai lệch ở một số thuộc tính nhất định như <code>tags</code> do hệ thống khác gắn thêm.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>create_before_destroy</code> provisions a replacement resource before deleting the old one to prevent downtime. <code>prevent_destroy</code> fails the plan or apply if a change would delete a critical resource like a production database, while <code>ignore_changes</code> tells Terraform not to revert specific externally modified attributes like cost-allocation tags.</p>
+</blockquote>
+<h3 id="q-how-do-you-rename-a-resource-or-move-it-into-a-module-without-destroying-the-real-cloud-resource">Q: How do you rename a resource or move it into a module without destroying the real cloud resource?</h3>
+<p>Dùng khối <strong><code>moved</code></strong> ngay trong code HCL (<code>moved { from = ... to = ... }</code>), hoặc chạy lệnh <code>terraform state mv</code>. Khi apply, Terraform chỉ cập nhật lại địa chỉ trong state mà không đụng tới tài nguyên thật trên cloud.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The cleanest modern approach is adding a declarative <code>moved</code> block in your HCL code specifying the old and new addresses. When you run <code>apply</code>, Terraform updates the resource address in state without destroying or recreating the live cloud resource; alternatively, you can run <code>terraform state mv</code> from the CLI.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-terraform-state-rm-terraform-import-and-terraform-apply-replace">Q: What is the difference between <code>terraform state rm</code>, <code>terraform import</code>, and <code>terraform apply -replace</code>?</h3>
+<p><code>state rm</code> chỉ gỡ tài nguyên khỏi state còn tài nguyên thật trên cloud vẫn chạy. <code>import</code> (hoặc khối <code>import</code>) đưa tài nguyên có sẵn trên cloud vào state để Terraform quản lý. <code>apply -replace</code> ép xóa và tạo lại một tài nguyên bị lỗi trong cùng một lượt apply.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>terraform state rm</code> stops Terraform from tracking a resource while leaving the real cloud resource running. <code>import</code> brings an existing manually created cloud resource into Terraform state, and <code>apply -replace</code> forces Terraform to destroy and recreate a single unhealthy resource safely in one run.</p>
+</blockquote>
+<h3 id="q-how-do-you-detect-infrastructure-drift-without-changing-anything-and-what-happens-if-someone-manually-adds-a-security-group-rule-in-the-aws-console">Q: How do you detect infrastructure drift without changing anything, and what happens if someone manually adds a Security Group rule in the AWS Console?</h3>
+<p>Chạy <code>terraform plan -refresh-only</code> để chỉ kiểm tra drift mà không đề xuất thay đổi. Nếu ai đó thêm tay một rule vào Security Group do Terraform quản lý (inline), lần <code>terraform plan</code> bình thường tiếp theo sẽ phát hiện drift và lên kế hoạch xóa rule đó để đưa hạ tầng khớp lại với code HCL.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> You can run <code>terraform plan -refresh-only</code> to inspect drift against live cloud resources without proposing configuration changes. If someone manually adds a rule to a Terraform-managed Security Group, the next regular <code>terraform plan</code> treats the HCL code as the source of truth and plans to remove the manual rule.</p>
+</blockquote>
+<h3 id="q-why-should-cicd-pipelines-run-terraform-plan-outtfplan-followed-by-terraform-apply-tfplan">Q: Why should CI/CD pipelines run <code>terraform plan -out=tfplan</code> followed by <code>terraform apply tfplan</code>?</h3>
+<p>Việc lưu kế hoạch ra tệp rồi apply chính tệp đó đảm bảo những thay đổi đã được con người kiểm duyệt chính xác là những thay đổi sẽ được thực thi, ngăn ngừa sai lệch phát sinh trong khoảng thời gian chờ phê duyệt.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Saving the plan to a file with <code>-out=tfplan</code> and passing that file to <code>terraform apply</code> guarantees that the exact set of changes reviewed and approved is what gets executed, preventing unexpected drift between the review step and the apply step.</p>
+</blockquote>
+<h3 id="q-why-is-using-terraform-workspace-alone-risky-for-separating-dev-and-prod">Q: Why is using <code>terraform workspace</code> alone risky for separating <code>dev</code> and <code>prod</code>?</h3>
+<p>Workspace dùng chung cùng một mã nguồn và thường dùng chung quyền IAM/backend, nên rất dễ chọn nhầm workspace và chạy lệnh đụng vào production. Tách thư mục, tệp state backend riêng và tách AWS account cho từng môi trường giúp cô lập rủi ro tốt hơn nhiều.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Workspaces share the same code directory and often the same backend credentials, so accidentally running commands in the wrong workspace can impact production. Using separate directories, separate remote state files, and ideally separate cloud accounts gives much stronger isolation and reduces blast radius.</p>
+</blockquote>
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://developer.hashicorp.com/terraform/docs" target="_blank" rel="noopener">Terraform Official Documentation - Language &amp; CLI Reference</a>: Tài liệu chính thức của HashiCorp về cú pháp HCL, các khối <code>lifecycle</code>, <code>moved</code>, <code>import</code> và từng lệnh CLI.</li>
+<li><a href="https://developer.hashicorp.com/terraform/language/backend/s3" target="_blank" rel="noopener">Terraform State &amp; Remote Backends (S3)</a>: Hướng dẫn chi tiết cấu hình backend S3, mã hóa và cơ chế khóa state <code>use_lockfile</code>.</li>
+<li><a href="https://developer.hashicorp.com/terraform/cloud-docs/recommended-practices" target="_blank" rel="noopener">Terraform Recommended Practices</a>: Kinh nghiệm tổ chức module, tách môi trường và vận hành Terraform trong CI/CD.</li>
+<li><a href="https://www.terraform-best-practices.com/" target="_blank" rel="noopener">Terraform Best Practices (Community Guide)</a>: Tổng hợp mẫu cấu trúc thư mục, đặt tên và quản lý state phổ biến trong thực tế.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="docker.html">&larr; Docker</a><a class="fx-nav-next" href="aws.html">AWS Cloud Fundamentals &rarr;</a></nav>
+  </div>
+</body>
+</html>

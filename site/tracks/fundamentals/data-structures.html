@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Data Structures | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Data Structures" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / CS Fundamentals</div>
+    <h1 class="ed-h1">Data Structures</h1>
+    <p class="ed-lead">Nền tảng cấu trúc dữ liệu từ bộ nhớ liền kề và CPU cache đến Array, Linked List, Hash Table, Stack, Queue, Heap, BST, B+tree, Trie, Graph, LRU Cache, Bloom Filter và Ring Buffer.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-array-dynamic-array-va-cpu-cache">2. Array, Dynamic Array và CPU Cache</a></li><li><a href="#3-linked-list-singly-va-doubly-linked-list">3. Linked List: Singly và Doubly Linked List</a></li><li><a href="#4-hash-table-collision-load-factor-va-set">4. Hash Table, Collision, Load Factor và Set</a></li><li><a href="#5-stack-queue-va-deque">5. Stack, Queue và Deque</a></li><li><a href="#6-heap-va-bai-toan-top-k">6. Heap và bài toán Top-K</a></li><li><a href="#7-tree-bst-b-tree-btree-va-trie">7. Tree: BST, B-tree, B+tree và Trie</a></li><li><a href="#8-graph-adjacency-list-va-adjacency-matrix">8. Graph: Adjacency List và Adjacency Matrix</a></li><li><a href="#9-cau-truc-chuyen-dung-trong-he-thong-lru-cache-bloom-filter-ring-buffer-va-immutable-string">9. Cấu trúc chuyên dụng trong hệ thống: LRU Cache, Bloom Filter, Ring Buffer và Immutable String</a></li><li><a href="#10-o-phuc-tap-va-con-so-can-nho">10. Độ phức tạp và con số cần nhớ</a></li><li><a href="#11-loi-hay-gap-va-cach-debug">11. Lỗi hay gặp và cách debug</a></li><li><a href="#12-cau-hoi-phong-van-hay-gap">12. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#13-oc-them">13. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Mọi chương trình máy tính, từ một script Python xử lý log đến cơ sở dữ liệu hay Linux kernel, đều làm hai việc cơ bản: lưu dữ liệu trong bộ nhớ (RAM hoặc ổ đĩa) và thao tác trên dữ liệu đó (đọc, tìm kiếm, thêm, xóa). <strong>Data Structure (cấu trúc dữ liệu)</strong> là cách sắp xếp dữ liệu trong bộ nhớ để những thao tác bạn làm nhiều nhất chạy nhanh và ít tốn tài nguyên.</p>
+<p>Không có cấu trúc dữ liệu nào nhanh nhất cho mọi tình huống. Mỗi cấu trúc là một sự đánh đổi (<strong>trade-off</strong>): nhanh khi đọc ngẫu nhiên thì thường chậm khi chèn ở đầu; tìm nhanh trong O(1) thì thường không giữ được thứ tự để truy vấn khoảng; tiết kiệm RAM tối đa thì có thể phải chấp nhận sai số nhỏ. Chọn sai cấu trúc dữ liệu là nguyên nhân rất phổ biến làm dịch vụ tăng vọt CPU hoặc tràn RAM (OOM) khi lưu lượng tăng gấp 10 lần.</p>
+<p>Hãy hình dung việc cất sách trong một thư viện:
+- <strong>Array (mảng)</strong>: xếp sách sát nhau trên một dãy kệ đánh số liên tiếp <code>0, 1, 2...</code>. Biết số thứ tự là lấy ra ngay lập tức, nhưng muốn nhét một cuốn vào vị trí số 0 thì phải đẩy cả dãy sách sang phải.
+- <strong>Linked List (danh sách liên kết)</strong>: mỗi cuốn sách nằm ở một bàn bất kỳ và kẹp tờ giấy ghi vị trí cuốn tiếp theo. Dễ chèn hoặc gỡ một cuốn ở giữa khi đã đứng ngay cạnh nó, nhưng muốn tới cuốn thứ 500 thì phải đi lần lượt từ đầu.
+- <strong>Hash Table (bảng băm)</strong>: có một công thức biến tên sách thành đúng số ngăn tủ để mở thẳng trong một bước.
+- <strong>Tree (cây)</strong> như <strong>B+tree</strong>: giống mục lục phân tầng (tầng -&gt; kệ -&gt; ngăn) giúp tìm sách trong kho hàng triệu cuốn chỉ qua 3 đến 4 bước lật.</p>
+<pre><code class="language-text">                       Bản đồ chọn Data Structure
+                       ==========================
+   Truy cập theo vị trí (index)    ---&gt; Array / Dynamic Array (Python list)
+   Vào sau ra trước (LIFO)         ---&gt; Stack (call stack, Undo, DFS)
+   Vào trước ra trước (FIFO)       ---&gt; Queue / collections.deque (BFS, job queue)
+   Tra cứu theo khóa O(1)          ---&gt; Hash Table (dict) / Hash Set (set)
+   Luôn lấy nhỏ nhất / Top-K       ---&gt; Binary Heap (heapq)
+   Tìm theo thứ tự / Range query   ---&gt; Balanced BST (RAM) / B+tree (Disk DB)
+   Khớp tiền tố (URL, autocomplete)---&gt; Trie (Prefix Tree)
+   Quan hệ nhiều-nhiều (services)  ---&gt; Graph (Adjacency List / Matrix)
+   Bộ đệm giới hạn RAM             ---&gt; LRU Cache / Ring Buffer / Bloom Filter
+</code></pre>
+<h2 id="2-array-dynamic-array-va-cpu-cache">2. Array, Dynamic Array và CPU Cache</h2>
+<h3 id="array-va-truy-cap-ngau-nhien-o1">Array và truy cập ngẫu nhiên O(1)</h3>
+<p><strong>Array (mảng)</strong> lưu tất cả các phần tử có cùng kích thước nằm <strong>liền kề nhau (contiguous memory)</strong> trong một khối RAM duy nhất. Nhờ nằm sát nhau, CPU không cần dò từ đầu để đọc <code>arr[i]</code>. Nó chỉ thực hiện đúng một phép toán địa chỉ trong thời gian hằng số <strong>O(1)</strong>:</p>
+<pre><code class="language-text">địa_chỉ(arr[i]) = địa_chỉ_đầu (base) + i * kích_thước_phần_tử
+</code></pre>
+<pre><code class="language-bash">$ python3 -c &quot;import array
+a = array.array('i', [10, 20, 30, 40])
+base, count = a.buffer_info()
+print('base:', base, 'count:', count, 'itemsize:', a.itemsize, 'a[2]:', a[2])&quot;
+base: 4299376288 count: 4 itemsize: 4 a[2]: 30
+</code></pre>
+<p>Đọc output: mảng số nguyên 4-byte (<code>'i'</code>) bắt đầu tại địa chỉ <code>4299376288</code>. Để lấy <code>a[2]</code>, CPU tính thẳng <code>4299376288 + 2 * 4 = 4299376296</code> trong một bước O(1), không hề cần duyệt qua <code>a[0]</code> và <code>a[1]</code>. (Mảng cũng không cần sắp xếp trước và không có bảng băm bên trong.)</p>
+<h3 id="spatial-locality-va-cpu-cache-line">Spatial Locality và CPU Cache Line</h3>
+<p>Một câu hỏi rất hay gặp là: duyệt qua một mảng 10 triệu phần tử và duyệt qua một danh sách liên kết 10 triệu nút đều có độ phức tạp <strong>O(n)</strong>, nhưng trong thực tế mảng chạy nhanh hơn nhiều lần. Lý do nằm ở phần cứng CPU.</p>
+<p>Khi CPU đọc dữ liệu từ RAM (tốn khoảng 100 nanosecond), nó không lấy từng byte lẻ mà nạp cả một khối <strong>64 byte</strong> liên tiếp gọi là <strong>cache line (dòng bộ nhớ đệm)</strong> vào bộ nhớ đệm siêu nhanh L1/L2 (tốn khoảng 1 đến 4 nanosecond).
+- Với <strong>Array</strong>: các phần tử xếp sát nhau nên một lần nạp cache line 64 byte mang sẵn 16 số nguyên 4-byte liên tiếp. Những vòng lặp tiếp theo đọc trực tiếp từ L1 cache (<strong>cache hit</strong>). Tính chất dữ liệu liên quan nằm sát nhau trong bộ nhớ gọi là <strong>spatial locality (tính cục bộ không gian)</strong>.
+- Với <strong>Linked List</strong>: mỗi nút được cấp phát rải rác ở các địa chỉ RAM khác nhau. Mỗi lần đi theo con trỏ tới nút kế tiếp, CPU rất dễ gặp <strong>cache miss</strong> (không có trong cache) và phải đứng chờ RAM chậm hơn khoảng 100 lần. Quá trình đọc con trỏ vẫn diễn ra trong user space (không gọi system call) và trên một luồng CPU bình thường, nhưng độ trễ RAM tích tụ làm tốc độ giảm mạnh.</p>
+<h3 id="dynamic-array-amortized-o1-khi-append-va-bay-pop0">Dynamic Array: Amortized O(1) khi append và bẫy <code>pop(0)</code></h3>
+<p>Mảng tĩnh có kích thước cố định. <strong>Dynamic array (mảng động)</strong> như <code>list</code> trong Python hay <code>slice</code> trong Go giải quyết việc này bằng cách cấp phát sẵn sức chứa (<strong>capacity</strong>) lớn hơn số phần tử thực tế. Khi mảng đầy, nó xin một vùng nhớ mới lớn hơn theo một <strong>hệ số nhân cố định</strong> (thường gấp 2 lần, hoặc khoảng 1.125 lần ở kích thước lớn trong CPython), sao chép toàn bộ <code>n</code> phần tử cũ sang mảng mới rồi mới thêm phần tử mới.</p>
+<p>Dù thỉnh thoảng có một lần mở rộng tốn <strong>O(n)</strong> để sao chép, thao tác <code>append</code> ở cuối vẫn được gọi là <strong>amortized O(1) (O(1) khấu hao)</strong>. Lý do: vì sức chứa tăng theo cấp số nhân (<code>1, 2, 4, 8, 16...</code>), tổng số lần sao chép khi thêm đến <code>1.024</code> phần tử chỉ là <code>1 + 2 + 4 + ... + 512 = 1.023</code> (nhỏ hơn <code>n</code>). Chi phí sao chép được chia đều cho rất nhiều lần thêm cực nhanh nên bình quân mỗi lần tốn chưa tới 2 bước. (Ngược lại, nếu mỗi lần đầy chỉ cộng thêm cố định <code>+10</code> ô, chi phí bình quân sẽ xấu đi thành O(n).)</p>
+<p>Ngược lại, <strong>xóa hoặc chèn ở đầu mảng</strong> (<code>list.pop(0)</code> hoặc <code>list.insert(0, x)</code>) cực kỳ đắt đỏ. Vì mảng phải giữ các phần tử liền kề, rút phần tử tại chỉ số <code>0</code> buộc Python phải dịch toàn bộ <code>n - 1</code> phần tử phía sau sang trái 1 ô, tốn <strong>O(n)</strong> cho mỗi lần gọi. Nếu một dịch vụ lưu 500.000 job trong Python <code>list</code> và liên tục gọi <code>jobs.pop(0)</code>, CPU sẽ tăng vọt thành <strong>O(k * n)</strong>.</p>
+<pre><code class="language-bash">$ python3 -c &quot;import sys
+lst = []
+prev = 0
+for i in range(18):
+    lst.append(i)
+    sz = sys.getsizeof(lst)
+    if sz != prev:
+        print(f'len={len(lst):2d} bytes={sz}')
+        prev = sz&quot;
+len= 1 bytes=88
+len= 5 bytes=120
+len= 9 bytes=184
+len=17 bytes=248
+</code></pre>
+<p>Đọc output: khi thêm 18 phần tử, <code>list</code> chỉ phải cấp phát lại đúng 4 lần (tại độ dài 1, 5, 9, 17). Trong phần lớn các lần <code>append</code> còn lại, vùng nhớ đã có sẵn chỗ nên không hề có thao tác sao chép nào xảy ra.</p>
+<h2 id="3-linked-list-singly-va-doubly-linked-list">3. Linked List: Singly và Doubly Linked List</h2>
+<p><strong>Linked List (danh sách liên kết)</strong> lưu dữ liệu trong các <strong>node (nút)</strong> rời rạc trên bộ nhớ heap. Mỗi node chứa giá trị dữ liệu và ít nhất một con trỏ (<strong>pointer</strong>) trỏ tới địa chỉ của node kế tiếp.</p>
+<p>Có hai biến thể chính:
+- <strong>Singly Linked List (danh sách liên kết đơn)</strong>: mỗi node chỉ có một con trỏ <code>next</code> trỏ về node phía sau.
+- <strong>Doubly Linked List (danh sách liên kết đôi)</strong>: mỗi node có hai con trỏ <code>prev</code> (trỏ về node đứng trước) và <code>next</code> (trỏ về node đứng sau). Đổi lại, mỗi node tốn thêm 1 con trỏ (8 byte trên kiến trúc 64-bit).</p>
+<pre><code class="language-text">Singly Linked List:
+  head -&gt; [ A | next ] -&gt; [ B | next ] -&gt; [ C | None ]
+
+Doubly Linked List:
+  head -&gt; [ None | A | next ] &lt;-&gt; [ prev | B | next ] &lt;-&gt; [ prev | C | None ] &lt;- tail
+</code></pre>
+<p>Sự khác biệt lớn nhất nằm ở thao tác <strong>xóa một node <code>p</code> ở giữa khi bạn đã cầm sẵn con trỏ trỏ thẳng tới <code>p</code></strong>:
+- Trong <strong>Doubly Linked List</strong>: <code>p</code> biết ngay hàng xóm đứng trước mình là <code>p.prev</code> và đứng sau là <code>p.next</code>. Ta chỉ cần đổi hai liên kết (<code>p.prev.next = p.next</code> và <code>p.next.prev = p.prev</code>), tốn <strong>O(1)</strong> thời gian và O(1) bộ nhớ phụ.
+- Trong <strong>Singly Linked List</strong>: từ <code>p</code>, bạn chỉ thấy <code>p.next</code>, hoàn toàn không biết node nào đang trỏ tới <code>p</code>. Muốn sửa con trỏ <code>next</code> của node đứng trước <code>p</code>, bạn bắt buộc phải đi lại từ <code>head</code> cho tới khi gặp node trước <code>p</code>, tốn <strong>O(n)</strong> thời gian.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thao tác</th>
+<th style="text-align: left;">Dynamic Array (<code>list</code>)</th>
+<th style="text-align: left;">Singly Linked List</th>
+<th style="text-align: left;">Doubly Linked List</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Đọc theo chỉ số <code>arr[i]</code></td>
+<td style="text-align: left;"><strong>O(1)</strong></td>
+<td style="text-align: left;">O(n)</td>
+<td style="text-align: left;">O(n)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Thêm/xóa ở đầu</td>
+<td style="text-align: left;">O(n) (dịch phần tử)</td>
+<td style="text-align: left;"><strong>O(1)</strong></td>
+<td style="text-align: left;"><strong>O(1)</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;">Thêm/xóa ở cuối (có <code>tail</code>)</td>
+<td style="text-align: left;"><strong>O(1)</strong> amortized</td>
+<td style="text-align: left;"><strong>O(1)</strong> (thêm), O(n) (xóa)</td>
+<td style="text-align: left;"><strong>O(1)</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;">Xóa node <code>p</code> khi đã có con trỏ <code>p</code></td>
+<td style="text-align: left;">O(n)</td>
+<td style="text-align: left;">O(n) (tìm node trước)</td>
+<td style="text-align: left;"><strong>O(1)</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;">Độ thân thiện CPU Cache</td>
+<td style="text-align: left;">Rất cao (liền kề)</td>
+<td style="text-align: left;">Thấp (rải rác)</td>
+<td style="text-align: left;">Thấp (rải rác)</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-bash">$ python3 -c &quot;class Node:
+    def __init__(self, val, prev=None, nxt=None):
+        self.val, self.prev, self.next = val, prev, nxt
+
+a, b, c = Node('A'), Node('B'), Node('C')
+a.next = b; b.prev = a; b.next = c; c.prev = b
+
+# Xoa node b khi da co con tro truc tiep toi b: O(1)
+b.prev.next = b.next
+b.next.prev = b.prev
+
+cur, out = a, []
+while cur:
+    out.append(cur.val); cur = cur.next
+print(' -&gt; '.join(out))&quot;
+A -&gt; C
+</code></pre>
+<p>Đọc output: node <code>B</code> được gỡ bỏ khỏi danh sách chỉ bằng hai phép gán con trỏ <code>b.prev.next</code> và <code>b.next.prev</code> mà không cần duyệt từ đầu <code>a</code>. Đây là lý do mọi thiết kế <strong>LRU Cache</strong> đều dùng Doubly Linked List thay vì Singly Linked List.</p>
+<h2 id="4-hash-table-collision-load-factor-va-set">4. Hash Table, Collision, Load Factor và Set</h2>
+<h3 id="co-che-tra-cuu-o1-trung-binh">Cơ chế tra cứu O(1) trung bình</h3>
+<p><strong>Hash Table (bảng băm)</strong>, được cài đặt thành <code>dict</code> trong Python hay <code>map</code> trong Go, lưu các cặp <code>(key, value)</code> để tìm kiếm, thêm và xóa trong thời gian trung bình <strong>O(1)</strong>.</p>
+<p>Bên trong bảng băm vẫn là một mảng các ngăn gọi là <strong>buckets (hoặc slots)</strong>. Khi bạn lưu hoặc tra cứu một <code>key</code>:
+1. Bảng băm đưa <code>key</code> qua một <strong>hash function (hàm băm)</strong> để tạo ra một số nguyên lớn.
+2. Lấy số nguyên đó chia lấy dư (modulo) cho số lượng bucket (<code>hash(key) % num_buckets</code>) để ra đúng một chỉ số mảng.
+3. Nhảy thẳng vào chỉ số đó trong <strong>O(1)</strong>.</p>
+<pre><code class="language-bash">$ python3 -c &quot;buckets = 8
+for k in ['api-01', 'db-01', 'cache-01']:
+    h = hash(k)
+    print(f'{k:8s} -&gt; bucket {h % buckets}')&quot;
+api-01   -&gt; bucket 7
+db-01    -&gt; bucket 7
+cache-01 -&gt; bucket 1
+</code></pre>
+<p>Đọc output: mỗi khóa chuỗi được băm sang một chỉ số từ <code>0</code> đến <code>7</code>. Bạn cũng thấy ngay một hiện tượng rất tự nhiên: hai khóa khác nhau là <code>api-01</code> và <code>db-01</code> lại cùng rơi vào <code>bucket 7</code>. Hiện tượng đó gọi là <strong>collision (va chạm băm)</strong>.</p>
+<h3 id="xu-ly-collision-separate-chaining-vs-open-addressing">Xử lý Collision: Separate Chaining vs Open Addressing</h3>
+<p>Vì tập khóa có thể vô hạn còn số lượng bucket là hữu hạn, va chạm chắc chắn xảy ra. Bảng băm không bao giờ ghi đè hay từ chối khóa khác tên chỉ vì trùng bucket. Có hai kỹ thuật xử lý chuẩn:
+- <strong>Separate Chaining (nối chuỗi)</strong>: mỗi bucket treo một danh sách phụ (linked list hoặc mảng nhỏ) chứa tất cả các cặp <code>(key, value)</code> cùng rơi vào bucket đó. Khi tra cứu, ta nhảy tới bucket rồi duyệt danh sách ngắn đó để tìm đúng khóa.
+- <strong>Open Addressing (địa chỉ mở)</strong>: không tạo danh sách bên ngoài; mọi cặp dữ liệu nằm trực tiếp ngay trong mảng bucket. Khi ô tính ra đã có khóa khác, bảng băm đi dò (<strong>probe</strong>) các ô kế tiếp (ví dụ tuyến tính <code>idx + 1, idx + 2...</code>) cho tới khi tìm được ô trống. Python <code>dict</code> dùng biến thể của open addressing, cho <strong>CPU cache locality</strong> tốt hơn vì dữ liệu nằm gọn trong cùng một mảng.</p>
+<pre><code class="language-text">Mảng 4 ô, cả 'A' và 'B' đều băm vào ô 1:
+
+Separate Chaining:
+  slot[1] -&gt; [('A', 10)] -&gt; [('B', 20)]
+
+Open Addressing (linear probing):
+  slot[0]: trống
+  slot[1]: ('A', 10)
+  slot[2]: ('B', 20)   &lt;-- dò sang ô trống kế tiếp
+  slot[3]: trống
+</code></pre>
+<h3 id="load-factor-resize-va-tan-cong-hashdos-worst-case-on">Load Factor, Resize và tấn công HashDoS (Worst Case O(n))</h3>
+<p><strong>Load factor (hệ số tải)</strong> là tỷ lệ <code>số phần tử / tổng số bucket</code>. Khi bảng càng đầy, xác suất va chạm tăng vọt: ở load factor gần <code>1.0</code>, các chuỗi va chạm hoặc quãng dò dài ra nhanh chóng và tốc độ tra cứu không còn O(1).</p>
+<p>Để giữ O(1) trung bình, khi load factor chạm ngưỡng (khoảng <code>0.66</code> trong Python <code>dict</code> hoặc <code>0.75</code> trong Java <code>HashMap</code>), bảng băm cấp phát một mảng mới lớn hơn (thường gấp đôi) rồi <strong>rehash (băm lại)</strong> toàn bộ các khóa sang vị trí mới theo kích thước mảng mới. Thao tác resize + rehash tốn <strong>O(n)</strong>, nhưng vì số bucket tăng theo cấp số nhân, chi phí thêm phần tử tính bình quân vẫn là <strong>amortized O(1)</strong>.</p>
+<p>Tuy nhiên, trường hợp xấu nhất (<strong>worst case</strong>) của hash table là <strong>O(n)</strong> cho mỗi lần tra cứu. Nếu một endpoint web nhận JSON từ người dùng và kẻ tấn công cố tình tạo hàng chục nghìn khóa có cùng giá trị băm rơi vào đúng một bucket duy nhất (tấn công <strong>HashDoS / hash flooding</strong>), mọi khóa bị dồn vào một hàng dài. Lúc này <code>n</code> lần chèn tốn <code>1 + 2 + ... + n = O(n^2)</code> thời gian CPU và có thể làm treo máy chủ. Để phòng chống, Python (từ bản 3.3) và nhiều ngôn ngữ thêm một giá trị ngẫu nhiên bí mật (<strong>hash randomization</strong>, điều khiển qua <code>PYTHONHASHSEED</code>) vào hàm băm mỗi lần tiến trình khởi động.</p>
+<h3 id="vi-sao-khoa-cua-dict-phai-bat-bien-hashable">Vì sao khóa của <code>dict</code> phải bất biến (Hashable)?</h3>
+<p>Khi chèn <code>(key, value)</code>, <code>dict</code> đặt dữ liệu tại bucket tính từ <code>hash(key)</code> tại thời điểm chèn. Nếu <code>key</code> thuộc kiểu <strong>mutable (sửa đổi được)</strong> như <code>list</code>, bạn có thể gọi <code>key.append(9)</code> sau khi chèn, làm mã hash của <code>key</code> thay đổi. Lần sau tra cứu, <code>dict</code> tìm ở bucket mới và không bao giờ tìm lại được phần tử cũ. Vì vậy, Python cấm dùng <code>list</code>, <code>dict</code>, <code>set</code> làm khóa và ném ngay lỗi <code>TypeError: unhashable type</code>. Chỉ các kiểu <strong>immutable (bất biến)</strong> như <code>int</code>, <code>str</code>, <code>bytes</code>, hoặc <code>tuple</code> chứa các phần tử bất biến mới làm khóa được.</p>
+<pre><code class="language-bash">$ python3 -c &quot;d = {}
+d[('web', 8080)] = 'ok'
+print('tuple key:', d[('web', 8080)])
+try:
+    d[['web', 8080]] = 'fail'
+except TypeError as e:
+    print('list key error:', e)&quot;
+tuple key: ok
+list key error: unhashable type: 'list'
+</code></pre>
+<p>Đọc output: <code>tuple</code> gồm nhiều kiểu dữ liệu lẫn lộn vẫn làm khóa bình thường vì nó bất biến, trong khi <code>list</code> bị từ chối ngay lập tức để bảo vệ tính đúng đắn của bảng băm.</p>
+<h3 id="hash-set-set-cho-kiem-tra-ton-tai-o1">Hash Set (<code>set</code>) cho kiểm tra tồn tại O(1)</h3>
+<p><strong>Set (tập hợp)</strong> bên trong là một hash table chỉ lưu khóa mà không lưu giá trị. Khi cần kiểm tra <code>x in collection</code> lặp đi lặp lại (ví dụ đối chiếu 200.000 dòng log với danh sách chặn 50.000 IP):
+- Dùng <code>list</code>: mỗi lần kiểm tra quét tuyến tính O(m), tổng cộng <code>O(n * m)</code> (10 tỷ phép so sánh).
+- Dùng <code>set</code>: mỗi lần kiểm tra tốn <strong>O(1)</strong> trung bình, tổng cộng <code>O(n + m)</code> (250.000 bước), nhanh hơn hàng nghìn lần.</p>
+<pre><code class="language-bash">$ python3 -c &quot;import time
+bl_list = [f'10.0.{i//256}.{i%256}' for i in range(50_000)]
+bl_set = set(bl_list)
+
+t = time.perf_counter()
+sum('10.9.9.9' in bl_list for _ in range(2_000))
+print(f'list in: {time.perf_counter()-t:.4f}s')
+
+t = time.perf_counter()
+sum('10.9.9.9' in bl_set for _ in range(2_000))
+print(f'set  in: {time.perf_counter()-t:.5f}s')&quot;
+list in: 0.4080s
+set  in: 0.00005s
+</code></pre>
+<p>Đọc output: chỉ với 2.000 lần kiểm tra IP không có trong danh sách 50.000 phần tử, <code>list</code> tốn 0.408 giây còn <code>set</code> chỉ tốn 0.00005 giây (nhanh hơn khoảng 8.000 lần).</p>
+<h2 id="5-stack-queue-va-deque">5. Stack, Queue và Deque</h2>
+<h3 id="stack-lifo-last-in-first-out">Stack (LIFO: Last In, First Out)</h3>
+<p><strong>Stack (ngăn xếp)</strong> chỉ cho phép thêm (<strong>push</strong>) và lấy (<strong>pop</strong>) ở đúng một đầu gọi là đỉnh (<strong>top</strong>), cả hai thao tác đều mất <strong>O(1)</strong>. Phần tử vào sau cùng sẽ ra đầu tiên (<strong>LIFO</strong>), giống một chồng đĩa.</p>
+<p>Cơ chế hệ thống tiêu biểu nhất dùng stack là <strong>Call Stack (ngăn xếp lời gọi hàm)</strong> của mọi tiến trình: khi <code>a()</code> gọi <code>b()</code> rồi <code>b()</code> gọi <code>c()</code>, hệ thống đẩy lần lượt từng khung hàm (<strong>stack frame</strong>, chứa biến cục bộ và địa chỉ quay về) lên đỉnh stack. Khi <code>c()</code> kết thúc, nó được pop ra đầu tiên để trả quyền điều khiển về đúng <code>b()</code>. Stack cũng được dùng cho tính năng Undo/Redo, phân tích ngoặc đóng mở và thuật toán duyệt sâu <strong>DFS</strong>. Trong Python, <code>list.append()</code> và <code>list.pop()</code> (ở cuối) tạo thành một stack O(1) chuẩn.</p>
+<h3 id="queue-fifo-first-in-first-out-va-collectionsdeque">Queue (FIFO: First In, First Out) và <code>collections.deque</code></h3>
+<p><strong>Queue (hàng đợi)</strong> thêm phần tử vào cuối (<strong>enqueue</strong>) và lấy ra ở đầu (<strong>dequeue</strong>) theo đúng thứ tự đến trước phục vụ trước (<strong>FIFO</strong>). Queue là nền tảng của hàng đợi yêu cầu HTTP, message queue xử lý tác vụ nền và thuật toán duyệt theo chiều rộng <strong>BFS</strong>.</p>
+<p>Trong Python, <strong>tuyệt đối không dùng <code>list.pop(0)</code> làm FIFO queue</strong> vì <code>pop(0)</code> tốn O(n). Thay vào đó, hãy dùng <strong><code>collections.deque</code></strong> (double-ended queue: hàng đợi hai đầu). Bên trong CPython, <code>deque</code> là một danh sách liên kết đôi gồm các khối mảng nhỏ cố định, nên cả 4 thao tác ở hai đầu (<code>append</code>, <code>appendleft</code>, <code>pop</code>, <code>popleft</code>) đều chạy trong <strong>O(1)</strong> mà không cần dịch phần tử. Đổi lại, truy cập ngẫu nhiên ở giữa <code>d[100000]</code> của <code>deque</code> tốn <strong>O(n)</strong> (khác với O(1) của <code>list</code>).</p>
+<pre><code class="language-bash">$ python3 -c &quot;from collections import deque
+import time
+
+a = list(range(200_000))
+t = time.perf_counter()
+for _ in range(50_000): a.pop(0)
+t_list = time.perf_counter() - t
+
+d = deque(range(200_000))
+t = time.perf_counter()
+for _ in range(50_000): d.popleft()
+t_deque = time.perf_counter() - t
+
+print(f'list.pop(0): {t_list:.4f}s, deque.popleft(): {t_deque:.4f}s')&quot;
+list.pop(0): 1.0346s, deque.popleft(): 0.0013s
+</code></pre>
+<p>Đọc output: rút 50.000 phần tử từ đầu danh sách 200.000 phần tử mất hơn 1 giây với <code>list.pop(0)</code> nhưng chỉ mất 1.3 mili-giây với <code>deque.popleft()</code>, nhanh hơn gần 800 lần.</p>
+<h2 id="6-heap-va-bai-toan-top-k">6. Heap và bài toán Top-K</h2>
+<p><strong>Binary Heap (đống nhị phân)</strong> là một cây nhị phân gần như đầy đủ được lưu gọn gàng bên trong một mảng bình thường mà không cần con trỏ: với nút ở chỉ số <code>i</code>, hai con của nó nằm ở <code>2*i + 1</code> và <code>2*i + 2</code>, còn nút cha nằm ở <code>(i - 1) // 2</code>.</p>
+<p>Heap là cấu trúc đứng sau <strong>Priority Queue (hàng đợi ưu tiên)</strong> với quy tắc rất đơn giản:
+- <strong>Min-heap</strong>: giá trị nút cha luôn nhỏ hơn hoặc bằng hai nút con -&gt; phần tử <strong>nhỏ nhất</strong> luôn nằm sẵn tại gốc <code>heap[0]</code>.
+- <strong>Max-heap</strong>: giá trị nút cha luôn lớn hơn hoặc bằng hai nút con -&gt; phần tử <strong>lớn nhất</strong> luôn nằm sẵn tại gốc <code>heap[0]</code>.</p>
+<pre><code class="language-text">Min-heap biểu diễn bằng cây:        Lưu trong mảng: [3, 5, 8, 20, 12]
+          3   (idx 0)               cha của idx 3 (20) -&gt; (3-1)//2 = idx 1 (5)
+         / \                        con của idx 1 (5)  -&gt; idx 3 (20), idx 4 (12)
+        5   8 (idx 1, 2)
+       / \
+      20 12   (idx 3, 4)
+</code></pre>
+<p>Các độ phức tạp quan trọng của binary heap cỡ <code>n</code>:
+- <strong>Peek</strong> (xem min/max tại <code>heap[0]</code>): <strong>O(1)</strong>.
+- <strong>Push</strong> (thêm vào cuối mảng rồi đẩy nổi lên theo chiều cao cây, gọi là <em>sift-up</em>): <strong>O(log n)</strong>.
+- <strong>Pop</strong> (lấy gốc <code>heap[0]</code>, đưa phần tử cuối lên gốc rồi cho chìm xuống, gọi là <em>sift-down</em>): <strong>O(log n)</strong>.
+- <strong>Heapify</strong> (biến mảng <code>n</code> phần tử có sẵn thành heap): <strong>O(n)</strong>.</p>
+<h3 id="ung-dung-kinh-ien-tim-top-k-tren-luong-du-lieu-khong-lo">Ứng dụng kinh điển: Tìm Top-K trên luồng dữ liệu khổng lồ</h3>
+<p>Giả sử bạn nhận luồng 10 triệu chỉ số độ trễ request và chỉ cần tìm <strong>100 giá trị chậm nhất (lớn nhất)</strong> mà không muốn giữ toàn bộ 10 triệu số trong RAM.
+- Nếu sắp xếp toàn bộ mảng: tốn O(n log n) thời gian và <strong>O(n)</strong> RAM (phải nạp đủ 10 triệu số).
+- Cách tối ưu: giữ một <strong>min-heap kích thước cố định <code>k = 100</code></strong>. Đỉnh <code>top[0]</code> của min-heap chính là phần tử nhỏ nhất trong nhóm Top-100 hiện tại (đóng vai trò "người gác cổng"). Khi một độ trễ <code>x</code> mới chảy tới, nếu <code>x &gt; top[0]</code>, ta thay thế <code>top[0]</code> bằng <code>x</code> (<code>heapq.heapreplace</code>). Kết thúc luồng, heap chứa đúng Top-100 chậm nhất với <strong>O(n log k)</strong> thời gian (với <code>k = 100</code>, <code>log2(100) ≈ 7</code> phép so sánh mỗi phần tử) và chỉ <strong>O(k)</strong> RAM!</p>
+<p>Mẹo nhớ nhanh: tìm <strong>Top-K lớn nhất</strong> dùng <strong>min-heap cỡ K</strong>; tìm <strong>Top-K nhỏ nhất</strong> dùng <strong>max-heap cỡ K</strong> (trong Python <code>heapq</code> chỉ hỗ trợ min-heap, muốn làm max-heap ta đẩy giá trị âm <code>-x</code>).</p>
+<pre><code class="language-bash">$ python3 -c &quot;import heapq
+h = [5, 12, 8, 20]
+heapq.heapify(h)
+heapq.heappush(h, 3)
+print('min:', h[0], 'popped:', heapq.heappop(h), 'rest:', h)
+
+stream = [12, 450, 30, 890, 210, 50, 999, 120]
+k = 3
+top = []
+for x in stream:
+    if len(top) &lt; k:
+        heapq.heappush(top, x)
+    elif x &gt; top[0]:
+        heapq.heapreplace(top, x)
+print('top-3 slowest:', sorted(top, reverse=True))&quot;
+min: 3 popped: 3 rest: [5, 12, 8, 20]
+top-3 slowest: [999, 890, 450]
+</code></pre>
+<p>Đọc output: <code>heapq</code> luôn giữ phần tử nhỏ nhất ở <code>h[0]</code>. Trong ví dụ Top-3, danh sách <code>top</code> không bao giờ vượt quá 3 phần tử trong RAM dù luồng đầu vào có dài hàng chục triệu bản ghi.</p>
+<h2 id="7-tree-bst-b-tree-btree-va-trie">7. Tree: BST, B-tree, B+tree và Trie</h2>
+<h3 id="binary-search-tree-bst-va-bai-toan-tu-can-bang">Binary Search Tree (BST) và bài toán tự cân bằng</h3>
+<p><strong>Binary Search Tree (cây tìm kiếm nhị phân)</strong> là cây nhị phân tuân theo quy tắc tại mọi nút: toàn bộ khóa ở nhánh <strong>trái</strong> đều <strong>nhỏ hơn</strong> nút hiện tại, và toàn bộ khóa ở nhánh <strong>phải</strong> đều <strong>lớn hơn</strong> nút hiện tại.</p>
+<p>Nhờ quy tắc này, nếu duyệt cây theo thứ tự <strong>in-order (<code>Trái -&gt; Gốc -&gt; Phải</code>)</strong>, ta luôn thăm hết các khóa nhỏ hơn trước, rồi tới gốc, rồi tới các khóa lớn hơn. Kết quả chắc chắn là <strong>toàn bộ các khóa theo thứ tự tăng dần</strong> trong <strong>O(n)</strong> thời gian và O(h) bộ nhớ call stack (với <code>h</code> là chiều cao cây). (Khác với <strong>level-order</strong> duyệt từng tầng bằng Queue ra kết quả theo độ sâu.)</p>
+<pre><code class="language-text">BST cân bằng (h = 3):              BST lệch khi chèn 1001, 1002, 1003, 1004 (h = n):
+        8                          1001
+       / \                            \
+      3   10                          1002
+     / \    \                            \
+    1   6    14                          1003
+In-order: 1, 3, 6, 8, 10, 14                \
+                                            1004   --&gt; suy biến thành Linked List!
+</code></pre>
+<p>Điểm yếu chí mạng của BST thường (không cân bằng) xảy ra khi bạn chèn dữ liệu đã sắp xếp sẵn, ví dụ 100.000 timestamp tăng dần. Mỗi số mới luôn lớn hơn số cũ nên bị gắn nối tiếp về nhánh phải, biến cây thành một sợi dây dài như linked list. Chiều cao <code>h</code> tăng từ <code>log2(n)</code> (~17 tầng) lên thành <code>n</code> (100.000 tầng), làm tốc độ tìm kiếm rơi từ <strong>O(log n)</strong> xuống <strong>O(n)</strong>. Để ngăn chặn điều này trong RAM, các thư viện chuẩn dùng cây tự cân bằng như <strong>AVL Tree</strong> hoặc <strong>Red-Black Tree</strong> (tự xoay nút khi chèn/xóa để giữ chiều cao luôn ở O(log n)).</p>
+<h3 id="b-tree-va-btree-trong-co-so-du-lieu-tren-ia">B-tree và B+tree trong cơ sở dữ liệu trên đĩa</h3>
+<p>Trên ổ đĩa cứng (SSD/HDD), mỗi lần đọc đĩa chậm hơn đọc RAM hàng trăm đến hàng nghìn lần, và hệ điều hành luôn đọc theo từng trang cố định (<strong>disk page</strong>, thường 4 KiB đến 16 KiB). Nếu dùng cây nhị phân cân bằng (chỉ có 2 nhánh mỗi nút) cho bảng 1 tỷ bản ghi, cây sẽ cao tới <code>log2(10^9) ≈ 30</code> tầng, tương đương tới 30 lần đọc đĩa ngẫu nhiên cho một truy vấn.</p>
+<p><strong>B-tree</strong> và <strong>B+tree</strong> giải quyết bài toán đĩa bằng <strong>hệ số phân nhánh rất lớn (high branching factor)</strong>: mỗi nút được thiết kế vừa khít một trang đĩa 4 đến 16 KiB và nhồi hàng trăm khóa cùng con trỏ. Với 500 nhánh mỗi nút, <code>500^3 = 125 triệu</code> và <code>500^4 = 62.5 tỷ</code>: bảng 1 tỷ dòng chỉ cần cây cao <strong>3 đến 4 tầng</strong> (tốn <code>O(log_B n)</code> lần đọc đĩa, mà 1 đến 2 tầng đầu thường nằm sẵn trong RAM buffer pool).</p>
+<p><strong>B+tree</strong> (được PostgreSQL và MySQL InnoDB dùng cho index) còn tối ưu mạnh cho <strong>truy vấn khoảng (range query)</strong> như <code>WHERE created_at BETWEEN t1 AND t2</code> nhờ hai cải tiến so với B-tree cổ điển:
+1. Các <strong>nút trung gian (internal nodes)</strong> chỉ chứa khóa dẫn đường (không lưu dữ liệu dòng), nên nhét được nhiều khóa hơn nữa và cây càng nông hơn.
+2. Toàn bộ dữ liệu (hoặc con trỏ tới dòng bảng) nằm ở <strong>tầng lá (leaf nodes)</strong>, và các nút lá được <strong>nối liên tiếp với nhau thành danh sách liên kết</strong>. Khi quét khoảng <code>BETWEEN t1 AND t2</code>, database chỉ đi từ gốc xuống lá chứa <code>t1</code> một lần (<code>O(log n)</code>), rồi đi ngang tuần tự dọc theo chuỗi nút lá cho tới <code>t2</code> (<code>O(k)</code> với <code>k</code> là số dòng khớp).</p>
+<pre><code class="language-text">B+tree:
+  Nút trên (chỉ chứa khóa định tuyến):        [   2026-06   ]
+                                             /               \
+  Nút lá (chứa dữ liệu, nối liên tiếp): [01, 02, 03] &lt;-&gt; [06, 07, 08] &lt;-&gt; [09, 10]
+                                            ^---- đi ngang O(k) cho BETWEEN ----^
+</code></pre>
+<h3 id="trie-prefix-tree">Trie (Prefix Tree)</h3>
+<p><strong>Trie (cây tiền tố)</strong> lưu các chuỗi ký tự bằng cách chia sẻ chung phần đầu (<strong>prefix</strong>). Mỗi cạnh đại diện cho một ký tự (hoặc một đoạn tiền tố đã nén trong Radix Tree).</p>
+<p>Ưu điểm lớn nhất của Trie so với Hash Table là <strong>tra cứu theo tiền tố (prefix lookup)</strong>, dùng nhiều trong autocomplete, định tuyến URL của web framework và định tuyến tiền tố IP (longest prefix match). Muốn tìm mọi khóa bắt đầu bằng một tiền tố dài <code>L</code> ký tự, bạn chỉ đi xuống đúng <code>L</code> bước tốn <strong>O(L)</strong> thời gian, <strong>không phụ thuộc vào tổng số khóa <code>n</code></strong> đang lưu trong cây (dù có 1.000 hay 10 triệu đường dẫn). Đổi lại, nếu các chuỗi dài và ít phần đầu trùng nhau, Trie tốn nhiều RAM hơn Hash Table cho các bảng con trỏ tại mỗi nút.</p>
+<pre><code class="language-bash">$ python3 -c &quot;class TrieNode:
+    def __init__(self):
+        self.children = {}
+        self.is_end = False
+
+root = TrieNode()
+for path in ['/api/v1/users', '/api/v1/orders', '/app/health']:
+    cur = root
+    for ch in path:
+        cur = cur.children.setdefault(ch, TrieNode())
+    cur.is_end = True
+
+def has_prefix(prefix):
+    cur = root
+    for ch in prefix:
+        if ch not in cur.children: return False
+        cur = cur.children[ch]
+    return True
+
+print('/api/v1:', has_prefix('/api/v1'), '| /admin:', has_prefix('/admin'))&quot;
+/api/v1: True | /admin: False
+</code></pre>
+<p>Đọc output: kiểm tra tiền tố <code>/api/v1</code> chỉ đi đúng 7 bước theo từng ký tự (<code>O(L)</code>), không phải quét toàn bộ danh sách route đang có.</p>
+<h2 id="8-graph-adjacency-list-va-adjacency-matrix">8. Graph: Adjacency List và Adjacency Matrix</h2>
+<p><strong>Graph (đồ thị)</strong> gồm tập các đỉnh <strong>V (vertices)</strong> và các cạnh nối <strong>E (edges)</strong>, dùng để mô hình hóa mạng máy tính, phụ thuộc giữa các microservice, hay đồ thị tài nguyên của Terraform. Đồ thị có thể có hướng (<strong>directed</strong>), vô hướng (<strong>undirected</strong>), có trọng số (<strong>weighted</strong>) và có chu trình (<strong>cyclic</strong>).</p>
+<p>Có hai cách lưu trữ đồ thị trong bộ nhớ:
+- <strong>Adjacency List (danh sách kề)</strong>: với mỗi đỉnh <code>u</code>, lưu một danh sách chỉ gồm các đỉnh kề mà <code>u</code> nối tới. Tốn <strong>O(V + E)</strong> bộ nhớ. Kiểm tra hai đỉnh <code>(u, v)</code> có cạnh nối hay không mất <strong>O(deg(u))</strong> (số cạnh đi ra từ <code>u</code>, hoặc O(1) nếu dùng <code>set</code>).
+- <strong>Adjacency Matrix (ma trận kề)</strong>: tạo một bảng vuông <code>V x V</code>, ô <code>matrix[u][v]</code> bằng <code>1</code> (hoặc lưu trọng số) nếu có cạnh từ <code>u</code> sang <code>v</code>, và <code>0</code> nếu không. Kiểm tra cạnh <code>(u, v)</code> chỉ mất <strong>O(1)</strong>, nhưng luôn tốn <strong>O(V^2)</strong> bộ nhớ dù đồ thị có ít cạnh.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">Adjacency List</th>
+<th style="text-align: left;">Adjacency Matrix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Bộ nhớ</td>
+<td style="text-align: left;"><strong>O(V + E)</strong></td>
+<td style="text-align: left;">O(V^2)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Kiểm tra có cạnh <code>(u, v)</code></td>
+<td style="text-align: left;">O(deg(u)) (hoặc O(1) với <code>set</code>)</td>
+<td style="text-align: left;"><strong>O(1)</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;">Duyệt mọi hàng xóm của <code>u</code></td>
+<td style="text-align: left;"><strong>O(deg(u))</strong></td>
+<td style="text-align: left;">O(V)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Phù hợp nhất</td>
+<td style="text-align: left;"><strong>Sparse graph</strong> (đồ thị thưa: microservice, mạng xã hội)</td>
+<td style="text-align: left;"><strong>Dense graph</strong> (đồ thị dày, <code>E</code> gần <code>V^2</code>, hoặc <code>V</code> rất nhỏ)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Ví dụ thực tế với một hệ thống <strong>20.000 microservice</strong>, mỗi service chỉ gọi khoảng 5 service khác (<code>V = 20.000</code>, <code>E = 100.000</code>): đây là một <strong>sparse graph (đồ thị thưa)</strong>.
+- Ma trận kề cần <code>20.000 x 20.000 = 400.000.000</code> ô (~400 MB ở mức 1 byte/ô), trong đó hơn 99.97% là số <code>0</code> lãng phí, và duyệt hàng xóm của một service phải quét cả 20.000 ô.
+- Danh sách kề chỉ lưu đúng <code>V + E = 120.000</code> phần tử (~480 KB ở mức 4 byte/ID) và duyệt hàng xóm chỉ tốn 5 bước.</p>
+<pre><code class="language-bash">$ python3 -c &quot;V, E = 20_000, 100_000
+print('Matrix cells:', f'{V*V:,}', f'(~{V*V/1e6:.0f} MB at 1B/cell)')
+print('List entries:', f'{V+E:,}', f'(~{(V+E)*4/1024:.0f} KB at 4B/id)')&quot;
+Matrix cells: 400,000,000 (~400 MB at 1B/cell)
+List entries: 120,000 (~469 KB at 4B/id)
+</code></pre>
+<p>Đọc output: trên đồ thị thưa 20.000 đỉnh, danh sách kề tiết kiệm bộ nhớ hơn ma trận kề gần 900 lần.</p>
+<h2 id="9-cau-truc-chuyen-dung-trong-he-thong-lru-cache-bloom-filter-ring-buffer-va-immutable-string">9. Cấu trúc chuyên dụng trong hệ thống: LRU Cache, Bloom Filter, Ring Buffer và Immutable String</h2>
+<h3 id="lru-cache-least-recently-used">LRU Cache (Least Recently Used)</h3>
+<p><strong>LRU Cache</strong> giữ một số lượng mục giới hạn trong RAM; khi đầy, nó đuổi mục <strong>lâu nhất chưa được sử dụng</strong>. Để cả <code>get(key)</code> và <code>put(key, val)</code> đều chạy trong <strong>O(1)</strong>, ta ghép hai cấu trúc dữ liệu lại với nhau:
+1. <strong>Hash Map</strong>: ánh xạ <code>key -&gt; con trỏ tới node</code> trong <strong>O(1)</strong>.
+2. <strong>Doubly Linked List</strong>: duy trì thứ tự dùng gần đây nhất (ở đầu) tới cũ nhất (ở đuôi). Nhờ cầm sẵn con trỏ node từ Hash Map, việc rút một node ở giữa đưa lên đầu hoặc xóa node ở đuôi đều tốn <strong>O(1)</strong>.</p>
+<p>Lưu ý quan trọng: trong LRU Cache, <strong>cả thao tác đọc <code>get</code> lẫn ghi <code>put</code> đều làm mới (refresh)</strong> độ ưu tiên của khóa đó. Ví dụ với dung lượng <code>3</code> đang chứa <code>[C, B, A]</code> (từ mới nhất đến cũ nhất): gọi <code>get(A)</code> sẽ kéo <code>A</code> lên đầu thành <code>[A, C, B]</code>; tiếp theo gọi <code>put(D)</code> sẽ đuổi khóa cũ nhất ở đuôi là <strong><code>B</code></strong>, còn lại <code>[D, A, C]</code>. Trong Python, <code>collections.OrderedDict</code> và <code>@functools.lru_cache</code> dùng đúng thiết kế này với bộ nhớ O(capacity).</p>
+<pre><code class="language-bash">$ python3 -c &quot;from collections import OrderedDict
+# Trong OrderedDict: dau (left) = cu nhat, cuoi (right) = moi nhat
+c = OrderedDict([('A', 1), ('B', 2), ('C', 3)])
+c.move_to_end('A')                 # get(A) -&gt; A thanh moi nhat: [B, C, A]
+evicted = c.popitem(last=False)    # duoi phan tu cu nhat: B
+c['D'] = 4                         # put(D) -&gt; [C, A, D]
+print('evicted:', evicted[0], 'now (old-&gt;new):', list(c.keys()))&quot;
+evicted: B now (old-&gt;new): ['C', 'A', 'D']
+</code></pre>
+<p>Đọc output: <code>get(A)</code> đã cứu <code>A</code> khỏi bị đuổi và đẩy <code>B</code> thành mục cũ nhất, nên khi thêm <code>D</code>, <code>B</code> bị đuổi ra trong O(1).</p>
+<h3 id="bloom-filter">Bloom Filter</h3>
+<p><strong>Bloom Filter</strong> là một cấu trúc dữ liệu xác suất siêu nhỏ gọn gồm một <strong>mảng bit (bit array)</strong> ban đầu toàn <code>0</code> và <strong><code>k</code> hàm băm độc lập</strong>.
+- <strong>Thêm khóa (<code>add</code>)</strong>: chạy <code>k</code> hàm băm và bật <code>k</code> vị trí bit tương ứng lên <code>1</code>.
+- <strong>Kiểm tra (<code>contains</code>)</strong>: chạy <code>k</code> hàm băm và kiểm tra <code>k</code> bit đó trong <strong>O(k) = O(1)</strong>:
+  - Nếu có <strong>dù chỉ một bit bằng <code>0</code></strong>: <strong>chắc chắn 100% khóa KHÔNG tồn tại</strong> (0% false negative).
+  - Nếu <strong>tất cả <code>k</code> bit đều bằng <code>1</code></strong>: khóa <strong>có thể tồn tại</strong> (có khả năng <strong>false positive</strong> do các khóa khác tình cờ bật trùng những bit đó).</p>
+<p>Các cơ sở dữ liệu như RocksDB, Cassandra hay LevelDB đặt Bloom filter trong RAM (~10 bit mỗi khóa cho tỷ lệ false positive ~1%) ngay trước mỗi file SSTable trên đĩa. Nếu Bloom filter nói "không có", database bỏ qua luôn file đĩa đó mà không tốn một lần Disk I/O nào.</p>
+<p><strong>Vì sao Bloom Filter chuẩn KHÔNG hỗ trợ xóa (<code>delete</code>)?</strong> Vì mỗi ô chỉ là 1 bit (<code>0</code> hoặc <code>1</code>) và nhiều khóa có thể bật trùng một bit. Nếu bạn xóa khóa A bằng cách đặt các bit của A về <code>0</code>, bạn có thể vô tình tắt luôn bit mà khóa B đang dùng chung, làm phá vỡ cam kết quan trọng nhất và tạo ra <strong>false negative</strong> cho B. Để hỗ trợ xóa, hệ thống phải dùng <strong>Counting Bloom Filter</strong> (thay mỗi bit bằng bộ đếm nhỏ, ví dụ 4 bit, tốn gấp 4 lần RAM) hoặc <strong>Cuckoo Filter</strong>.</p>
+<h3 id="ring-buffer-circular-buffer">Ring Buffer (Circular Buffer)</h3>
+<p><strong>Ring Buffer (bộ đệm vòng)</strong> là một mảng có <strong>kích thước cố định</strong> kèm hai chỉ số đọc (<code>read</code>) và ghi (<code>write</code>). Khi chỉ số chạy tới cuối mảng <code>N - 1</code>, bước tiếp theo nó quay vòng về <code>0</code> nhờ phép chia lấy dư <code>(idx + 1) % N</code>. Cả đọc và ghi đều mất <strong>O(1)</strong>, bộ nhớ cố định <strong>O(capacity)</strong>, không cấp phát động và rất thân thiện với CPU cache.</p>
+<p>Trong Linux, bộ đệm log kernel của lệnh <code>dmesg</code> là một ring buffer cố định: khi thông điệp đến nhanh hơn tốc độ đọc, <strong>bản ghi mới nhất sẽ ghi đè lên bản ghi cũ nhất</strong>, đảm bảo RAM kernel không bao giờ phình to gây OOM. (Ở các mô hình khác như hàng đợi truyền dữ liệu không được mất gói, ring buffer sẽ chặn producer thay vì ghi đè.) Trong Python, <code>deque(maxlen=N)</code> mô phỏng đúng hành vi ghi đè này.</p>
+<pre><code class="language-bash">$ python3 -c &quot;from collections import deque
+ring = deque(maxlen=3)
+for msg in ['boot', 'eth0 up', 'disk warn', 'oom kill']:
+    ring.append(msg)
+print('ring:', list(ring))&quot;
+ring: ['eth0 up', 'disk warn', 'oom kill']
+</code></pre>
+<p>Đọc output: khi thông điệp thứ tư <code>'oom kill'</code> tới, bản ghi cũ nhất <code>'boot'</code> tự động bị đẩy ra, giữ kích thước bộ đệm cố định ở 3 phần tử.</p>
+<h3 id="immutable-string-va-bay-noi-chuoi-on2">Immutable String và bẫy nối chuỗi O(n^2)</h3>
+<p>Trong Python, Java và Go, kiểu chuỗi (<strong>string</strong>) là <strong>immutable (bất biến)</strong>: một khi chuỗi được tạo trong RAM, bạn không thể sửa hay nối thêm byte trực tiếp vào cuối nó. Nếu viết <code>s += chunk</code> bên trong vòng lặp <code>n</code> lần, chương trình có thể phải cấp phát chuỗi mới và chép lại toàn bộ <code>s</code> cũ ở mỗi bước. Tổng số byte sao chép là <code>1 + 2 + ... + n = n(n+1)/2</code>, trở thành <strong>O(n^2)</strong> thời gian! (CPython có một số tối ưu cục bộ cho <code>+=</code>, nhưng ở Java, Go và nhiều tình huống Python vẫn rơi vào O(n^2).)</p>
+<p>Cách viết chuẩn luôn là gom các mảnh vào <code>list</code> rồi gọi <code>''.join(parts)</code> ở Python, hoặc dùng <code>strings.Builder</code> (Go) / <code>StringBuilder</code> (Java) để cấp phát đúng một lần và giữ độ phức tạp ở <strong>O(n)</strong>.</p>
+<pre><code class="language-bash">$ python3 -c &quot;import time
+parts = ['line\n'] * 100_000
+t = time.perf_counter()
+res = ''.join(parts)
+print('len:', len(res), f'time: {time.perf_counter()-t:.4f}s')&quot;
+len: 500000 time: 0.0004s
+</code></pre>
+<p>Đọc output: ghép 100.000 dòng (500.000 ký tự) bằng <code>''.join()</code> chỉ mất 0.4 mili-giây vì Python tính sẵn tổng chiều dài một lần rồi chép tuần tự trong O(n).</p>
+<h2 id="10-o-phuc-tap-va-con-so-can-nho">10. Độ phức tạp và con số cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Cấu trúc dữ liệu</th>
+<th style="text-align: left;">Đọc / Tìm kiếm</th>
+<th style="text-align: left;">Chèn</th>
+<th style="text-align: left;">Xóa</th>
+<th style="text-align: left;">Bộ nhớ</th>
+<th style="text-align: left;">Ghi chú thực tế</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Dynamic Array (<code>list</code>)</strong></td>
+<td style="text-align: left;">O(1) theo index; O(n) tìm giá trị</td>
+<td style="text-align: left;">O(1)* cuối; O(n) đầu</td>
+<td style="text-align: left;">O(1) cuối; O(n) đầu</td>
+<td style="text-align: left;">O(n)</td>
+<td style="text-align: left;"><code>*</code> amortized; cache locality cực tốt</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Doubly Linked List</strong></td>
+<td style="text-align: left;">O(n) theo index</td>
+<td style="text-align: left;">O(1) đầu/cuối</td>
+<td style="text-align: left;">O(1) khi đã có node</td>
+<td style="text-align: left;">O(n)</td>
+<td style="text-align: left;">Tốn thêm 2 con trỏ/node; kém cache</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Hash Table (<code>dict</code>/<code>set</code>)</strong></td>
+<td style="text-align: left;">O(1) avg; <strong>O(n) worst</strong></td>
+<td style="text-align: left;">O(1)* avg</td>
+<td style="text-align: left;">O(1) avg</td>
+<td style="text-align: left;">O(n)</td>
+<td style="text-align: left;">Khóa phải immutable; load factor ~0.66-0.75</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Stack / Queue (<code>deque</code>)</strong></td>
+<td style="text-align: left;">O(1) ở đầu/đỉnh</td>
+<td style="text-align: left;">O(1)</td>
+<td style="text-align: left;">O(1)</td>
+<td style="text-align: left;">O(n)</td>
+<td style="text-align: left;">Stack = LIFO; Queue = FIFO</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Binary Heap (<code>heapq</code>)</strong></td>
+<td style="text-align: left;">O(1) peek min/max</td>
+<td style="text-align: left;">O(log n)</td>
+<td style="text-align: left;">O(log n) pop root</td>
+<td style="text-align: left;">O(n)</td>
+<td style="text-align: left;"><code>heapify</code> O(n); Top-K tốn O(n log k), O(k) RAM</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Balanced BST (AVL/RB)</strong></td>
+<td style="text-align: left;">O(log n)</td>
+<td style="text-align: left;">O(log n)</td>
+<td style="text-align: left;">O(log n)</td>
+<td style="text-align: left;">O(n)</td>
+<td style="text-align: left;">BST thường bị lệch thành O(n) nếu dữ liệu đã sort</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>B+tree (DB Index)</strong></td>
+<td style="text-align: left;">O(log_B n) I/O</td>
+<td style="text-align: left;">O(log_B n)</td>
+<td style="text-align: left;">O(log_B n)</td>
+<td style="text-align: left;">O(n)</td>
+<td style="text-align: left;">1 tỷ dòng chỉ cao ~3-4 tầng; lá nối nhau cho range scan</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Trie (Prefix Tree)</strong></td>
+<td style="text-align: left;">O(L) theo độ dài khóa</td>
+<td style="text-align: left;">O(L)</td>
+<td style="text-align: left;">O(L)</td>
+<td style="text-align: left;">O(tổng ký tự)</td>
+<td style="text-align: left;">Không phụ thuộc tổng số khóa <code>n</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Bloom Filter</strong></td>
+<td style="text-align: left;">O(k) = O(1)</td>
+<td style="text-align: left;">O(k) = O(1)</td>
+<td style="text-align: left;">Không hỗ trợ</td>
+<td style="text-align: left;">~10 bit/khóa</td>
+<td style="text-align: left;">0% false negative; ~1% false positive</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Ring Buffer</strong></td>
+<td style="text-align: left;">O(1)</td>
+<td style="text-align: left;">O(1)</td>
+<td style="text-align: left;">O(1)</td>
+<td style="text-align: left;">O(capacity)</td>
+<td style="text-align: left;">RAM cố định; log buffer ghi đè cũ nhất</td>
+</tr>
+</tbody>
+</table></div>
+<p>Các con số phần cứng giúp ước lượng nhanh:
+- <strong>CPU Cache Line</strong>: <code>64 bytes</code> (nạp 16 số <code>int32</code> hoặc 8 con trỏ 64-bit cùng lúc).
+- <strong>Truy cập L1 Cache vs RAM</strong>: ~1 ns so với ~100 ns (chênh lệch ~100 lần).
+- <strong>Trang đĩa (Disk Page)</strong>: <code>4 KiB</code> đến <code>16 KiB</code> (nên mỗi nút B+tree chứa hàng trăm khóa).
+- <strong>Con trỏ trên máy 64-bit</strong>: <code>8 bytes</code> mỗi con trỏ.</p>
+<h2 id="11-loi-hay-gap-va-cach-debug">11. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong>Worker xử lý hàng đợi tăng vọt CPU 100% khi số lượng job tồn đọng lớn</strong>:
+   - <strong>Triệu chứng</strong>: hàng đợi có vài trăm nghìn job, tốc độ xử lý tụt thảm hại và CPU bị nghẽn ngay tại thao tác lấy job.
+   - <strong>Nguyên nhân &amp; kiểm tra</strong>: dùng <code>list.pop(0)</code> thay vì <code>collections.deque.popleft()</code>, hoặc kiểm tra membership lặp lại trên <code>list</code> thay vì <code>set</code>. Chạy <code>python3 -m cProfile -s cumtime worker.py</code> sẽ thấy hàm <code>pop</code> hoặc phép <code>in</code> chiếm phần lớn tổng thời gian CPU. Đổi sang <code>deque</code> hoặc <code>set</code> để hạ từ O(n) xuống O(1).</li>
+<li><strong>Dịch vụ web bị chậm bất thường hoặc treo CPU khi nhận JSON nhỏ từ internet</strong>:
+   - <strong>Triệu chứng</strong>: payload chỉ vài chục KB nhưng thời gian parse tăng vọt lên hàng giây.
+   - <strong>Nguyên nhân &amp; kiểm tra</strong>: có thể bị tấn công HashDoS hoặc vô tình tắt hash randomization (đặt cố định <code>PYTHONHASHSEED=0</code> trong Dockerfile/CI). Kiểm tra biến môi trường tiến trình bằng <code>tr '\0' '\n' &lt; /proc/&lt;pid&gt;/environ | grep PYTHONHASHSEED</code>, đảm bảo không cố định seed ở môi trường production và giới hạn số lượng khóa tối đa trong body JSON.</li>
+<li><strong>Script Python báo <code>TypeError: unhashable type: 'list'</code> hoặc <code>'dict'</code></strong>:
+   - <strong>Nguyên nhân</strong>: đưa một cấu trúc mutable làm khóa của <code>dict</code> hoặc phần tử của <code>set</code> (ví dụ muốn deduplicate các danh sách <code>[ip, port]</code>).
+   - <strong>Cách sửa</strong>: chuyển sang dạng bất biến tương ứng trước khi đưa vào <code>dict</code>/<code>set</code>, ví dụ <code>tuple([ip, port])</code> hoặc <code>frozenset(...)</code>.</li>
+<li><strong>Dịch vụ tiêu thụ RAM tăng dần không dừng (memory leak) khi tự viết cache bằng <code>dict</code></strong>:
+   - <strong>Nguyên nhân</strong>: dùng <code>dict</code> thông thường làm cache nhưng không giới hạn dung lượng và không có chính sách đuổi mục cũ (eviction).
+   - <strong>Kiểm tra &amp; sửa</strong>: dùng <code>tracemalloc</code> trong Python để xem đối tượng nào phình RAM; chuyển sang <code>@functools.lru_cache(maxsize=10_000)</code> hoặc cấu trúc LRU có giới hạn dung lượng/TTL rõ ràng.</li>
+</ol>
+<h2 id="12-cau-hoi-phong-van-hay-gap">12. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-why-can-an-array-access-arri-in-o1-and-why-is-scanning-an-array-faster-than-scanning-a-linked-list">Q: Why can an array access <code>arr[i]</code> in O(1), and why is scanning an array faster than scanning a linked list?</h3>
+<p>Mảng đặt các phần tử cùng kích thước liền kề nhau trong RAM nên CPU tính thẳng địa chỉ <code>base + i * size</code> trong O(1), còn linked list phải đi lần lượt từng con trỏ mất O(n). Khi quét toàn bộ, cả hai đều là O(n), nhưng mảng có <strong>spatial locality</strong> cao: một lần nạp cache line 64 byte đưa sẵn nhiều phần tử vào L1 cache, còn linked list nhảy con trỏ rải rác gây nhiều cache miss phải đợi RAM.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Arrays store fixed-size elements in contiguous memory, so the CPU computes any index address directly in O(1), whereas a linked list must follow pointers sequentially in O(n). Even though scanning both is O(n), arrays are much faster in practice because contiguous elements fit into 64-byte CPU cache lines, giving strong spatial locality and far fewer cache misses.</p>
+</blockquote>
+<h3 id="q-why-is-dynamic-array-append-amortized-o1-while-listpop0-in-python-is-on">Q: Why is dynamic array <code>append</code> amortized O(1), while <code>list.pop(0)</code> in Python is O(n)?</h3>
+<p>Dynamic array tăng sức chứa theo hệ số nhân (như gấp đôi), nên chi phí sao chép O(n) xảy ra ngày càng thưa và chia đều ra bình quân O(1) cho mỗi lần <code>append</code>. Ngược lại, <code>pop(0)</code> bỏ phần tử đầu tiên nên buộc phải dịch chuyển toàn bộ <code>n - 1</code> phần tử còn lại sang trái 1 ô, tốn O(n) mỗi lần gọi; cho hàng đợi FIFO trong Python phải dùng <code>collections.deque.popleft()</code> (O(1)).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Dynamic array append is amortized O(1) because capacity grows geometrically, spreading the occasional O(n) copy cost across many constant-time appends. Removing from index 0 with <code>pop(0)</code> is O(n) because every remaining element must shift left by one slot, so a FIFO queue in Python should use <code>collections.deque</code> for O(1) <code>popleft()</code>.</p>
+</blockquote>
+<h3 id="q-when-you-hold-a-direct-pointer-to-a-middle-node-p-why-is-deletion-o1-in-a-doubly-linked-list-but-on-in-a-singly-linked-list">Q: When you hold a direct pointer to a middle node <code>p</code>, why is deletion O(1) in a doubly linked list but O(n) in a singly linked list?</h3>
+<p>Để gỡ <code>p</code>, ta cần cập nhật con trỏ <code>next</code> của node đứng ngay trước <code>p</code>. Doubly linked list có sẵn con trỏ <code>p.prev</code> nên nối thẳng <code>p.prev.next = p.next</code> trong O(1); singly linked list không có <code>prev</code> nên buộc phải duyệt lại từ <code>head</code> để tìm node đứng trước <code>p</code>, tốn O(n).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Deleting a middle node requires updating the previous node's <code>next</code> pointer. A doubly linked list provides direct access via <code>p.prev</code> for O(1) removal, whereas a singly linked list has no backward pointer and must traverse from the head in O(n) time to find the predecessor.</p>
+</blockquote>
+<h3 id="q-how-does-a-hash-table-work-how-does-it-handle-collisions-and-what-is-its-worst-case">Q: How does a hash table work, how does it handle collisions, and what is its worst case?</h3>
+<p>Hash table đưa khóa qua hàm băm thành số nguyên rồi ánh xạ vào chỉ số mảng bucket để tra cứu trung bình O(1). Hai cách xử lý va chạm phổ biến là <strong>separate chaining</strong> (treo danh sách tại bucket trùng) và <strong>open addressing</strong> (dò ô trống ngay trong mảng). Khi <strong>load factor</strong> quá cao, bảng cấp phát thêm bucket và rehash. Trường hợp xấu nhất là <strong>O(n)</strong> khi mọi khóa va chạm vào một bucket (như tấn công HashDoS), được giảm thiểu bằng hash randomization.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A hash table hashes each key into an integer and maps it to a bucket index for O(1) average lookup. Collisions are handled either with separate chaining using per-bucket lists or open addressing by probing free slots in the array, and high load factors trigger resizing and rehashing. In the worst case, all keys collide into one bucket and degrade lookups to O(n), which is mitigated with randomized hash seeds.</p>
+</blockquote>
+<h3 id="q-why-cant-a-python-list-be-used-as-a-dictionary-key-and-why-use-a-set-instead-of-a-list-for-membership-checks">Q: Why can't a Python <code>list</code> be used as a dictionary key, and why use a <code>set</code> instead of a <code>list</code> for membership checks?</h3>
+<p>Vì <code>list</code> là kiểu mutable: nếu nội dung thay đổi sau khi chèn, mã hash sẽ đổi và <code>dict</code> không còn tìm lại được bucket chứa khóa đó nữa. <code>set</code> sử dụng bảng băm bên dưới nên kiểm tra <code>x in my_set</code> mất O(1) trung bình, thay vì quét tuyến tính O(n) như <code>list</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Lists are mutable, so changing a list after inserting it as a key would alter its hash and break bucket lookup; Python therefore requires hashable immutable keys like strings, ints, or tuples. A <code>set</code> is hash-backed and checks membership in O(1) average time, making it dramatically faster than scanning a <code>list</code> in O(n).</p>
+</blockquote>
+<h3 id="q-how-does-a-min-heap-solve-finding-the-top-100-slowest-latencies-from-a-stream-of-10-million-requests">Q: How does a min-heap solve finding the top 100 slowest latencies from a stream of 10 million requests?</h3>
+<p>Ta duy trì một <strong>min-heap kích thước cố định <code>k = 100</code></strong>, trong đó <code>heap[0]</code> luôn là giá trị nhỏ nhất của nhóm Top-100 hiện tại. Với mỗi giá trị mới từ luồng, nếu nó lớn hơn <code>heap[0]</code>, ta thay gốc và đẩy chìm xuống trong <code>O(log k)</code>. Tổng thời gian là <code>O(n log k)</code> và bộ nhớ chỉ tốn <code>O(k)</code> (100 số trong RAM) thay vì lưu toàn bộ 10 triệu mẫu.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> We maintain a fixed-size min-heap of size 100 where the root holds the smallest value currently in the top 100. For each incoming latency larger than the root, we replace the root in O(log k) time, giving O(n log k) total time and only O(k) memory without buffering all 10 million records.</p>
+</blockquote>
+<h3 id="q-what-happens-when-you-insert-sorted-timestamps-into-a-plain-bst-and-why-do-databases-use-btrees-instead-of-bsts">Q: What happens when you insert sorted timestamps into a plain BST, and why do databases use B+trees instead of BSTs?</h3>
+<p>Chèn dữ liệu tăng dần vào BST thường không tự cân bằng sẽ khiến cây lệch hết sang một bên thành linked list, làm tìm kiếm tụt từ O(log n) xuống O(n) (cần AVL/Red-Black tree để tự cân bằng trong RAM). Trên đĩa cứng, database dùng <strong>B+tree</strong> vì mỗi nút nhồi hàng trăm khóa vừa một trang đĩa 4 đến 16 KiB nên cây chỉ cao 3 đến 4 tầng (ít Disk I/O), đồng thời toàn bộ dữ liệu nằm ở các nút lá được nối liền nhau giúp quét khoảng (<code>BETWEEN</code>) cực nhanh.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Inserting monotonically increasing keys into an unbalanced BST turns it into a linked list and degrades search from O(log n) to O(n). For disk-based indexes, databases use B+trees because each node packs hundreds of keys per disk page to keep height around 3 to 4 levels, and linked leaf nodes make range queries fast sequential scans.</p>
+</blockquote>
+<h3 id="q-when-should-you-choose-a-trie-over-a-hash-table-and-an-adjacency-list-over-an-adjacency-matrix">Q: When should you choose a Trie over a Hash Table, and an Adjacency List over an Adjacency Matrix?</h3>
+<p>Dùng <strong>Trie</strong> khi cần khớp tiền tố (autocomplete, URL/IP routing) vì tra cứu tiền tố dài <code>L</code> mất O(L), không phụ thuộc tổng số khóa đang lưu. Với đồ thị thưa (như 20.000 microservice mỗi cái chỉ gọi 5 service khác), dùng <strong>Adjacency List</strong> (<code>O(V + E)</code> RAM) thay vì <strong>Adjacency Matrix</strong> (<code>O(V^2)</code> RAM lãng phí hàng trăm triệu ô số 0).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Choose a Trie over a hash table when you need prefix lookups, such as autocomplete or route matching, because it takes O(L) time regardless of how many keys are stored. For sparse graphs like microservice dependencies, an adjacency list uses O(V + E) memory instead of wasting O(V^2) space on mostly empty cells in an adjacency matrix.</p>
+</blockquote>
+<h3 id="q-how-do-you-design-an-o1-lru-cache">Q: How do you design an O(1) LRU Cache?</h3>
+<p>Kết hợp một <strong>Hash Map</strong> (tra cứu khóa tới đúng node trong O(1)) và một <strong>Doubly Linked List</strong> (duy trì thứ tự mới nhất đến cũ nhất để di chuyển node lên đầu hoặc xóa node cũ nhất ở đuôi trong O(1)). Cả <code>get</code> và <code>put</code> đều cập nhật phần tử lên vị trí mới nhất.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> An O(1) LRU cache pairs a hash map for constant-time key-to-node lookup with a doubly linked list to track recency order. Both <code>get</code> and <code>put</code> move the accessed node to the front in O(1), and when capacity is full, we evict the tail node and remove its key from the hash map in O(1).</p>
+</blockquote>
+<h3 id="q-what-guarantee-does-a-bloom-filter-give-and-why-cant-a-standard-bloom-filter-delete-keys">Q: What guarantee does a Bloom filter give, and why can't a standard Bloom filter delete keys?</h3>
+<p>Bloom filter đảm bảo <strong>không có false negative</strong>: nếu nó báo "không có" thì chắc chắn 100% khóa không tồn tại (giúp database bỏ qua file đĩa không cần đọc), nhưng nếu báo "có" thì có thể là false positive. Nó không hỗ trợ xóa vì nhiều khóa có thể bật trùng cùng một bit; đặt bit về 0 khi xóa khóa này sẽ gây false negative cho các khóa khác đang chia sẻ bit đó.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A Bloom filter guarantees zero false negatives: a "not present" answer is 100% certain, while a "present" answer may be a false positive. Standard Bloom filters do not support deletion because multiple keys can share the same bit, so clearing bits for one key could break lookups for other keys.</p>
+</blockquote>
+<h3 id="q-what-is-a-ring-buffer-and-why-is-building-strings-with-in-a-loop-often-slow">Q: What is a ring buffer, and why is building strings with <code>+=</code> in a loop often slow?</h3>
+<p><strong>Ring buffer</strong> là mảng kích thước cố định có chỉ số đọc/ghi quay vòng bằng phép modulo <code>% N</code>, đạt O(1) và giới hạn RAM chặt chẽ (như log <code>dmesg</code> ghi đè mục cũ nhất khi đầy). Chuỗi trong Python, Java, Go là <strong>immutable</strong>, nên nối chuỗi bằng <code>s += chunk</code> trong vòng lặp có thể cấp phát và sao chép lại toàn bộ chuỗi cũ ở mỗi bước thành O(n^2); cần gom lại rồi <code>''.join()</code> hoặc dùng <code>StringBuilder</code> để đạt O(n).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A ring buffer is a fixed-size array with modulo wrap-around indices that provides O(1) reads and writes in bounded memory, overwriting the oldest entries in diagnostic buffers like <code>dmesg</code>. Because strings are immutable in Python, Java, and Go, repeated concatenation in a loop can copy prior characters over and over in O(n^2) time, so joining a list or using a string builder keeps it O(n).</p>
+</blockquote>
+<h2 id="13-oc-them">13. Đọc thêm</h2>
+<ul>
+<li><a href="https://visualgo.net/en" target="_blank" rel="noopener">VisuAlgo - Visualizing Data Structures and Algorithms</a>: Mô phỏng trực quan từng bước cho Linked List, Hash Table, Binary Heap, BST, Trie và Graph.</li>
+<li><a href="https://wiki.python.org/moin/TimeComplexity" target="_blank" rel="noopener">Python Wiki - TimeComplexity</a>: Bảng độ phức tạp chính thức cho mọi thao tác của <code>list</code>, <code>deque</code>, <code>dict</code> và <code>set</code> trong CPython.</li>
+<li><a href="https://docs.python.org/3/library/collections.html#collections.deque" target="_blank" rel="noopener">Python Official Docs - collections.deque &amp; heapq</a>: Tài liệu chuẩn về hàng đợi hai đầu <code>deque</code>, <code>OrderedDict</code> và module <code>heapq</code>.</li>
+<li><a href="https://opendatastructures.org/" target="_blank" rel="noopener">Open Data Structures (Free Book)</a>: Sách giáo khoa mã nguồn mở miễn phí, giải thích kỹ cách cài đặt mảng động, bảng băm, cây cân bằng và B-tree.</li>
+<li><a href="https://people.freebsd.org/~lstewart/articles/cpumemory.pdf" target="_blank" rel="noopener">What Every Programmer Should Know About Memory (Ulrich Drepper)</a>: Tài liệu kinh điển giải thích sâu về CPU cache line, spatial locality và hiệu năng truy cập RAM.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="ai.html">&larr; AI &amp; LLM Fundamentals for Infrastructure Engineers</a><a class="fx-nav-next" href="algorithms.html">Algorithms &amp; Complexity &rarr;</a></nav>
+  </div>
+</body>
+</html>

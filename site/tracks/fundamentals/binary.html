@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Binary &amp; Data Representation | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Binary &amp; Data Representation" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / CS Fundamentals</div>
+    <h1 class="ed-h1">Binary &amp; Data Representation</h1>
+    <p class="ed-lead">Cách máy tính biểu diễn mọi dữ liệu bằng bit và byte: hệ nhị phân, thập lục phân, bù 2, tràn số Y2K38, phép toán bit (CIDR, chmod), Endianness, UTF-8, Base64, CRC32 vs SHA-256, số thực IEEE 754 và soi byte với xxd.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-he-nhi-phan-binary-thap-luc-phan-hex-va-on-vi-luu-tru">2. Hệ nhị phân (Binary), Thập lục phân (Hex) và Đơn vị lưu trữ</a></li><li><a href="#3-so-nguyen-co-dau-twos-complement-overflow-va-loi-y2k38">3. Số nguyên có dấu: Two&#x27;s Complement, Overflow và lỗi Y2K38</a></li><li><a href="#4-phep-toan-bitwise-bitmask-cidr-va-chmod">4. Phép toán Bitwise, Bitmask, CIDR và chmod</a></li><li><a href="#5-endianness-thu-tu-byte-va-network-byte-order">5. Endianness (Thứ tự Byte) và Network Byte Order</a></li><li><a href="#6-ma-hoa-van-ban-va-nhi-phan-ascii-utf-8-base64-va-hash">6. Mã hóa văn bản và nhị phân: ASCII, UTF-8, Base64 và Hash</a></li><li><a href="#7-so-thuc-dau-phay-ong-ieee-754-floating-point">7. Số thực dấu phẩy động (IEEE 754 Floating Point)</a></li><li><a href="#8-soi-byte-tho-voi-xxd-line-endings-crlf-vs-lf-va-utf-8-bom">8. Soi byte thô với xxd: Line Endings (CRLF vs LF) và UTF-8 BOM</a></li><li><a href="#9-con-so-va-quy-oi-can-nho">9. Con số và quy đổi cần nhớ</a></li><li><a href="#10-loi-hay-gap-va-cach-debug">10. Lỗi hay gặp và cách debug</a></li><li><a href="#11-cau-hoi-phong-van-hay-gap">11. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#12-oc-them">12. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Bên trong CPU, RAM, ổ đĩa SSD và cáp mạng, không hề tồn tại "chữ tiếng Việt", "số âm", "giá tiền", "ảnh PNG" hay "quyền file Linux". Thứ duy nhất phần cứng lưu trữ và truyền đi là hàng tỷ <strong>bit</strong> (viết tắt của <em>binary digit</em>), mỗi bit chỉ nhận đúng một trong hai trạng thái điện áp: <strong><code>0</code></strong> hoặc <strong><code>1</code></strong>.</p>
+<p><strong>Data Representation (biểu diễn dữ liệu)</strong> là bộ các quy ước chung để máy tính diễn giải những chuỗi bit <code>0</code> và <code>1</code> vô tri đó thành con số nguyên, số thực, văn bản hay gói tin mạng. Cùng một chuỗi 8 bit <code>11111111</code> trong RAM: nếu chương trình đọc nó là số không dấu thì nó là <code>255</code>, nếu đọc là số có dấu thì nó là <code>-1</code>, còn nếu đọc là màu sắc thì nó là độ sáng cực đại của một kênh màu!</p>
+<p>Hiểu tầng bit và byte giúp kỹ sư DevOps giải mã hàng loạt lỗi thực tế tưởng chừng bí ẩn: vì sao ổ SSD 1 TB chỉ hiện <code>931 GiB</code> trong <code>lsblk</code>, vì sao <code>/26</code> ra subnet mask <code>255.255.255.192</code>, vì sao <code>0.1 + 0.2 == 0.3</code> là <code>False</code>, vì sao script chạy từ Windows báo <code>/bin/bash^M: bad interpreter</code>, và vì sao đẩy Kubernetes Secret dạng Base64 lên Git là một lỗ hổng bảo mật nghiêm trọng.</p>
+<pre><code class="language-text">                       Cùng một chuỗi bit, nhiều lớp diễn giải
+                       =======================================
+      Phần cứng (RAM / Disk / Wire):   01000001  01000010 ...  (chỉ toàn 0 và 1)
+                                           |
+          +----------------+---------------+---------------+----------------+
+          v                v               v               v                v
+     Integer (uint/int)  Bitmask/CIDR   ASCII / UTF-8   IEEE 754 Float   Base64 / Hash
+     (Two's Complement)  (AND, OR, &lt;&lt;)  (1 đến 4 byte)  (sign+exp+frac)  (Encoding/SHA)
+</code></pre>
+<h2 id="2-he-nhi-phan-binary-thap-luc-phan-hex-va-on-vi-luu-tru">2. Hệ nhị phân (Binary), Thập lục phân (Hex) và Đơn vị lưu trữ</h2>
+<h3 id="bit-nibble-byte-va-chuyen-oi-nhanh-binary-decimal-hex">Bit, Nibble, Byte và chuyển đổi nhanh Binary &lt;-&gt; Decimal &lt;-&gt; Hex</h3>
+<ul>
+<li><strong>Bit</strong>: đơn vị nhỏ nhất (<code>0</code> hoặc <code>1</code>).</li>
+<li><strong>Nibble</strong>: gồm <strong>4 bit</strong> (<code>2^4 = 16</code> tổ hợp từ <code>0</code> đến <code>15</code>), khớp hoàn toàn với đúng <strong>1 chữ số hệ 16 (Hexadecimal)</strong>: <code>0-9</code> và <code>A=10, B=11, C=12, D=13, E=14, F=15</code>.</li>
+<li><strong>Byte</strong>: gồm <strong>8 bit</strong> (tức 2 nibble, <code>2^8 = 256</code> tổ hợp từ <code>0</code> đến <code>255</code>). Vì mỗi nibble là 1 chữ số hex, <strong>1 byte luôn viết gọn bằng đúng 2 chữ số hex</strong> (từ <code>0x00</code> đến <code>0xFF</code>). Đó là lý do địa chỉ MAC (<code>aa:bb:cc:11:22:33</code>), gói tin mạng và hex dump luôn dùng hệ 16.</li>
+</ul>
+<p>Để đổi <strong>nhị phân 8-bit sang thập phân</strong>, ta cộng trọng số (lũy thừa của 2 từ phải sang trái: <code>128, 64, 32, 16, 8, 4, 2, 1</code>) tại các cột có bit bằng <code>1</code>:</p>
+<pre><code class="language-text">Đổi nhị phân 11001010 sang thập phân và hex:
+  Trọng số:   128  64  32  16   8   4   2   1
+  Bit:          1   1   0   0   1   0   1   0
+  Thập phân:  128 + 64 + 8 + 2 = 202
+  Tách 2 nibble: 1100 (= 12 = C) và 1010 (= 10 = A) -&gt; 0xCA
+
+Đổi hex 0xAF sang nhị phân và thập phân:
+  A = 10 -&gt; 1010,  F = 15 -&gt; 1111  =&gt; nhị phân: 10101111
+  Thập phân: 10 * 16 + 15 = 160 + 15 = 175
+</code></pre>
+<pre><code class="language-bash">$ python3 -c &quot;print('11001010 -&gt;', int('11001010', 2), hex(0b11001010))
+print('0xAF     -&gt;', bin(0xAF), int('AF', 16))&quot;
+11001010 -&gt; 202 0xca
+0xAF     -&gt; 0b10101111 175
+</code></pre>
+<p>Đọc output: <code>11001010</code> bằng <code>202</code> (<code>0xca</code>), còn <code>0xAF</code> bằng <code>10101111</code> (<code>175</code>). Chuyển qua lại giữa hex và nhị phân nhanh hơn thập phân rất nhiều vì <code>16 = 2^4</code>.</p>
+<h3 id="on-vi-si-co-so-1000-vs-iec-co-so-1024-vi-sao-o-1-tb-chi-hien-931-gib">Đơn vị SI (cơ số 1000) vs IEC (cơ số 1024): Vì sao ổ 1 TB chỉ hiện 931 GiB?</h3>
+<p>Một câu hỏi thực tế rất hay gặp khi lắp ổ cứng mới: bạn mua ổ SSD <strong>1 TB</strong>, nhưng lệnh <code>lsblk</code> hay <code>df -h</code> trên Linux chỉ báo <strong>~931 GiB (931G)</strong>. Không hề có 69 GB nào bị BIOS, swap hay ext4 giấu đi; lý do hoàn toàn là sự khác biệt giữa hai chuẩn đơn vị:
+- <strong>Hệ thập phân SI (<code>KB, MB, GB, TB</code>)</strong>: dùng lũy thừa của <strong>1.000</strong> (<code>1 TB = 10^12 = 1.000.000.000.000</code> byte). Các hãng sản xuất ổ đĩa và lệnh <code>df -H</code> (chữ H viết hoa) dùng chuẩn này.
+- <strong>Hệ nhị phân IEC (<code>KiB, MiB, GiB, TiB</code>)</strong>: dùng lũy thừa của <strong>1.024</strong> (<code>1 GiB = 2^30 = 1.073.741.824</code> byte). Hệ điều hành, lệnh <code>lsblk</code> và <code>df -h</code> (chữ h viết thường) dùng chuẩn này. Trong Kubernetes YAML cũng phân biệt chặt: <code>1Gi</code> = <code>1.073.741.824</code> byte, còn <code>1G</code> = <code>1.000.000.000</code> byte.</p>
+<pre><code class="language-bash">$ python3 -c &quot;tb = 10**12; gib = 1024**3
+print(f'1 TB = {tb:,} bytes = {tb/gib:.2f} GiB')&quot;
+1 TB = 1,000,000,000,000 bytes = 931.32 GiB
+</code></pre>
+<p>Đọc output: chia đúng <code>10^12</code> byte cho <code>2^30</code> byte ra chính xác <code>931.32 GiB</code> (chênh khoảng 7%).</p>
+<h2 id="3-so-nguyen-co-dau-twos-complement-overflow-va-loi-y2k38">3. Số nguyên có dấu: Two's Complement, Overflow và lỗi Y2K38</h2>
+<h3 id="vi-sao-cpu-dung-twos-complement-bu-2">Vì sao CPU dùng Two's Complement (Bù 2)?</h3>
+<p>Nếu biểu diễn số âm theo cách ngây thơ là lấy bit đầu làm dấu (<code>0</code> = dương, <code>1</code> = âm, gọi là <strong>sign-magnitude</strong>), phần cứng sẽ vướng hai rắc rối lớn: tồn tại tới <strong>hai số 0</strong> (<code>+0 = 00000000</code> và <code>-0 = 10000000</code>) và CPU phải chế tạo mạch cộng/trừ phức tạp riêng biệt cho số âm và số dương.</p>
+<p>Hầu hết CPU hiện đại đều dùng <strong>Two's Complement (bù 2)</strong>: để lấy số đối <code>-x</code>, ta <strong>đảo toàn bộ các bit của <code>x</code> rồi cộng thêm <code>1</code></strong>. Cách biểu diễn này có hai ưu điểm cực lớn:
+1. Chỉ còn <strong>duy nhất một số <code>0</code></strong> (<code>00000000</code>).
+2. <strong>Một mạch cộng nhị phân duy nhất</strong> trong CPU xử lý đúng cho cả số không dấu lẫn số có dấu, vì <code>x + (-x)</code> tự động triệt tiêu thành <code>0</code>.</p>
+<pre><code class="language-text">Biểu diễn -5 trong 8-bit Two's Complement:
+  +5       = 00000101
+  Đảo bit  = 11111010
+  Cộng 1   = 11111011  (= -5)
+Kiểm tra:    00000101 (+5) + 11111011 (-5) = (1)00000000  (bỏ bit nhớ thứ 9 -&gt; ra 0!)
+Mẹo đọc nhanh: bit đầu mang trọng số ÂM (-128 ở 8-bit): -128 + 64 + 32 + 16 + 8 + 2 + 1 = -5.
+</code></pre>
+<h3 id="cung-chuoi-bit-khac-kieu-du-lieu-uint8-vs-int8">Cùng chuỗi bit, khác kiểu dữ liệu: <code>uint8</code> vs <code>int8</code></h3>
+<p>Với 8 bit (<code>256</code> tổ hợp):
+- <strong><code>uint8</code> (không dấu)</strong>: từ <code>0</code> đến <code>255</code>. Chuỗi toàn bit 1 (<code>11111111</code> = <code>0xFF</code>) có giá trị là <strong><code>255</code></strong>.
+- <strong><code>int8</code> (có dấu bù 2)</strong>: từ <code>-128</code> (<code>10000000</code>) đến <code>+127</code> (<code>01111111</code>). Chuỗi toàn bit 1 (<code>11111111</code> = <code>0xFF</code>) có giá trị là <strong><code>-1</code></strong> (<code>-128 + 127 = -1</code>). Tổng quát hơn, ở mọi độ rộng (8, 16, 32, 64 bit), chuỗi toàn bit <code>1</code> luôn là <code>-1</code> ở dạng bù 2 có dấu!</p>
+<h3 id="integer-overflow-tran-so-nguyen-va-loi-nam-2038-y2k38">Integer Overflow (Tràn số nguyên) và lỗi Năm 2038 (Y2K38)</h3>
+<p>Với số nguyên có độ rộng cố định như <code>int32</code> (phạm vi <code>-2.147.483.648</code> đến <code>+2.147.483.647</code>), số dương lớn nhất là <code>0x7FFFFFFF</code> (<code>01111111...1</code>). Khi cộng thêm <code>1</code>, bit nhớ tràn sang đúng bit dấu đầu tiên tạo thành <code>0x80000000</code> (<code>10000000...0</code>): trong số học bù 2, giá trị <strong>quay vòng (wrap around) thành số âm nhỏ nhất <code>-2.147.483.648</code></strong>! (Ngược lại, số không dấu <code>uint32</code> cộng <code>1</code> vào <code>0xFFFFFFFF</code> sẽ quay vòng về <code>0</code>.) Trong database, dùng cột <code>INT</code> (32-bit) cho khóa chính tăng dần rất dễ gây sự cố dừng ghi khi bảng vượt ~2.14 tỷ dòng; luôn dùng <code>BIGINT</code> / <code>int64</code> (tối đa ~<code>9.22 x 10^18</code>) cho ID và bộ đếm dài hạn.</p>
+<p>Một hệ quả lịch sử nổi tiếng của tràn số <code>int32</code> là <strong>Year 2038 problem (Y2K38)</strong>: hệ thống Unix đếm thời gian bằng số giây kể từ <strong>Unix Epoch</strong> (<code>1970-01-01 00:00:00 UTC</code>). Trên hệ thống 32-bit cũ (hoặc cột <code>TIMESTAMP</code> 32-bit), kiểu <code>time_t</code> là <code>int32</code> có dấu chỉ đếm được tối đa <code>2.147.483.647</code> giây (~68.1 năm). Đúng <strong><code>2038-01-19 03:14:07 UTC</code></strong>, giây tiếp theo sẽ làm tràn số sang <code>-2.147.483.648</code> và đẩy đồng hồ quay ngược về ngày <code>13/12/1901</code>! Giải pháp triệt để là chuyển <code>time_t</code> sang <code>int64</code> (64-bit, dùng được ~292 tỷ năm).</p>
+<pre><code class="language-bash">$ python3 -c &quot;import ctypes, datetime
+b = bytes([0xFF])
+print('0xFF as uint8:', int.from_bytes(b, 'big', signed=False),
+      '| as int8:', int.from_bytes(b, 'big', signed=True))
+
+x = ctypes.c_int32(2_147_483_647)
+print('int32 max  :', x.value, hex(x.value))
+x.value += 1
+print('int32 max+1:', x.value)
+print('Y2K38 limit:', datetime.datetime.fromtimestamp(2**31 - 1, datetime.timezone.utc))&quot;
+0xFF as uint8: 255 | as int8: -1
+int32 max  : 2147483647 0x7fffffff
+int32 max+1: -2147483648
+Y2K38 limit: 2038-01-19 03:14:07+00:00
+</code></pre>
+<p>Đọc output: cùng một byte <code>0xFF</code> cho ra <code>255</code> hay <code>-1</code> tùy cách đọc; <code>int32</code> chạm <code>2.147.483.647</code> rồi <code>+ 1</code> lập tức nhảy sang <code>-2.147.483.648</code>, và mốc giây đó rơi đúng vào ngày <code>19/01/2038</code>.</p>
+<h2 id="4-phep-toan-bitwise-bitmask-cidr-va-chmod">4. Phép toán Bitwise, Bitmask, CIDR và <code>chmod</code></h2>
+<h3 id="bon-thao-tac-bitmask-co-ban-va-phep-dich-bit-bit-shift">Bốn thao tác Bitmask cơ bản và phép dịch bit (Bit Shift)</h3>
+<p>Code hệ thống (Linux kernel, cờ mở file <code>O_RDONLY</code>, cờ gói TCP <code>SYN/ACK/FIN</code>) đóng gói nhiều cờ bật/tắt vào một số nguyên duy nhất gọi là <strong>bitfield</strong>, rồi dùng <strong>bitmask (mặt nạ bit)</strong> để thao tác từng bit trong đúng 1 chu kỳ CPU (<strong>O(1)</strong>):</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mục đích</th>
+<th style="text-align: left;">Biểu thức</th>
+<th style="text-align: left;">Quy tắc bit</th>
+<th style="text-align: left;">Ví dụ (<code>flags = 0b1001</code>, <code>MASK = 0b0100</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Kiểm tra bit (Test)</strong></td>
+<td style="text-align: left;"><code>(flags &amp; MASK) != 0</code></td>
+<td style="text-align: left;">AND (<code>&amp;</code>): chỉ ra <code>1</code> khi cả hai đều <code>1</code></td>
+<td style="text-align: left;"><code>0b1101 &amp; 0b0100</code> -&gt; <code>0b0100</code> (<code>True</code>); <code>x &amp; 1</code> kiểm tra lẻ/chẵn</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Bật bit lên 1 (Set)</strong></td>
+<td style="text-align: left;"><code>flags \| MASK</code></td>
+<td style="text-align: left;">OR (<code>\|</code>): ép bit của MASK lên <code>1</code></td>
+<td style="text-align: left;"><code>0b1001 \| 0b0100</code> -&gt; <code>0b1101</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Đảo bit (Toggle)</strong></td>
+<td style="text-align: left;"><code>flags ^ MASK</code></td>
+<td style="text-align: left;">XOR (<code>^</code>): <code>0 -&gt; 1</code>, <code>1 -&gt; 0</code> (và <code>a ^ a = 0</code>)</td>
+<td style="text-align: left;"><code>0b1001 ^ 0b0100</code> -&gt; <code>0b1101</code> (chạy lần nữa về <code>0b1001</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Tắt bit về 0 (Clear)</strong></td>
+<td style="text-align: left;"><code>flags &amp; ~MASK</code></td>
+<td style="text-align: left;">NOT (<code>~</code>) đảo MASK rồi AND để xóa riêng bit đó</td>
+<td style="text-align: left;"><code>0b1101 &amp; ~0b0100</code> -&gt; <code>0b1001</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Phép <strong>dịch bit (bit shift)</strong> trên số nguyên không âm <code>x</code> (không bị tràn):
+- <strong>Dịch trái <code>x &lt;&lt; k</code></strong>: đẩy các bit sang trái <code>k</code> cột (thêm <code>k</code> số <code>0</code> ở cuối) -&gt; <strong>nhân <code>x</code> với <code>2^k</code></strong>. Ví dụ <code>x &lt;&lt; 3</code> là <code>x * 8</code>; <code>1 &lt;&lt; 10 = 1024</code> (1 KiB); <code>1 &lt;&lt; 20</code> (1 MiB); <code>1 &lt;&lt; n</code> để tạo mặt nạ bật đúng bit thứ <code>n</code>.
+- <strong>Dịch phải <code>x &gt;&gt; k</code></strong>: đẩy các bit sang phải <code>k</code> cột (bỏ <code>k</code> bit cuối) -&gt; <strong>chia lấy nguyên <code>x</code> cho <code>2^k</code></strong>. Ví dụ <code>x &gt;&gt; 2</code> là <code>x // 4</code>.</p>
+<h3 id="ung-dung-1-ipv4-cidr-va-subnet-mask-26">Ứng dụng 1: IPv4 CIDR và Subnet Mask (<code>/26</code>)</h3>
+<p>Địa chỉ IPv4 dài 32 bit chia làm 4 <strong>octet</strong> (mỗi octet 8 bit). Ký hiệu CIDR <strong><code>/26</code></strong> nghĩa là <strong>26 bit đầu tiên bên trái bằng <code>1</code></strong> (phần mạng, <em>network prefix</em>) và <code>32 - 26 = 6</code> bit cuối bằng <code>0</code> (phần host):
+- 3 octet đầu chiếm 24 bit <code>1</code>: <code>255.255.255</code>.
+- Còn dư <code>2</code> bit <code>1</code> ở octet thứ 4: <code>11000000</code> = <code>128 + 64</code> = <strong><code>192</code></strong>. Vậy <code>/26</code> có subnet mask là <strong><code>255.255.255.192</code></strong>.
+- Để tìm địa chỉ mạng của IP <code>192.168.1.75/26</code>, router và Linux kernel thực hiện một phép <strong>bitwise AND</strong> (<code>IP &amp; mask</code>): ở octet thứ 4, <code>75</code> (<code>01001011</code>) <code>&amp;</code> <code>192</code> (<code>11000000</code>) = <code>01000000</code> = <strong><code>64</code></strong> -&gt; địa chỉ mạng là <strong><code>192.168.1.64/26</code></strong>.</p>
+<h3 id="ung-dung-2-quyen-file-linux-chmod-he-bat-phan-octal">Ứng dụng 2: Quyền file Linux <code>chmod</code> hệ bát phân (Octal)</h3>
+<p>Quyền cơ bản trong Linux chia cho 3 nhóm: <strong>owner (user)</strong>, <strong>group</strong>, và <strong>others</strong>. Mỗi nhóm có đúng <strong>3 bit quyền</strong>: đọc (<code>r = 4</code>), ghi (<code>w = 2</code>), thực thi (<code>x = 1</code>). Vì 3 bit biểu diễn đúng <code>2^3 = 8</code> giá trị (<code>0</code> đến <code>7</code>), mỗi chữ số <strong>octal (hệ 8)</strong> ánh xạ trọn vẹn 3 bit của một nhóm! Ví dụ <strong><code>chmod 755 app.sh</code></strong>:
+- <code>7 = 4 + 2 + 1</code> -&gt; <code>111</code> (<code>rwx</code>, owner)
+- <code>5 = 4 + 0 + 1</code> -&gt; <code>101</code> (<code>r-x</code>, group)
+- <code>5 = 4 + 0 + 1</code> -&gt; <code>101</code> (<code>r-x</code>, others)
+-&gt; Chuỗi 9 bit chính xác lưu trong inode là <strong><code>111 101 101</code></strong>.</p>
+<pre><code class="language-bash">$ python3 -c &quot;f = 0b1001; M = 0b0100
+print('test  :', bin(0b1101 &amp; M), (0b1101 &amp; M) != 0)
+print('set   :', bin(f | M), '| toggle:', bin(f ^ M), '| clear:', bin(0b1101 &amp; ~M))
+x = 10
+print('10 &lt;&lt; 3:', x &lt;&lt; 3, '| 10 &gt;&gt; 2:', x &gt;&gt; 2, '| 1 &lt;&lt; 10:', 1 &lt;&lt; 10)
+print('CIDR /26 (75 &amp; 192):', 75 &amp; 192)
+print('chmod 755 (9 bits) :', f'{0o755:09b}')&quot;
+test  : 0b100 True
+set   : 0b1101 | toggle: 0b1101 | clear: 0b1001
+10 &lt;&lt; 3: 80 | 10 &gt;&gt; 2: 2 | 1 &lt;&lt; 10: 1024
+CIDR /26 (75 &amp; 192): 64
+chmod 755 (9 bits) : 111101101
+</code></pre>
+<p>Đọc output: mọi thao tác kiểm tra/bật/đảo/tắt cờ, nhân chia lũy thừa của 2, tính địa chỉ subnet IPv4 (<code>75 &amp; 192 = 64</code>) và biểu diễn quyền Linux (<code>0o755 = 111101101</code>) đều quy về các phép toán bit O(1).</p>
+<h2 id="5-endianness-thu-tu-byte-va-network-byte-order">5. Endianness (Thứ tự Byte) và Network Byte Order</h2>
+<p>Khi một số nguyên chiếm nhiều hơn 1 byte (ví dụ số 32-bit <code>0x12345678</code> gồm 4 byte <code>12</code>, <code>34</code>, <code>56</code>, <code>78</code>), máy tính cần quy ước đặt byte nào vào địa chỉ RAM nhỏ nhất trước. Quy ước này gọi là <strong>Endianness</strong>:
+- <strong>Big-Endian (Network Byte Order)</strong>: đặt byte có trọng số lớn nhất (<strong>MSB</strong>: <code>12</code>) ở địa chỉ đầu tiên -&gt; <strong><code>12 34 56 78</code></strong>. Đây là chuẩn bắt buộc của mọi header giao thức mạng TCP/IP.
+- <strong>Little-Endian</strong>: đặt byte có trọng số nhỏ nhất (<strong>LSB</strong>: <code>78</code>) ở địa chỉ đầu tiên -&gt; <strong><code>78 56 34 12</code></strong>. Hầu hết CPU hiện đại như <strong>x86-64</strong> và đa số <strong>ARM64</strong> dùng Little-Endian.</p>
+<p>Lưu ý rất dễ nhầm: Endianness <strong>chỉ đảo thứ tự giữa các BYTE</strong>, tuyệt đối <strong>không</strong> đảo bit hay đảo 2 chữ số hex bên trong cùng một byte (<code>0x78</code> vẫn giữ nguyên là <code>78</code>, không đổi thành <code>87</code>).</p>
+<p><strong>Lỗi thực tế qua socket TCP</strong>: giao thức TCP chỉ truyền một dòng byte thô (byte stream) và không bao giờ tự dịch endianness cho payload ứng dụng. Nếu một máy chủ Little-Endian ghi thẳng 4 byte trong RAM của số nguyên 32-bit <code>1</code> (<code>01 00 00 00</code>) ra socket mà quên chuyển sang Network Byte Order (bằng <code>htonl</code> trong C hoặc <code>struct.pack('!I', 1)</code> trong Python), một client Big-Endian đọc vào sẽ coi <code>01</code> là byte lớn nhất (<code>0x01000000 = 2^24</code>), giải mã sai thành <strong><code>16.777.216</code></strong>!</p>
+<pre><code class="language-bash">$ python3 -c &quot;n = 0x12345678
+print('little:', n.to_bytes(4, 'little').hex(' '))
+print('big   :', n.to_bytes(4, 'big').hex(' '))
+
+raw = (1).to_bytes(4, 'little')
+print('1 on wire (little):', raw.hex(' '), '-&gt; decoded as big:', int.from_bytes(raw, 'big'))&quot;
+little: 78 56 34 12
+big   : 12 34 56 78
+1 on wire (little): 01 00 00 00 -&gt; decoded as big: 16777216
+</code></pre>
+<p>Đọc output: <code>0x12345678</code> đảo đúng thứ tự 4 byte giữa <code>little</code> và <code>big</code>; số <code>1</code> gửi theo Little-Endian bị bên Big-Endian đọc nhầm thành <code>16777216</code>.</p>
+<h2 id="6-ma-hoa-van-ban-va-nhi-phan-ascii-utf-8-base64-va-hash">6. Mã hóa văn bản và nhị phân: ASCII, UTF-8, Base64 và Hash</h2>
+<h3 id="ascii-unicode-va-utf-8-so-ky-tu-khac-so-byte">ASCII, Unicode và UTF-8 (Số ký tự khác số byte!)</h3>
+<ul>
+<li><strong>ASCII</strong> (ra đời năm 1963) chỉ dùng <strong>7 bit</strong> (<code>0</code> đến <code>127</code>, đặt trong 1 byte có bit đầu là <code>0</code>), đủ cho chữ cái tiếng Anh, chữ số và ký hiệu điều khiển cơ bản (như <code>\n = 0x0A</code>, <code>'A' = 0x41</code>), nhưng không thể lưu tiếng Việt, tiếng Nhật hay emoji.</li>
+<li><strong>Unicode</strong> gán một mã định danh duy nhất (<strong>code point</strong>, như <code>U+0041</code> cho <code>'A'</code>, <code>U+1EBF</code> cho <code>'ế'</code>, <code>U+1F680</code> cho <code>'🚀'</code>) cho mọi ký tự trên thế giới.</li>
+<li><strong>UTF-8</strong> là cách mã hóa các code point Unicode thành chuỗi byte có <strong>độ dài thay đổi từ 1 đến 4 byte</strong>:</li>
+<li>Mọi ký tự ASCII (<code>0..127</code>) giữ nguyên y hệt <strong>1 byte</strong> (bit đầu là <code>0</code>) -&gt; <strong>tương thích ngược 100% với ASCII</strong>.</li>
+<li>Các ký tự ngoài ASCII dùng <strong>2, 3 hoặc 4 byte</strong> (khác với UTF-16 dùng 2 hoặc 4 byte, và UTF-32 luôn cố định 4 byte mỗi ký tự).</li>
+</ul>
+<p>Hệ quả cực kỳ quan trọng khi xử lý tiếng Việt: <strong>độ dài theo ký tự (<code>len(str)</code>) KHÁC độ dài theo byte (<code>len(bytes)</code>)</strong>. Ví dụ từ <code>"tiếng"</code> có <strong>5 ký tự</strong>, nhưng trong UTF-8 nó chiếm tới <strong>7 byte</strong>: 4 chữ cái ASCII <code>t, i, n, g</code> mỗi chữ 1 byte, còn riêng chữ <strong><code>ế</code> (<code>U+1EBF</code>) chiếm 3 byte</strong> (<code>e1 ba bf</code>). Nếu bạn cắt chuỗi theo số byte (ví dụ cắt bộ đệm 5 byte), bạn sẽ chẻ ngang 3 byte của chữ <code>ế</code> và gây lỗi <code>UnicodeDecodeError</code>.</p>
+<pre><code class="language-bash">$ python3 -c &quot;for s in ['A', 'é', 'ế', '🚀']:
+    b = s.encode('utf-8')
+    print(s, '-&gt;', len(b), 'byte(s):', b.hex(' '))
+word = 'tiếng'
+print('tiếng -&gt; chars:', len(word), '| utf-8 bytes:', len(word.encode('utf-8')))&quot;
+A -&gt; 1 byte(s): 41
+é -&gt; 2 byte(s): c3 a9
+ế -&gt; 3 byte(s): e1 ba bf
+🚀 -&gt; 4 byte(s): f0 9f 9a 80
+tiếng -&gt; chars: 5 | utf-8 bytes: 7
+</code></pre>
+<p>Đọc output: <code>A</code> tốn 1 byte, <code>é</code> tốn 2 byte, <code>ế</code> tốn 3 byte và emoji <code>🚀</code> tốn 4 byte. Vì vậy từ 5 ký tự <code>"tiếng"</code> tốn tổng cộng <code>4 + 3 = 7</code> byte UTF-8.</p>
+<h3 id="base64-encoding-tang-33-khong-phai-encryption">Base64: Encoding tăng ~33%, KHÔNG PHẢI Encryption</h3>
+<p>Khi cần nhúng dữ liệu nhị phân (ảnh, chứng chỉ TLS, khóa nhị phân) vào văn bản thuần như JSON, email hay Kubernetes YAML, ta dùng <strong>Base64</strong>. Base64 chỉ sử dụng 64 ký tự ASCII an toàn (<code>A-Z, a-z, 0-9, +, /</code>, kèm dấu đệm <code>=</code> ở cuối).</p>
+<p>Vì <code>64 = 2^6</code>, mỗi ký tự Base64 chỉ chở <strong>6 bit</strong> thay vì 8 bit. Do đó, cứ <strong>3 byte nhị phân (24 bit)</strong> được tách thành <strong>4 ký tự Base64 (4 x 6 = 24 bit)</strong>, làm kích thước phình lên tỷ lệ <code>4/3</code>, tức <strong>tăng khoảng +33%</strong> (một ảnh 3 MB chuyển sang Base64 nặng khoảng <strong>4 MB</strong>; để so sánh, mã hóa sang Hex 4 bit/ký tự sẽ tăng +100% thành 6 MB).</p>
+<p><strong>Cảnh báo bảo mật quan trọng</strong>: Base64 là <strong>encoding (mã hóa định dạng) công khai, hoàn toàn không có khóa bí mật</strong> và đảo ngược tức thì bằng một lệnh <code>base64 -d</code>. Nó <strong>KHÔNG PHẢI encryption (mã hóa bảo mật)</strong>. Đưa mật khẩu database đã Base64 vào Kubernetes <code>Secret</code> YAML rồi commit lên Git vẫn làm lộ mật khẩu ngay lập tức; để lưu secret trong Git bắt buộc phải dùng mã hóa thực sự có khóa bí mật như <strong>SOPS + KMS</strong>, <strong>Sealed Secrets</strong> hoặc <strong>External Secrets Operator</strong>.</p>
+<h3 id="checksum-crc32-vs-cryptographic-hash-sha-256">Checksum (CRC32) vs Cryptographic Hash (SHA-256)</h3>
+<p>Cả checksum và cryptographic hash đều đọc luồng dữ liệu kích thước bất kỳ trong <code>O(n)</code> rồi tạo ra một "dấu vân tay" kích thước cố định (đều là hàm một chiều, không giải ngược ra file gốc được), nhưng mục đích bảo vệ hoàn toàn khác nhau:
+- <strong>CRC32 (32 bit = 4 byte)</strong>: cực nhanh, thiết kế để bắt <strong>lỗi bit ngẫu nhiên</strong> do nhiễu đường truyền (Ethernet frame) hoặc hỏng đĩa (<code>.zip</code>, <code>.gz</code>). Tuy nhiên, vì cấu trúc toán học tuyến tính đơn giản, kẻ tấn công có thể dễ dàng sửa file mã độc (thêm vài byte tính sẵn) để cho ra <strong>trùng khớp 100% mã CRC32</strong> trong chưa tới 1 mili-giây.
+- <strong>SHA-256 (256 bit = 32 byte)</strong>: là hàm băm mật mã có tính chống va chạm (<strong>collision-resistant</strong>) và chống giả mạo (<strong>second-preimage resistant</strong>). Với <code>2^256</code> khả năng, kẻ tấn công bất khả thi tạo ra một file giả có cùng mã SHA-256. Vì vậy, khi CI/CD tải binary hoặc pull container image (<code>image@sha256:...</code>) qua internet, bắt buộc phải xác thực bằng <strong>SHA-256</strong> (<code>sha256sum -c</code>), không bao giờ dùng CRC32 hay MD5.</p>
+<pre><code class="language-bash">$ python3 -c &quot;import base64, zlib, hashlib
+raw = b'Hello!'
+b64 = base64.b64encode(raw)
+print('Base64 :', raw, len(raw), '-&gt;', b64.decode(), len(b64))
+print('Decode :', base64.b64decode(b'c3VwZXJzZWNyZXQ=').decode())
+
+data = b'release-v1'
+print('CRC32  :', hex(zlib.crc32(data)))
+print('SHA-256:', hashlib.sha256(data).hexdigest())&quot;
+Base64 : b'Hello!' 6 -&gt; SGVsbG8h 8
+Decode : supersecret
+CRC32  : 0x300465a6
+SHA-256: 1976556c304df3c0f2c4ddd63643e572f97ae73ecdf178fce5e0d4d3eb84e565
+</code></pre>
+<p>Đọc output: <code>6</code> byte chuyển sang Base64 thành <code>8</code> byte (+33.3%), chuỗi Kubernetes Secret <code>c3VwZXJzZWNyZXQ=</code> giải ngược tức thì ra <code>supersecret</code>, còn <code>SHA-256</code> dài 64 ký tự hex (256 bit) so với 8 ký tự hex (32 bit) của <code>CRC32</code>.</p>
+<h2 id="7-so-thuc-dau-phay-ong-ieee-754-floating-point">7. Số thực dấu phẩy động (IEEE 754 Floating Point)</h2>
+<p>Máy tính lưu số thực (<code>float</code> trong Python, <code>number</code> trong JavaScript, <code>float64</code> trong Go) theo chuẩn nhị phân <strong>IEEE 754</strong>, gần giống ký pháp khoa học trong cơ số 2: <code>(-1)^sign * 1.mantissa * 2^(exponent - bias)</code>. Một số <strong>float64</strong> (64 bit = 8 byte) chia thành:
+- <strong>1 bit dấu (sign)</strong>
+- <strong>11 bit số mũ (exponent)</strong>: cho phạm vi cực rộng lên tới <code>~1.8 x 10^308</code>
+- <strong>52 bit phần định trị (mantissa / significand)</strong>: tương đương khoảng 15 đến 17 chữ số thập phân chính xác.</p>
+<h3 id="vi-sao-01-02-03-la-false">Vì sao <code>0.1 + 0.2 == 0.3</code> là <code>False</code>?</h3>
+<p>Trong hệ thập phân (cơ số 10), phân số <code>1/3</code> là số vô hạn tuần hoàn <code>0.333333...</code> nên không viết chính xác hữu hạn được. Tương tự, trong hệ nhị phân (cơ số 2, tổng của <code>1/2, 1/4, 1/8, 1/16...</code>), các số như <code>0.5</code>, <code>0.25</code>, <code>0.75</code> biểu diễn <strong>chính xác 100%</strong> (<code>0.25 + 0.5 == 0.75</code> luôn là <code>True</code>), nhưng <strong><code>0.1</code> (<code>1/10</code>) và <code>0.2</code> (<code>1/5</code>) là số nhị phân vô hạn tuần hoàn</strong> (<code>0.0001100110011...</code>). Khi làm tròn vào 52 bit phần định trị, chúng mang một sai số tí hon, làm tổng <code>0.1 + 0.2</code> bằng <code>0.30000000000000004441</code> thay vì <code>0.3</code>.</p>
+<p>Hai quy tắc vàng khi làm việc với số thực:
+1. <strong>Không bao giờ so sánh hai số <code>float</code> bằng <code>==</code></strong>: hãy so sánh khoảng cách sai số nhỏ hơn ngưỡng cho phép bằng <code>math.isclose(a, b)</code>.
+2. <strong>Tuyệt đối không dùng binary <code>float</code> để lưu tiền tệ và tính hóa đơn</strong>: sai số làm tròn từ <code>0.1</code>, <code>0.01</code> tích tụ qua hàng triệu giao dịch sẽ làm lệch sổ sách kế toán. Hãy lưu tiền bằng <strong>số nguyên đơn vị nhỏ nhất</strong> (<code>int64</code> / <code>BIGINT</code>, ví dụ <code>$19.99</code> -&gt; <code>1999</code> cents, hoặc đồng VND) hoặc dùng kiểu thập phân cố định <strong><code>Decimal</code> / SQL <code>NUMERIC</code></strong>.</p>
+<pre><code class="language-bash">$ python3 -c &quot;import math
+from decimal import Decimal
+
+print('0.1 + 0.2 == 0.3:', 0.1 + 0.2 == 0.3)
+print(f'0.1 + 0.2 = {0.1 + 0.2:.20f}')
+print(f'0.3       = {0.3:.20f}')
+print('math.isclose    :', math.isclose(0.1 + 0.2, 0.3))
+
+t = 0.0
+for _ in range(10): t += 0.1
+print('10x 0.1 float  :', t)
+print('10x 0.1 Decimal:', sum([Decimal('0.1')] * 10))&quot;
+0.1 + 0.2 == 0.3: False
+0.1 + 0.2 = 0.30000000000000004441
+0.3       = 0.29999999999999998890
+math.isclose    : True
+10x 0.1 float  : 0.9999999999999999
+10x 0.1 Decimal: 1.0
+</code></pre>
+<p>Đọc output: chỉ cộng <code>0.1</code> đúng 10 lần bằng <code>float</code> đã sai lệch thành <code>0.9999999999999999</code>, trong khi <code>Decimal</code> (hoặc cộng <code>10</code> cents bằng <code>int</code>) cho đúng <code>1.0</code>.</p>
+<h2 id="8-soi-byte-tho-voi-xxd-line-endings-crlf-vs-lf-va-utf-8-bom">8. Soi byte thô với <code>xxd</code>: Line Endings (CRLF vs LF) và UTF-8 BOM</h2>
+<p>Nhiều lỗi khó chịu trong vận hành đến từ các byte <strong>vô hình</strong> khi bạn mở bằng <code>cat</code> hay trình soạn thảo thông thường:
+- <strong>CRLF vs LF</strong>: Linux và macOS kết thúc mỗi dòng bằng đúng <strong>1 byte LF</strong> (<code>\n</code> = <code>0x0a</code>). Windows dùng <strong>2 byte CRLF</strong> (<code>\r\n</code> = <code>0x0d 0x0a</code>). Khi copy script Bash từ Windows sang Linux, dòng đầu <code>#!/bin/bash\r\n</code> khiến kernel đi tìm trình thông dịch tên <code>/bin/bash\r</code> và báo lỗi <strong><code>/bin/bash^M: bad interpreter</code></strong>.
+- <strong>UTF-8 BOM (Byte Order Mark)</strong>: một số phần mềm Windows tự chèn 3 byte vô hình <strong><code>ef bb bf</code></strong> vào ngay đầu file (offset 0). Nhìn <code>cat</code> thấy file hoàn toàn bình thường, nhưng parser JSON, YAML, CSV hoặc shebang <code>#!</code> sẽ báo lỗi cú pháp ngay ký tự đầu tiên!</p>
+<p>Công cụ <strong><code>xxd</code></strong> (hoặc <code>hexdump -C</code>) hoạt động như kính X-quang hiển thị chính xác từng byte thô qua <strong>3 cột</strong>:
+1. <strong>Cột trái</strong>: vị trí byte (<strong>offset</strong>) tính theo hệ hex (ví dụ <code>00000000:</code>).
+2. <strong>Cột giữa</strong>: các <strong>byte thô dạng hex</strong> (mỗi byte 2 ký tự hex).
+3. <strong>Cột phải</strong>: ký tự <strong>ASCII in được</strong> tương ứng (byte không in được hiển thị bằng dấu chấm <code>.</code>).</p>
+<pre><code class="language-bash">$ printf '#!/bin/bash\r\n' | xxd
+00000000: 2321 2f62 696e 2f62 6173 680d 0a         #!/bin/bash..
+
+$ printf '\xef\xbb\xbfhi\n' | xxd
+00000000: efbb bf68 690a                           ...hi.
+</code></pre>
+<p>Đọc output: ở ví dụ đầu, <code>0d 0a</code> ở cuối dòng phơi bày ngay <code>\r\n</code> của Windows (sửa nhanh bằng <code>sed -i 's/\r$//' deploy.sh</code> hoặc <code>dos2unix deploy.sh</code>). Ở ví dụ hai, 3 byte đầu <code>ef bb bf</code> phơi bày UTF-8 BOM nằm ngay trước <code>68 69 0a</code> (<code>h</code>, <code>i</code>, <code>\n</code>).</p>
+<h2 id="9-con-so-va-quy-oi-can-nho">9. Con số và quy đổi cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Giá trị / Quy đổi</th>
+<th style="text-align: left;">Ghi chú thực tế</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">1 nibble / 1 byte</td>
+<td style="text-align: left;"><code>4 bits</code> (1 hex) / <code>8 bits</code> (2 hex, <code>0..255</code>)</td>
+<td style="text-align: left;"><code>0x00</code> đến <code>0xFF</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Trọng số 8 bit</td>
+<td style="text-align: left;"><code>128, 64, 32, 16, 8, 4, 2, 1</code></td>
+<td style="text-align: left;">Tổng 8 bit = <code>255</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>1 TB</code> (SI) vs <code>GiB</code> (IEC)</td>
+<td style="text-align: left;"><code>10^12</code> bytes = <strong><code>931.32 GiB</code></strong></td>
+<td style="text-align: left;"><code>df -h</code> / <code>lsblk</code> / K8s <code>Gi</code> dùng <code>1024</code>; <code>df -H</code> / K8s <code>G</code> dùng <code>1000</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>uint8</code> / <code>int8</code></td>
+<td style="text-align: left;"><code>0..255</code> / <code>-128..127</code></td>
+<td style="text-align: left;"><code>0xFF</code> = <code>255</code> (<code>uint8</code>) hoặc <code>-1</code> (<code>int8</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>int32</code> max / Y2K38</td>
+<td style="text-align: left;"><code>2,147,483,647</code> (<code>0x7FFFFFFF</code>)</td>
+<td style="text-align: left;">Tràn sang <code>-2,147,483,648</code>; mốc Y2K38 = <code>2038-01-19 03:14:07 UTC</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>int64</code> max</td>
+<td style="text-align: left;"><code>9,223,372,036,854,775,807</code> (<code>~9.22 x 10^18</code>)</td>
+<td style="text-align: left;">Dùng cho ID bảng lớn, byte counter và <code>time_t</code> 64-bit</td>
+</tr>
+<tr>
+<td style="text-align: left;">Base64 vs Hex</td>
+<td style="text-align: left;">Base64 = <strong>+33%</strong> (3B -&gt; 4 chars); Hex = <strong>+100%</strong> (1B -&gt; 2 chars)</td>
+<td style="text-align: left;">Cả hai là encoding công khai, không bảo mật</td>
+</tr>
+<tr>
+<td style="text-align: left;">CRC32 vs SHA-256</td>
+<td style="text-align: left;"><code>32 bits</code> (4 bytes) vs <code>256 bits</code> (32 bytes)</td>
+<td style="text-align: left;">CRC32 chống lỗi ngẫu nhiên; SHA-256 chống giả mạo</td>
+</tr>
+<tr>
+<td style="text-align: left;">Byte ẩn phổ biến</td>
+<td style="text-align: left;">LF = <code>0a</code>; CRLF = <code>0d 0a</code>; UTF-8 BOM = <code>ef bb bf</code></td>
+<td style="text-align: left;">Soi bằng <code>xxd</code> hoặc <code>hexdump -C</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="10-loi-hay-gap-va-cach-debug">10. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong>Chạy script deploy trên Linux báo <code>/bin/bash^M: bad interpreter: No such file or directory</code></strong>:
+   - <strong>Kiểm tra</strong>: chạy <code>head -n 1 deploy.sh | xxd</code> sẽ thấy hai byte <code>0d 0a</code> ở cuối dòng 1 (hoặc chạy <code>file deploy.sh</code> thấy dòng <code>with CRLF line terminators</code>).
+   - <strong>Cách sửa</strong>: xóa byte <code>\r</code> bằng <code>dos2unix deploy.sh</code> hoặc <code>sed -i 's/\r$//' deploy.sh</code>, và cấu hình <code>.gitattributes</code> (<code>*.sh text eol=lf</code>) để tránh tái diễn.</li>
+<li><strong>Parser JSON/YAML/CSV báo lỗi cú pháp ngay cột 1 dòng 1 dù <code>cat</code> nhìn bình thường</strong>:
+   - <strong>Kiểm tra</strong>: chạy <code>head -c 16 config.json | xxd</code> sẽ thấy 3 byte <code>ef bb bf</code> (UTF-8 BOM) ở offset <code>00000000</code>.
+   - <strong>Cách sửa</strong>: lưu lại file ở định dạng <strong>UTF-8 without BOM</strong>, hoặc xóa nhanh 3 byte đầu bằng <code>sed -i '1s/^\xef\xbb\xbf//' config.json</code>.</li>
+<li><strong>Giao tiếp nhị phân giữa hai máy hoặc đọc file nhị phân ra con số khổng lồ vô lý (như <code>16777216</code> thay vì <code>1</code>)</strong>:
+   - <strong>Nguyên nhân</strong>: sai lệch <strong>endianness</strong> giữa bên gửi (Little-Endian) và bên nhận (Big-Endian / Network Byte Order).
+   - <strong>Kiểm tra &amp; sửa</strong>: in hex thô của payload bằng <code>xxd</code> hoặc <code>raw.hex(' ')</code>; luôn quy định rõ endianness khi serialize (<code>struct.pack('!I', val)</code> dùng <code>!</code> cho Network Byte Order Big-Endian, hoặc dùng định dạng chuẩn như Protobuf/JSON).</li>
+<li><strong>Hóa đơn hoặc báo cáo tài chính lệch vài xu sau khi tổng hợp nhiều giao dịch</strong>:
+   - <strong>Nguyên nhân</strong>: lưu giá tiền bằng <code>float</code> / <code>DOUBLE</code> gây tích tụ sai số làm tròn IEEE 754.
+   - <strong>Cách sửa</strong>: chuyển cột database sang <code>BIGINT</code> (lưu đơn vị nhỏ nhất như cents/VND) hoặc <code>NUMERIC</code>/<code>DECIMAL</code>, và dùng <code>decimal.Decimal</code> (khởi tạo từ chuỗi như <code>Decimal('0.1')</code>, không khởi tạo từ <code>Decimal(0.1)</code>).</li>
+</ol>
+<h2 id="11-cau-hoi-phong-van-hay-gap">11. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-how-many-bits-are-in-a-nibble-and-a-byte-and-why-do-engineers-use-hexadecimal">Q: How many bits are in a nibble and a byte, and why do engineers use hexadecimal?</h3>
+<p>Một <strong>nibble</strong> có 4 bit (16 giá trị = 1 chữ số hex <code>0-F</code>), còn một <strong>byte</strong> có 8 bit (256 giá trị = đúng 2 chữ số hex <code>00-FF</code>). Hex giúp viết và đọc dữ liệu nhị phân gọn hơn 4 lần và đổi qua lại từng nhóm 4 bit ngay lập tức (ví dụ <code>0xAF</code> = <code>1010 1111</code> = <code>175</code>).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A nibble is 4 bits and a byte is 8 bits, which maps cleanly to exactly two hexadecimal digits because 16 equals 2 to the 4th power. Engineers use hex for MAC addresses, memory addresses, and hex dumps because it is compact and converts directly to and from binary 4 bits at a time.</p>
+</blockquote>
+<h3 id="q-why-does-a-new-1-tb-ssd-show-up-as-about-931-gib-in-linux-tools-like-lsblk">Q: Why does a new 1 TB SSD show up as about 931 GiB in Linux tools like <code>lsblk</code>?</h3>
+<p>Nhà sản xuất ổ đĩa dùng hệ thập phân SI (<code>1 TB = 10^12</code> byte), còn hệ điều hành và lệnh <code>lsblk</code>/<code>df -h</code> chia theo hệ nhị phân IEC (<code>1 GiB = 2^30 = 1.073.741.824</code> byte). Không có dung lượng nào bị mất: <code>10^12 / 2^30 = 931.32 GiB</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Drive manufacturers advertise capacity in base-10 terabytes where 1 TB is 10^12 bytes, while Linux tools like <code>lsblk</code> and <code>df -h</code> report base-2 gibibytes where 1 GiB is 2^30 bytes. Dividing 10^12 by 2^30 yields 931.32 GiB, so no bytes are actually missing.</p>
+</blockquote>
+<h3 id="q-why-do-cpus-use-twos-complement-for-signed-integers-and-what-happens-when-int32-overflows">Q: Why do CPUs use two's complement for signed integers, and what happens when <code>int32</code> overflows?</h3>
+<p><strong>Two's complement</strong> (đảo bit + 1) loại bỏ số <code>-0</code> thừa (chỉ còn một số <code>0</code>) và cho phép CPU dùng chung một mạch cộng nhị phân cho cả số có dấu lẫn không dấu. Chuỗi toàn bit 1 (<code>0xFF</code>) là <code>255</code> nếu không dấu và <code>-1</code> nếu có dấu. Khi <code>int32</code> vượt max <code>2,147,483,647</code> (<code>0x7FFFFFFF</code>), nó tràn và quay vòng về <code>-2,147,483,648</code> (<code>0x80000000</code>), cũng là gốc rễ của <strong>Year 2038 problem</strong> trên <code>time_t</code> 32-bit.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Two's complement eliminates duplicate negative zero and lets a single binary adder handle both signed and unsigned math. When a signed 32-bit integer increments past 2,147,483,647, it wraps around to -2,147,483,648, which causes the Year 2038 problem for legacy 32-bit Unix timestamps on January 19, 2038.</p>
+</blockquote>
+<h3 id="q-how-do-you-test-set-toggle-and-clear-a-bit-with-a-bitmask-and-how-do-bitwise-ops-apply-to-cidr-and-chmod">Q: How do you test, set, toggle, and clear a bit with a bitmask, and how do bitwise ops apply to CIDR and <code>chmod</code>?</h3>
+<p>Dùng <code>&amp;</code> để kiểm tra (<code>(flags &amp; MASK) != 0</code>), <code>|</code> để bật bit, <code>^</code> để đảo bit, và <code>&amp; ~MASK</code> để tắt bit; dịch trái <code>&lt;&lt; k</code> nhân <code>2^k</code> và dịch phải <code>&gt;&gt; k</code> chia nguyên <code>2^k</code>. Router dùng phép AND (<code>IP &amp; mask</code>) để tính địa chỉ mạng (như <code>/26</code> = <code>255.255.255.192</code>, <code>75 &amp; 192 = 64</code>), còn <code>chmod 755</code> dùng mỗi chữ số octal đại diện cho 3 bit <code>r=4, w=2, x=1</code> (<code>111 101 101</code>).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> With a bitmask, AND tests a bit, OR sets it, XOR toggles it, and AND with bitwise NOT clears it, while left and right shifts multiply or divide by powers of two. Networking uses bitwise AND with a subnet mask to extract the network address, and Linux <code>chmod</code> uses octal digits because each digit maps directly to three permission bits for read, write, and execute.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-little-endian-and-big-endian-and-why-does-it-matter-over-a-network">Q: What is the difference between Little-Endian and Big-Endian, and why does it matter over a network?</h3>
+<p><strong>Little-Endian</strong> (x86-64) lưu byte nhỏ nhất trước (<code>0x12345678</code> -&gt; <code>78 56 34 12</code>), còn <strong>Big-Endian</strong> (Network Byte Order) lưu byte lớn nhất trước (<code>12 34 56 78</code>). Vì TCP không tự chuyển đổi endianness của payload ứng dụng, gửi trực tiếp <code>int32(1)</code> dạng Little-Endian (<code>01 00 00 00</code>) cho máy Big-Endian sẽ bị đọc nhầm thành <code>16,777,216</code>; cần luôn quy định chuẩn thứ tự byte khi truyền qua mạng.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Little-Endian stores the least significant byte first (<code>78 56 34 12</code> on x86-64), while Big-Endian stores the most significant byte first (<code>12 34 56 78</code>, which is Network Byte Order). Because TCP treats payloads as raw byte streams without translating endianness, multi-byte integers must be serialized to an agreed byte order so values like <code>1</code> are not misread as <code>16,777,216</code>.</p>
+</blockquote>
+<h3 id="q-how-does-utf-8-stay-compatible-with-ascii-and-why-does-tieng-have-length-5-in-python-but-take-7-bytes-in-utf-8">Q: How does UTF-8 stay compatible with ASCII, and why does <code>"tiếng"</code> have length 5 in Python but take 7 bytes in UTF-8?</h3>
+<p>ASCII dùng 7 bit đặt trong 1 byte (bit đầu là <code>0</code>). UTF-8 giữ nguyên 1 byte đó cho mọi ký tự ASCII và dùng 2 đến 4 byte cho các ký tự Unicode khác. Trong <code>"tiếng"</code>, 4 chữ <code>t, i, n, g</code> tốn 1 byte mỗi chữ còn chữ <code>ế</code> (<code>U+1EBF</code>) tốn 3 byte, tổng cộng <code>7</code> byte.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> UTF-8 encodes all 7-bit ASCII characters in the exact same single byte with a leading zero bit, while using 2 to 4 bytes for other Unicode code points. In the 5-character word "tiếng", the four ASCII letters take 1 byte each and <code>ế</code> takes 3 bytes, totaling 7 bytes in UTF-8.</p>
+</blockquote>
+<h3 id="q-why-does-01-02-03-return-false-and-how-should-a-billing-system-store-money">Q: Why does <code>0.1 + 0.2 == 0.3</code> return <code>False</code>, and how should a billing system store money?</h3>
+<p>Vì <code>0.1</code> và <code>0.2</code> là số vô hạn tuần hoàn trong hệ nhị phân IEEE 754 nên phải làm tròn vào 52 bit phần định trị, sinh ra sai số nhỏ. Để so sánh float ta dùng <code>math.isclose()</code>; còn cho tiền tệ và hóa đơn, tuyệt đối không dùng <code>float</code> mà lưu số nguyên đơn vị nhỏ nhất (<code>int64</code> cents/VND) hoặc kiểu thập phân chính xác <code>Decimal</code> / SQL <code>NUMERIC</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> In IEEE 754 binary floating point, <code>0.1</code> and <code>0.2</code> are repeating binary fractions, so tiny rounding errors make <code>0.1 + 0.2</code> slightly different from <code>0.3</code>. We compare floats with <code>math.isclose</code>, and for billing systems we avoid binary floats entirely by storing integer minor units like cents or using fixed-point <code>Decimal</code> types.</p>
+</blockquote>
+<h3 id="q-how-much-size-does-base64-add-and-why-is-base64-encoding-a-kubernetes-secret-in-git-insecure">Q: How much size does Base64 add, and why is Base64-encoding a Kubernetes Secret in Git insecure?</h3>
+<p>Base64 đổi mỗi <strong>3 byte nhị phân (24 bit)</strong> thành <strong>4 ký tự ASCII 6-bit</strong>, làm dung lượng tăng khoảng <strong>+33%</strong> (3 MB thành ~4 MB). Base64 chỉ là <strong>encoding công khai không có khóa bí mật</strong>, bất kỳ ai cũng giải mã ngược về mật khẩu gốc ngay lập tức bằng <code>base64 -d</code>, hoàn toàn không phải mã hóa bảo mật (encryption).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Base64 expands binary data by about 33% because every 3 raw bytes (24 bits) become 4 printable 6-bit ASCII characters. It is a keyless, reversible encoding rather than encryption, so committing a Base64-encoded Kubernetes Secret to Git exposes the plaintext password to anyone who runs <code>base64 -d</code>.</p>
+</blockquote>
+<h3 id="q-when-should-you-use-crc32-vs-sha-256-and-how-does-xxd-help-debug-broken-scripts-or-configs">Q: When should you use CRC32 vs SHA-256, and how does <code>xxd</code> help debug broken scripts or configs?</h3>
+<p><strong>CRC32</strong> (32 bit) cực nhanh để bắt lỗi bit ngẫu nhiên nhưng kẻ tấn công dễ dàng tạo file giả trùng CRC32; <strong>SHA-256</strong> (256 bit) chống giả mạo và chống va chạm, bắt buộc dùng khi xác thực binary hay container image tải qua internet. <code>xxd</code> hiển thị 3 cột (offset, hex bytes, ASCII), giúp phát hiện ngay byte vô hình như Windows CRLF (<code>0d 0a</code> gây <code>/bin/bash^M</code>) hoặc UTF-8 BOM (<code>ef bb bf</code>).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> CRC32 is fast for catching accidental bit flips in network frames or archives, whereas SHA-256 is cryptographically collision-resistant and must be used to verify downloaded binaries or container images against tampering. Running <code>xxd</code> prints byte offsets, raw hex, and ASCII text, immediately exposing invisible bytes like Windows CRLF (<code>0d 0a</code>) or a UTF-8 BOM (<code>ef bb bf</code>).</p>
+</blockquote>
+<h2 id="12-oc-them">12. Đọc thêm</h2>
+<ul>
+<li><a href="https://docs.python.org/3/howto/unicode.html" target="_blank" rel="noopener">Python Official Docs - Unicode HOWTO</a>: Giải thích chuẩn mực cách phân biệt chuỗi ký tự (<code>str</code>), chuỗi byte (<code>bytes</code>) và UTF-8 trong Python 3.</li>
+<li><a href="https://docs.python.org/3/tutorial/floatingpoint.html" target="_blank" rel="noopener">Python Official Docs - Floating Point Arithmetic: Issues and Limitations</a>: Tài liệu ngắn gọn giải thích tận gốc vì sao <code>0.1 + 0.2 != 0.3</code> và cách dùng <code>decimal</code>.</li>
+<li><a href="https://ciechanow.ski/exposing-floating-point/" target="_blank" rel="noopener">Float Exposed (Bartosz Ciechanowski)</a>: Bài viết trực quan tương tác giúp nhìn thấy từng bit dấu, số mũ và phần định trị của chuẩn IEEE 754.</li>
+<li><a href="https://beej.us/guide/bgnet/html/#byte-order" target="_blank" rel="noopener">Beej's Guide to Network Programming - Byte Order</a>: Giải thích rõ ràng Little-Endian, Big-Endian và Network Byte Order (<code>htons</code>/<code>htonl</code>) trong lập trình mạng.</li>
+<li><a href="https://man7.org/linux/man-pages/man1/sha256sum.1.html" target="_blank" rel="noopener">Linux man-pages - xxd(1) &amp; sha256sum(1)</a>: Tài liệu tra cứu chính thức về kiểm chứng hàm băm SHA-256 trên Linux.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="algorithms.html">&larr; Algorithms &amp; Complexity</a><a class="fx-nav-next" href="computer-architecture.html">Computer Architecture &rarr;</a></nav>
+  </div>
+</body>
+</html>

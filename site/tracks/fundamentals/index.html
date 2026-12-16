@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker">Track 04</div>
+    <h1 class="ed-h1">Fundamentals: hiểu tận gốc</h1>
+    <p class="ed-lead">Lý thuyết nền tảng cho DevOps, SRE và Computer Science, viết cho người mới bắt đầu:
+    mỗi khái niệm đều có ví dụ thật (lệnh, output, code), độ phức tạp, lỗi hay gặp và câu hỏi phỏng vấn
+    kèm cách trả lời bằng tiếng Anh.</p>
+    <h2 class="fx-group">DevOps & Cloud</h2>
+    <div class="fx-grid">
+      <a class="fx-card" href="kubernetes.html">
+        <span class="fx-num">01</span>
+        <span class="fx-card-body"><strong>Kubernetes</strong>
+        <span>Nền tảng Kubernetes từ con số 0: vì sao cần orchestrator, kiến trúc control plane và node, workload, mạng, lưu trữ, lập lịch, probe, RBAC và debug sự cố thực tế.</span>
+        <em>~40 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="linux.html">
+        <span class="fx-num">02</span>
+        <span class="fx-card-body"><strong>Linux</strong>
+        <span>Cách Linux vận hành process, filesystem, quyền truy cập, bộ nhớ, systemd và các lệnh debug thực chiến trên server.</span>
+        <em>~37 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="networking.html">
+        <span class="fx-num">03</span>
+        <span class="fx-card-body"><strong>Networking</strong>
+        <span>Nền tảng mạng cho vận hành hệ thống: OSI, IP/CIDR, routing, NAT, TCP/UDP, DNS, TLS, HTTP, load balancer, proxy và debug gói tin.</span>
+        <em>~30 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="docker.html">
+        <span class="fx-num">04</span>
+        <span class="fx-card-body"><strong>Docker</strong>
+        <span>Nền tảng Docker và container: Linux namespaces và cgroups, kiến trúc layer bất biến, tối ưu Dockerfile, bảo mật, lưu trữ, mạng, Docker Compose và debug thực tế.</span>
+        <em>~28 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="terraform.html">
+        <span class="fx-num">05</span>
+        <span class="fx-card-body"><strong>Terraform &amp; Infrastructure as Code</strong>
+        <span>Nền tảng Terraform và IaC: quy trình làm việc chuẩn, state và remote backend, khóa phiên bản provider, vòng đời tài nguyên, module, phát hiện drift và vận hành an toàn trong CI/CD.</span>
+        <em>~25 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="aws.html">
+        <span class="fx-num">06</span>
+        <span class="fx-card-body"><strong>AWS Cloud Fundamentals</strong>
+        <span>Kiến thức nền tảng AWS cho kỹ sư hạ tầng: IAM và phân quyền ngắn hạn, mạng VPC, cân bằng tải và Route 53, lưu trữ và RDS, compute/container (EC2, Spot, ECS, EKS), chi phí và giám sát sự cố.</span>
+        <em>~27 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="cicd-git.html">
+        <span class="fx-num">07</span>
+        <span class="fx-card-body"><strong>CI/CD &amp; Git Fundamentals</strong>
+        <span>Cơ chế nội tại và quy trình làm việc với Git, các khái niệm CI/CD, chiến lược triển khai (Blue-Green, Canary, GitOps), bảo mật pipeline, chỉ số DORA và cấu trúc Azure Pipelines, GitHub Actions, Jenkins.</span>
+        <em>~27 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="observability-sre.html">
+        <span class="fx-num">08</span>
+        <span class="fx-card-body"><strong>Observability &amp; Site Reliability Engineering (SRE)</strong>
+        <span>Nền tảng Observability và SRE: ba trụ cột metrics, logs, traces; Prometheus và OpenTelemetry; Four Golden Signals, RED và USE; SLI/SLO/SLA, error budget, cảnh báo burn-rate và xử lý sự cố blameless.</span>
+        <em>~23 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="security.html">
+        <span class="fx-num">09</span>
+        <span class="fx-card-body"><strong>Security</strong>
+        <span>Nguyên tắc bảo mật cốt lõi, mật mã học, TLS/mTLS, OIDC vs SAML, quản lý secret, chống SQLi/SSRF, hardening container/Kubernetes và DevSecOps.</span>
+        <em>~24 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="scripting.html">
+        <span class="fx-num">10</span>
+        <span class="fx-card-body"><strong>Scripting (Bash &amp; Python)</strong>
+        <span>Viết script Bash và Python an toàn, idempotent, dễ debug để tự động hóa vận hành, CI/CD và xử lý dữ liệu trên Linux.</span>
+        <em>~22 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="devops-general.html">
+        <span class="fx-num">11</span>
+        <span class="fx-card-body"><strong>DevOps General</strong>
+        <span>Tư duy và thực hành nền tảng của DevOps: văn hóa, CALMS, DORA, chiến lược triển khai, GitOps, Twelve-Factor App, Infrastructure as Code, kiến trúc cloud-native và văn hóa SRE.</span>
+        <em>~35 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="ai.html">
+        <span class="fx-num">12</span>
+        <span class="fx-card-body"><strong>AI &amp; LLM Fundamentals for Infrastructure Engineers</strong>
+        <span>Kiến thức AI và LLM nền tảng cho kỹ sư hạ tầng: token và cách suy luận, kiến trúc GPU và serving, RAG và embeddings, agents và MCP, tối ưu chi phí, evals, bảo mật và quy trình làm việc an toàn với AI trong DevOps.</span>
+        <em>~29 phút đọc</em></span>
+      </a>
+    </div>
+    <h2 class="fx-group">CS Fundamentals</h2>
+    <div class="fx-grid">
+      <a class="fx-card" href="data-structures.html">
+        <span class="fx-num">01</span>
+        <span class="fx-card-body"><strong>Data Structures</strong>
+        <span>Nền tảng cấu trúc dữ liệu từ bộ nhớ liền kề và CPU cache đến Array, Linked List, Hash Table, Stack, Queue, Heap, BST, B+tree, Trie, Graph, LRU Cache, Bloom Filter và Ring Buffer.</span>
+        <em>~43 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="algorithms.html">
+        <span class="fx-num">02</span>
+        <span class="fx-card-body"><strong>Algorithms &amp; Complexity</strong>
+        <span>Nền tảng phân tích độ phức tạp Big-O từ con số cụ thể, các thuật toán sắp xếp kèm ví dụ từng bước, tìm kiếm nhị phân, duyệt đồ thị BFS/DFS/Dijkstra, đệ quy, quy hoạch động và các mẫu thuật toán xử lý dữ liệu lớn.</span>
+        <em>~39 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="binary.html">
+        <span class="fx-num">03</span>
+        <span class="fx-card-body"><strong>Binary &amp; Data Representation</strong>
+        <span>Cách máy tính biểu diễn mọi dữ liệu bằng bit và byte: hệ nhị phân, thập lục phân, bù 2, tràn số Y2K38, phép toán bit (CIDR, chmod), Endianness, UTF-8, Base64, CRC32 vs SHA-256, số thực IEEE 754 và soi byte với xxd.</span>
+        <em>~30 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="computer-architecture.html">
+        <span class="fx-num">04</span>
+        <span class="fx-card-body"><strong>Computer Architecture</strong>
+        <span>Cách CPU, lõi vật lý, cache, RAM, ổ đĩa, NUMA, interrupt và DMA phối hợp bên trong máy chủ, cùng các con số độ trễ nền tảng để chẩn đoán hiệu năng.</span>
+        <em>~33 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="operating-systems.html">
+        <span class="fx-num">05</span>
+        <span class="fx-card-body"><strong>Operating Systems</strong>
+        <span>Cơ chế bên trong hệ điều hành: kernel/user space, system call, process, thread, lập lịch CPU, bộ nhớ ảo, page cache, file descriptor, concurrency, I/O models, namespaces/cgroups và quy trình boot.</span>
+        <em>~40 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="networking-internals.html">
+        <span class="fx-num">06</span>
+        <span class="fx-card-body"><strong>Networking Internals</strong>
+        <span>Cách gói tin thật sự di chuyển trên mạng: encapsulation, switch vs router, nội tại TCP và congestion control, BDP, chuỗi phân giải DNS, TLS 1.3, HTTP/1.1 vs 2 vs 3, luồng xử lý URL, NAT/conntrack, BGP/Anycast và L4 DSR vs L7.</span>
+        <em>~37 phút đọc</em></span>
+      </a>
+    </div>
+  </div>
+</body>
+</html>

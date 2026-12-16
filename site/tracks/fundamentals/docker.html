@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Docker | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Docker" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">Docker</h1>
+    <p class="ed-lead">Nền tảng Docker và container: Linux namespaces và cgroups, kiến trúc layer bất biến, tối ưu Dockerfile, bảo mật, lưu trữ, mạng, Docker Compose và debug thực tế.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-container-duoi-nhan-linux-namespaces-cgroups-va-kien-truc-docker">2. Container dưới nhân Linux: namespaces, cgroups và Kiến trúc Docker</a></li><li><a href="#3-image-layers-copy-on-write-cache-va-digest">3. Image Layers, Copy-on-Write, Cache và Digest</a></li><li><a href="#4-viet-dockerfile-chuan-production">4. Viết Dockerfile chuẩn Production</a></li><li><a href="#5-vong-oi-container-tin-hieu-va-tuong-tac">5. Vòng đời Container, Tín hiệu và Tương tác</a></li><li><a href="#6-luu-tru-du-lieu-volume-bind-mount-va-tmpfs">6. Lưu trữ dữ liệu: Volume, Bind Mount và tmpfs</a></li><li><a href="#7-mang-trong-docker-va-docker-compose">7. Mạng trong Docker và Docker Compose</a></li><li><a href="#8-quan-ly-dung-luong-ia-va-con-so-can-nho">8. Quản lý dung lượng đĩa và Con số cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Một câu nói quen thuộc trong ngành phần mềm là: "Chạy ngon trên máy tôi, sao lên server lại lỗi?". Nguyên nhân thường đến từ sự khác biệt giữa các môi trường: phiên bản Python hay Node.js lệch nhau, thiếu thư viện hệ thống, hoặc biến môi trường khác biệt.</p>
+<p>Trước đây, người ta giải quyết bằng <strong>Máy ảo (VM - Virtual Machine)</strong>: mỗi ứng dụng chạy trên một hệ điều hành khách (Guest OS) đầy đủ. Cách này cô lập tốt nhưng rất nặng: mỗi VM tốn hàng GB RAM, ổ đĩa và mất vài phút để khởi động.</p>
+<p><strong>Container</strong> giải quyết triệt để bài toán đó bằng cách đóng gói <strong>mã nguồn, thư viện và cấu hình</strong> vào một đơn vị gọn nhẹ gọi là <strong>Image</strong>, nhưng <strong>dùng chung nhân Linux (kernel)</strong> với máy chủ (host). Nhờ không phải chạy thêm một hệ điều hành hoàn chỉnh bên trong, container chỉ nặng vài chục MB và khởi động trong chưa đầy một giây. <strong>Docker</strong> là nền tảng phổ biến nhất giúp bạn build, phân phối và chạy các container theo chuẩn <strong>OCI</strong> (Open Container Initiative).</p>
+<p>Hãy hình dung <strong>thùng container hàng hải</strong>: dù bên trong chở chuối, linh kiện điện tử hay quần áo, vỏ thùng bên ngoài có kích thước tiêu chuẩn. Tàu thủy, cần cẩu và xe tải đều bốc xếp mọi thùng theo đúng một quy trình mà không cần biết bên trong chứa gì.</p>
+<pre><code class="language-text">   Máy ảo (VM)                         Container (Docker)
++-------+  +-------+                +-------+  +-------+
+| App A |  | App B |                | App A |  | App B |
++-------+  +-------+                +-------+  +-------+
+|GuestOS|  |GuestOS|  (nặng, chậm)  |  Libs |  |  Libs |  (nhẹ, khởi động &lt; 1s)
++-------+  +-------+                +-------+--+-------+
+|    Hypervisor    |                | Container Runtime (containerd / runc) |
++------------------+                +---------------------------------------+
+|     Host OS      |                |        Host OS (Linux Kernel)         |
++------------------+                +---------------------------------------+
+</code></pre>
+<h2 id="2-container-duoi-nhan-linux-namespaces-cgroups-va-kien-truc-docker">2. Container dưới nhân Linux: <code>namespaces</code>, <code>cgroups</code> và Kiến trúc Docker</h2>
+<p>Container <strong>không phải</strong> một máy ảo thu nhỏ. Ở tầng hệ điều hành, một container chỉ là <strong>một tiến trình Linux bình thường</strong> được bọc bởi hai tính năng có sẵn của nhân Linux:</p>
+<ul>
+<li><strong><code>namespaces</code></strong> (không gian tên): giới hạn <strong>những gì tiến trình nhìn thấy</strong>. Mỗi container được cấp các namespace riêng:</li>
+<li><code>PID</code>: cây tiến trình riêng (ứng dụng bên trong thấy mình là <code>PID 1</code>, không thấy các tiến trình khác trên host).</li>
+<li><code>NET</code>: card mạng, địa chỉ IP, bảng route và cổng riêng.</li>
+<li><code>MNT</code>: hệ thống thư mục riêng (mount point).</li>
+<li><code>UTS</code>: hostname riêng.</li>
+<li><code>IPC</code> và <code>USER</code>: bộ nhớ chia sẻ và ánh xạ người dùng riêng.</li>
+<li><strong><code>cgroups</code></strong> (control groups): giới hạn <strong>lượng tài nguyên tiến trình được phép dùng</strong>, bao gồm CPU, RAM và tốc độ đọc/ghi đĩa (I/O). Khi bạn đặt <code>--memory=512m</code> trên Docker hay <code>limits.memory</code> trong Kubernetes, thực chất nhân Linux đang áp dụng một cgroup lên tiến trình đó.</li>
+</ul>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tính năng nhân Linux</th>
+<th style="text-align: left;">Vai trò cốt lõi</th>
+<th style="text-align: left;">Ví dụ cụ thể</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>namespaces</code></strong></td>
+<td style="text-align: left;">Cách ly <strong>tầm nhìn</strong> (tiến trình thấy được gì)</td>
+<td style="text-align: left;">Tiến trình trong container chỉ thấy IP, thư mục và PID của riêng mình.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>cgroups</code></strong></td>
+<td style="text-align: left;">Giới hạn <strong>tài nguyên</strong> (tiến trình dùng tối đa bao nhiêu)</td>
+<td style="text-align: left;">Giới hạn container dùng tối đa 1 CPU và 512 MB RAM; vượt RAM bị OOM Killer giết.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Khi bạn gõ lệnh <code>docker run</code>, luồng thực thi đi qua kiến trúc phân tầng sau:</p>
+<pre><code class="language-text">docker CLI  --&gt;  dockerd (Docker Daemon)  --&gt;  containerd  --&gt;  runc  --&gt;  Linux Kernel
+</code></pre>
+<ol>
+<li><code>docker</code> CLI gửi yêu cầu tới <code>dockerd</code> qua Unix socket (<code>/var/run/docker.sock</code>).</li>
+<li><code>dockerd</code> ủy quyền quản lý vòng đời container và image cho <strong><code>containerd</code></strong>.</li>
+<li><code>containerd</code> gọi <strong><code>runc</code></strong> (OCI runtime) để cấu hình <code>namespaces</code>, <code>cgroups</code> và khởi chạy tiến trình container trên nhân Linux.</li>
+</ol>
+<pre><code class="language-bash">$ docker run -d --name demo --memory=256m --cpus=0.5 nginx:1.27-alpine
+a8f31c90e2b4...
+
+$ docker top demo
+UID    PID    PPID   CMD
+root   18421  18399  nginx: master process nginx -g daemon off;
+101    18455  18421  nginx: worker process
+</code></pre>
+<p>Đọc output: <code>docker top</code> cho thấy tiến trình <code>nginx</code> thực sự đang chạy ngay trên nhân Linux của máy chủ với <code>PID 18421</code> (dù nhìn từ bên trong container, nó là <code>PID 1</code>), và bị giới hạn tối đa <code>256m</code> RAM và <code>0.5</code> CPU bởi <code>cgroups</code>.</p>
+<h2 id="3-image-layers-copy-on-write-cache-va-digest">3. Image Layers, Copy-on-Write, Cache và Digest</h2>
+<h3 id="kien-truc-lop-bat-bien-immutable-layers">Kiến trúc lớp bất biến (Immutable Layers)</h3>
+<p>Một Docker image không phải một file khổng lồ duy nhất, mà là <strong>chồng các lớp chỉ đọc (read-only layers)</strong> xếp chồng lên nhau thông qua hệ thống tệp hợp nhất (<strong>OverlayFS / <code>overlay2</code></strong>). Mỗi lệnh như <code>FROM</code>, <code>RUN</code>, <code>COPY</code> trong Dockerfile tạo ra một layer mới chỉ lưu phần thay đổi so với layer trước.</p>
+<p>Khi bạn chạy container từ một image, Docker gắn thêm <strong>một lớp ghi được (writable layer)</strong> mỏng nằm trên cùng:</p>
+<pre><code class="language-text">+------------------------------------------+
+| Container Writable Layer (Read / Write)  | &lt;-- Mất sạch khi chạy `docker rm`
++------------------------------------------+
+| Layer 3: COPY . /app        (Read-Only)  |
+| Layer 2: RUN pip install... (Read-Only)  | &lt;-- Image (bất biến, dùng chung nhiều container)
+| Layer 1: FROM python:3.12   (Read-Only)  |
++------------------------------------------+
+</code></pre>
+<p>Cơ chế này dẫn tới 3 hệ quả thực tế cực kỳ quan trọng:</p>
+<ol>
+<li><strong>Dữ liệu ghi vào lớp writable sẽ biến mất hoàn toàn khi xóa container (<code>docker rm</code>)</strong>: image gốc không bao giờ tự thay đổi theo container (tránh dùng <code>docker commit</code> để lưu ngược thành image). Mọi dữ liệu cần giữ lại như database hay tệp tải lên bắt buộc phải lưu ở <strong>volume</strong> hoặc <strong>bind mount</strong>.</li>
+<li><strong>Xóa tệp lớn ở một lệnh <code>RUN</code> riêng KHÔNG làm giảm dung lượng image</strong>: vì các layer phía dưới là <strong>bất biến</strong>. Nếu layer 2 tải về tệp <code>big.zip</code> nặng 500 MB và layer 3 chạy <code>RUN rm /tmp/big.zip</code>, layer 3 chỉ đặt một dấu ẩn (whiteout file) để che tệp đó đi, còn 500 MB trong layer 2 vẫn nằm nguyên trong image. Cách đúng là gộp tải, giải nén và xóa vào <strong>cùng một lệnh <code>RUN</code></strong>, hoặc dùng <strong>multi-stage build</strong>.</li>
+<li><strong>Thứ tự chỉ thị quyết định tốc độ build (Layer Caching)</strong>: khi build lại, Docker tái sử dụng các layer chưa thay đổi từ cache. Nhưng ngay khi <strong>một layer thay đổi</strong>, <strong>toàn bộ các layer đứng sau nó đều mất cache</strong> và phải build lại từ đầu. Do đó luôn đặt những bước <strong>ít thay đổi lên trước</strong> (cài gói OS, copy <code>package.json</code>/<code>requirements.txt</code> rồi cài thư viện), và đặt <code>COPY . .</code> (mã nguồn thay đổi hằng ngày) ở gần cuối.</li>
+</ol>
+<pre><code class="language-dockerfile"># ĐÚNG: cài dependency trước khi copy toàn bộ mã nguồn
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY . .
+</code></pre>
+<p>Đọc output: khi bạn sửa một dòng code trong <code>src/app.js</code>, các layer từ <code>COPY package.json</code> và <code>RUN npm ci</code> vẫn khớp cache 100%, chỉ riêng bước <code>COPY . .</code> chạy lại trong chưa tới 1 giây.</p>
+<h3 id="dangling-images-va-pinning-bang-digest-sha256">Dangling Images và Pinning bằng Digest (<code>@sha256:...</code>)</h3>
+<ul>
+<li><strong>Dangling image (<code>&lt;none&gt;:&lt;none&gt;</code>)</strong>: khi bạn build lại một image cùng tên tag (ví dụ <code>myapp:latest</code>), tag đó trỏ sang image mới, còn image cũ bị bỏ lại không có tag nào gắn vào và hiển thị là <code>&lt;none&gt;:&lt;none&gt;</code>. Chúng vẫn chiếm ổ đĩa cho tới khi bạn dọn bằng <code>docker image prune</code>. (Các image mà container đang dùng không bị coi là dangling và sẽ không bị xóa.)</li>
+<li><strong>Tag và Digest</strong>: một <strong>tag</strong> như <code>:latest</code> hay <code>:v1</code> chỉ là nhãn có thể thay đổi (mutable). Ai đó có thể push một bản build khác đè lên <code>:v1</code> mà bạn không hay biết. Ngược lại, <strong>digest</strong> (<code>nginx@sha256:04ba374043cc...</code>) là mã băm mật mã của chính nội dung image, hoàn toàn bất biến. Trong môi trường production, ghim image theo <strong>digest</strong> bảo đảm mọi máy chủ và mọi lần triển khai đều kéo về <strong>chính xác cùng một nội dung</strong>.</li>
+</ul>
+<pre><code class="language-bash">$ docker images --digests nginx
+REPOSITORY   TAG           DIGEST                                                                    IMAGE ID       SIZE
+nginx        1.27-alpine   sha256:41523b876168e080721329206247c806c9059958f65827292306a8a363865120   b46db85084b8   43.4MB
+</code></pre>
+<p>Đọc output: tham chiếu <code>nginx@sha256:41523b8...</code> luôn trỏ tới đúng bản dựng 43.4MB này, không bao giờ bị ảnh hưởng nếu tag <code>1.27-alpine</code> bị ghi đè trên registry.</p>
+<h2 id="4-viet-dockerfile-chuan-production">4. Viết Dockerfile chuẩn Production</h2>
+<h3 id="run-cmd-va-entrypoint"><code>RUN</code>, <code>CMD</code> và <code>ENTRYPOINT</code></h3>
+<p>Ba chỉ thị này rất dễ nhầm lẫn nếu không phân biệt rõ <strong>thời điểm thực thi</strong>:</p>
+<ul>
+<li><strong><code>RUN</code></strong>: chạy <strong>lúc build image</strong> (<code>docker build</code>) để cài đặt gói, biên dịch mã nguồn, tạo thư mục. Mỗi <code>RUN</code> tạo ra một layer mới trong image.</li>
+<li><strong><code>CMD</code></strong>: <strong>không chạy lúc build</strong>. Nó khai báo lệnh chạy mặc định (hoặc tham số mặc định) khi <strong>container khởi động</strong> (<code>docker run</code>), và dễ dàng bị ghi đè bởi tham số cuối câu lệnh <code>docker run</code>.</li>
+<li><strong><code>ENTRYPOINT</code></strong>: khai báo <strong>lệnh thực thi cố định</strong> của container. Khi kết hợp cả hai, <code>ENTRYPOINT</code> là chương trình chính còn <code>CMD</code> cung cấp <strong>tham số mặc định nối vào sau</strong> <code>ENTRYPOINT</code>. Người chạy <code>docker run</code> có thể thay đổi tham số <code>CMD</code> dễ dàng, trong khi muốn đổi <code>ENTRYPOINT</code> phải dùng rõ cờ <code>--entrypoint</code>.</li>
+</ul>
+<pre><code class="language-dockerfile">ENTRYPOINT [&quot;python3&quot;, &quot;app.py&quot;]
+CMD [&quot;--port&quot;, &quot;8080&quot;]
+</code></pre>
+<pre><code class="language-bash"># Chạy mặc định -&gt; thực thi: python3 app.py --port 8080
+$ docker run myapi
+
+# Truyền tham số mới -&gt; ghi đè CMD, thực thi: python3 app.py --port 9090
+$ docker run myapi --port 9090
+</code></pre>
+<p>Đọc output: tham số <code>--port 9090</code> thay thế <code>CMD</code> và được nối vào sau <code>ENTRYPOINT</code>, không bị bỏ qua.</p>
+<h3 id="exec-form-va-shell-form-bai-toan-pid-1-va-sigterm">Exec Form và Shell Form (Bài toán <code>PID 1</code> và <code>SIGTERM</code>)</h3>
+<p>Mọi chỉ thị <code>CMD</code> và <code>ENTRYPOINT</code> có hai cách viết:
+- <strong>Exec form (khuyến nghị)</strong>: <code>CMD ["app", "--serve"]</code> (mảng JSON). Ứng dụng chạy <strong>trực tiếp làm <code>PID 1</code></strong>.
+- <strong>Shell form (tránh dùng cho lệnh chính)</strong>: <code>CMD app --serve</code>. Docker tự động bọc nó thành <code>/bin/sh -c "app --serve"</code>, khiến <strong><code>/bin/sh</code> trở thành <code>PID 1</code></strong> còn ứng dụng chỉ là tiến trình con.</p>
+<p>Tại sao điều này quan trọng? Khi chạy <code>docker stop</code> hoặc khi Kubernetes xóa Pod, hệ thống gửi tín hiệu <strong><code>SIGTERM</code></strong> tới <strong><code>PID 1</code></strong> để ứng dụng đóng kết nối êm ái. Shell <code>/bin/sh</code> mặc định <strong>không chuyển tiếp <code>SIGTERM</code></strong> xuống tiến trình con. Kết quả là ứng dụng không biết mình cần dừng, treo cho tới khi hết thời gian chờ (10 giây ở Docker, 30 giây ở Kubernetes) rồi bị ép chết đột ngột bằng <code>SIGKILL</code>, dễ gây lỗi request đang xử lý dở. (Lưu ý nhỏ: shell form tự thay thế biến môi trường như <code>$PORT</code>, còn exec form thì không.)</p>
+<h3 id="copy-vs-add-va-expose"><code>COPY</code> vs <code>ADD</code> và <code>EXPOSE</code></h3>
+<ul>
+<li><strong><code>COPY</code> vs <code>ADD</code></strong>: luôn ưu tiên <strong><code>COPY</code></strong> khi sao chép tệp cục bộ vào image vì <code>COPY</code> chỉ làm đúng một việc, rõ ràng và dễ đoán. <strong><code>ADD</code></strong> chưa bị loại bỏ (không deprecated) và vẫn được cache như <code>COPY</code>, nhưng nó có các hành vi ngầm như <strong>tự động giải nén tệp <code>.tar</code> cục bộ</strong> và <strong>tải tệp từ URL</strong>, dễ gây bất ngờ và rủi ro bảo mật. Chỉ dùng <code>ADD</code> khi bạn thực sự muốn tự giải nén tệp tar. (Cả hai đều giữ nguyên quyền tệp gốc hoặc dùng cờ <code>--chmod</code>.)</li>
+<li><strong><code>EXPOSE 8080</code></strong>: chỉ là <strong>thông tin tài liệu (metadata)</strong> báo cho người dùng và công cụ biết ứng dụng lắng nghe trên cổng 8080. <code>EXPOSE</code> <strong>không mở cổng</strong> trên máy chủ và không đụng tới firewall. Muốn truy cập từ máy chủ phải khai báo khi chạy: <code>docker run -p 8080:8080</code> (hoặc <code>-P</code> để ánh xạ mọi cổng đã <code>EXPOSE</code> sang các cổng ngẫu nhiên trên host).</li>
+</ul>
+<h3 id="dockerignore-multi-stage-build-non-root-user-va-bi-mat-secrets"><code>.dockerignore</code>, Multi-Stage Build, Non-Root <code>USER</code> và Bí mật (Secrets)</h3>
+<p>Bốn thực hành bắt buộc cho mọi Dockerfile đưa lên production:</p>
+<ol>
+<li><strong>Tạo tệp <code>.dockerignore</code></strong>: khi chạy <code>docker build .</code>, Docker gửi toàn bộ thư mục hiện tại (gọi là <strong>build context</strong>) cho Docker daemon. <code>.dockerignore</code> loại bỏ các thư mục nặng hoặc nhạy cảm như <code>.git</code>, <code>node_modules</code>, <code>.env</code>, <code>*.log</code> ra khỏi build context. Nhờ vậy build nhanh hơn nhiều và tránh lệnh <code>COPY . .</code> vô tình đóng gói mật khẩu trong <code>.env</code> vào image. (Lưu ý: <code>.dockerignore</code> không tắt cache build; muốn bỏ cache dùng <code>docker build --no-cache</code>.)</li>
+<li><strong>Multi-Stage Build</strong>: dùng một stage đầu (như <code>golang:1.23</code> hoặc <code>node:22</code>) chứa đủ trình biên dịch và công cụ build để tạo ra file chạy cuối cùng; sau đó ở stage cuối dùng image cực nhẹ (<code>alpine</code> hoặc <code>distroless</code>) và chỉ sao chép duy nhất sản phẩm đã build bằng <code>COPY --from=builder</code>. Kết quả là image cuối <strong>nhỏ gọn hơn nhiều</strong>, tải về nhanh hơn và <strong>giảm mạnh bề mặt tấn công</strong> vì không mang theo compiler hay công cụ thừa. (Vẫn cần <code>.dockerignore</code> vì build context được gửi trước khi các stage chạy.)</li>
+<li><strong>Chạy bằng tài khoản không phải root (<code>USER</code>)</strong>: theo nguyên tắc <strong>least privilege</strong> (quyền tối thiểu), mặc định tiến trình trong container chạy dưới quyền <code>root</code> (UID <code>0</code>). Nếu ứng dụng có lỗ hổng bị khai thác, kẻ tấn công có quyền root trong container và dễ lợi dụng lỗi nhân để thoát ra máy chủ hơn. Tạo một user thường và chuyển bằng <code>USER appuser</code> (kết hợp <code>runAsNonRoot: true</code> trên Kubernetes).</li>
+<li><strong>Tuyệt đối không nhúng mật khẩu vào <code>ARG</code> hoặc <code>ENV</code></strong>: giá trị <code>ENV</code> nằm vĩnh viễn trong metadata của image (ai pull được image đều đọc bằng <code>docker inspect</code>), còn <code>ARG</code> truyền vào <code>RUN</code> thường lộ rõ trong <code>docker history</code>. Hãy truyền secret <strong>lúc chạy container</strong> (từ Kubernetes Secret, Vault hoặc Secrets Manager), hoặc nếu cần token lúc build (ví dụ tải gói private), hãy dùng BuildKit secret mount: <code>RUN --mount=type=secret,id=npmrc ...</code>.</li>
+</ol>
+<pre><code class="language-dockerfile"># Stage 1: Build
+FROM golang:1.23-alpine AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -o /out/server ./cmd/server
+
+# Stage 2: Runtime gọn nhẹ và không dùng root
+FROM gcr.io/distroless/static-debian12:nonroot
+WORKDIR /app
+COPY --from=builder /out/server /app/server
+EXPOSE 8080
+USER nonroot:nonroot
+ENTRYPOINT [&quot;/app/server&quot;]
+CMD [&quot;--addr&quot;, &quot;:8080&quot;]
+</code></pre>
+<p>Đọc output: stage <code>builder</code> nặng hơn 300 MB chứa toàn bộ trình biên dịch Go sẽ bị bỏ lại. Image cuối dựa trên <code>distroless</code> chỉ nặng khoảng 15 MB, chạy trực tiếp binary làm <code>PID 1</code> dưới tài khoản <code>nonroot</code>, không có shell hay gói hệ thống thừa.</p>
+<h2 id="5-vong-oi-container-tin-hieu-va-tuong-tac">5. Vòng đời Container, Tín hiệu và Tương tác</h2>
+<p>Khi cần dừng một container đang chạy, hãy hiểu rõ khác biệt giữa <code>docker stop</code> và <code>docker kill</code>:</p>
+<ul>
+<li><strong><code>docker stop &lt;container&gt;</code></strong>: gửi tín hiệu <strong><code>SIGTERM</code></strong> trước (hoặc tín hiệu khai báo trong <code>STOPSIGNAL</code>) để ứng dụng dọn dẹp và đóng kết nối gọn gàng. Nếu sau thời gian chờ mặc định là <strong>10 giây</strong> (đổi được bằng cờ <code>-t</code>) container vẫn chưa thoát, Docker gửi tiếp <strong><code>SIGKILL</code></strong> để chấm dứt ngay lập tức.</li>
+<li><strong><code>docker kill &lt;container&gt;</code></strong>: gửi ngay <strong><code>SIGKILL</code></strong> mà không có thời gian chờ.</li>
+</ul>
+<p>Để mở một shell tương tác bên trong container <strong>đang chạy</strong> phục vụ việc kiểm tra, dùng <strong><code>docker exec -it &lt;container&gt; sh</code></strong>:
+- <code>-i</code> (<code>--interactive</code>): giữ luồng đầu vào chuẩn (<code>stdin</code>) mở.
+- <code>-t</code> (<code>--tty</code>): cấp một terminal ảo.</p>
+<p>Chú ý phân biệt <code>docker exec</code> (chạy thêm một tiến trình trong container đang chạy) với <code>docker run</code> (tạo một container hoàn toàn mới từ image). Nếu image tối giản như <code>distroless</code> không cài sẵn <code>/bin/sh</code>, <code>docker exec ... sh</code> sẽ báo lỗi không tìm thấy file; khi đó cần debug bằng <code>kubectl debug</code> (ephemeral container) hoặc gắn container phụ có công cụ mạng vào cùng namespace.</p>
+<pre><code class="language-bash"># Chạy nền, mở cổng 8080 của host vào cổng 80 của container
+$ docker run -d --name api -p 8080:80 nginx:1.27-alpine
+
+# Mở shell bên trong container đang chạy
+$ docker exec -it api sh
+/ # nginx -v
+nginx version: nginx/1.27.3
+/ # exit
+
+# Xem log và theo dõi CPU/RAM theo thời gian thực
+$ docker logs --tail 20 api
+$ docker stats --no-stream api
+CONTAINER ID   NAME   CPU %     MEM USAGE / LIMIT   MEM %
+a8f31c90e2b4   api    0.00%     4.2MiB / 7.7GiB     0.05%
+
+# Dừng container êm ái (SIGTERM -&gt; chờ 10s -&gt; SIGKILL)
+$ docker stop api
+</code></pre>
+<p>Đọc output: <code>docker stats</code> đo mức sử dụng CPU, RAM, mạng và block I/O trực tiếp của container đang chạy; còn <code>docker inspect &lt;container&gt;</code> trả về toàn bộ cấu hình chi tiết dạng JSON (IP, biến môi trường <code>ENV</code>, mount, exit code).</p>
+<h2 id="6-luu-tru-du-lieu-volume-bind-mount-va-tmpfs">6. Lưu trữ dữ liệu: Volume, Bind Mount và <code>tmpfs</code></h2>
+<p>Vì lớp ghi mặc định của container sẽ biến mất khi xóa container, Docker cung cấp 3 cơ chế gắn lưu trữ từ bên ngoài vào container:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Loại Mount</th>
+<th style="text-align: left;">Vị trí lưu trữ</th>
+<th style="text-align: left;">Vòng đời dữ liệu</th>
+<th style="text-align: left;">Trường hợp sử dụng tốt nhất</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Volume</strong> (<code>-v dbdata:/var/lib/postgresql/data</code>)</td>
+<td style="text-align: left;">Vùng đĩa do <strong>Docker tự quản lý</strong> (<code>/var/lib/docker/volumes/</code> trên Linux)</td>
+<td style="text-align: left;"><strong>Bền vững</strong>: còn nguyên khi xóa container hoặc khởi động lại máy chủ.</td>
+<td style="text-align: left;">Dữ liệu production như database, hàng đợi, tệp người dùng; dễ backup và chia sẻ giữa các container.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Bind Mount</strong> (<code>-v $(pwd):/app</code>)</td>
+<td style="text-align: left;">Một <strong>đường dẫn cụ thể trên host</strong> do bạn chỉ định</td>
+<td style="text-align: left;"><strong>Bền vững</strong> trên hệ thống tệp của host.</td>
+<td style="text-align: left;">Môi trường phát triển (dev): gắn mã nguồn từ laptop vào container để sửa code là thấy thay đổi ngay.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>tmpfs</code> Mount</strong> (<code>--tmpfs /run/secrets</code>)</td>
+<td style="text-align: left;">Hoàn toàn trong <strong>RAM của host</strong>, không bao giờ ghi xuống đĩa</td>
+<td style="text-align: left;"><strong>Ngắn hạn</strong>: biến mất ngay khi container dừng.</td>
+<td style="text-align: left;">Tệp tạm tốc độ cao hoặc thông tin nhạy cảm tạm thời không muốn lưu vết trên ổ cứng.</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-bash"># 1. Tạo và gắn Named Volume cho PostgreSQL
+$ docker volume create pgdata
+$ docker run -d --name db \
+  -e POSTGRES_PASSWORD=devpass \
+  -v pgdata:/var/lib/postgresql/data \
+  postgres:16-alpine
+
+# 2. Dùng Bind Mount cho mã nguồn khi dev và tmpfs cho thư mục tạm nhạy cảm
+$ docker run -d --name dev-api \
+  --mount type=bind,source=&quot;$(pwd)&quot;,target=/app \
+  --mount type=tmpfs,target=/tmp/cache,tmpfs-size=64m \
+  node:22-alpine
+</code></pre>
+<p>Đọc output: dù bạn chạy <code>docker rm -f db</code>, dữ liệu bảng của PostgreSQL vẫn nằm an toàn trong volume <code>pgdata</code> để gắn vào container mới. Ngược lại, mọi dữ liệu trong <code>/tmp/cache</code> của <code>dev-api</code> chỉ nằm trên RAM tối đa 64 MB và sạch bóng ngay khi container dừng.</p>
+<h2 id="7-mang-trong-docker-va-docker-compose">7. Mạng trong Docker và Docker Compose</h2>
+<h3 id="default-bridge-vs-user-defined-bridge">Default Bridge vs User-Defined Bridge</h3>
+<p>Docker hỗ trợ nhiều network driver (<code>bridge</code>, <code>host</code>, <code>none</code>, <code>overlay</code>). Hai chế độ phổ biến nhất trên một máy chủ đơn lẻ là:</p>
+<ul>
+<li><strong>Default <code>bridge</code> (<code>docker0</code>)</strong>: mọi container không chỉ định <code>--network</code> đều vào đây. Chúng vẫn ra internet được và vẫn dùng <code>-p</code> để mở cổng được, nhưng <strong>không có DNS tự động phân giải tên container</strong>: các container chỉ gọi nhau qua địa chỉ IP (mà IP lại thay đổi mỗi khi tạo lại container).</li>
+<li><strong>User-defined <code>bridge</code></strong> (<code>docker network create mynet</code>): Docker kích hoạt <strong>máy chủ DNS nội bộ</strong> tự động. Các container trong cùng mạng có thể gọi nhau trực tiếp bằng <strong>tên container</strong> (ví dụ <code>http://db:5432</code>), đồng thời cô lập tốt hơn so với mạng mặc định. (Lưu ý: không loại bridge nào cấp địa chỉ IP public cho container.)</li>
+<li><strong><code>host</code></strong>: container dùng chung hoàn toàn network namespace của máy chủ (không cô lập cổng). <strong><code>none</code></strong>: tắt hoàn toàn mạng của container.</li>
+</ul>
+<pre><code class="language-bash">$ docker network create app-net
+$ docker run -d --name db --network app-net postgres:16-alpine
+$ docker run --rm --network app-net alpine sh -c &quot;nslookup db&quot;
+Server:    127.0.0.11
+Address:   127.0.0.11:53
+
+Name:      db
+Address:   172.18.0.2
+</code></pre>
+<p>Đọc output: Docker nhúng DNS cục bộ tại <code>127.0.0.11</code> bên trong mạng <code>app-net</code>, tự động phân giải tên container <code>db</code> thành IP nội bộ <code>172.18.0.2</code>.</p>
+<h3 id="docker-compose-va-cam-bay-depends_on">Docker Compose và Cạm bẫy <code>depends_on</code></h3>
+<p><strong>Docker Compose</strong> cho phép định nghĩa và chạy đồng thời nhiều container trong một tệp <code>compose.yaml</code>. Mặc định Compose tự tạo một <strong>user-defined bridge network</strong> cho project nên các service gọi nhau bằng tên service (không phải qua <code>localhost</code>).</p>
+<p>Một hiểu nhầm cực kỳ phổ biến là viết <code>depends_on: [db]</code> rồi tưởng rằng service <code>api</code> sẽ chờ database khởi động xong hoàn toàn mới chạy. Thực tế:
+- Mặc định <code>depends_on: [db]</code> <strong>chỉ đảm bảo thứ tự start container</strong> (<code>db</code> được khởi chạy trước <code>api</code>), hoàn toàn <strong>không chờ</strong> tiến trình PostgreSQL bên trong sẵn sàng nhận kết nối, và cũng không tự khởi động lại <code>api</code> khi <code>db</code> restart.
+- Để chờ database thực sự sẵn sàng, cần khai báo <strong><code>healthcheck</code></strong> cho <code>db</code> và dùng <strong><code>condition: service_healthy</code></strong>. Dù vậy, mã nguồn ứng dụng vẫn luôn nên có cơ chế tự thử lại kết nối (retry).</p>
+<pre><code class="language-yaml">services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: devpass
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;pg_isready -U postgres&quot;]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    build: .
+    ports:
+      - &quot;8080:8080&quot;
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+</code></pre>
+<p>Đọc output: Compose chỉ khởi chạy container <code>api</code> sau khi lệnh <code>pg_isready</code> trong container <code>db</code> trả về trạng thái <code>healthy</code>.</p>
+<h2 id="8-quan-ly-dung-luong-ia-va-con-so-can-nho">8. Quản lý dung lượng đĩa và Con số cần nhớ</h2>
+<p>Sau một thời gian build và chạy thử, image cũ, container đã dừng và build cache của BuildKit có thể chiếm hàng chục GB ổ đĩa. Lệnh tổng quan tốt nhất là <strong><code>docker system df</code></strong> (thêm <code>-v</code> để xem chi tiết từng đối tượng):</p>
+<pre><code class="language-bash">$ docker system df
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          14        3         4.82GB    3.41GB (70%)
+Containers      6         2         124MB     98MB (79%)
+Local Volumes   4         2         1.25GB    420MB (33%)
+Build Cache     38        0         2.10GB    2.10GB (100%)
+</code></pre>
+<p>Đọc output: cột <strong>RECLAIMABLE</strong> cho biết dung lượng có thể thu hồi an toàn. Dùng <code>docker image prune</code> để xóa dangling images (<code>&lt;none&gt;:&lt;none&gt;</code>), <code>docker builder prune</code> để dọn build cache, hoặc <code>docker system prune</code> để dọn đồng loạt container đã dừng, network thừa, dangling image và build cache (mặc định không xóa volume để tránh mất dữ liệu).</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thông số / Lệnh</th>
+<th style="text-align: left;">Giá trị / Hành vi mặc định</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Thời gian chờ của <code>docker stop</code></td>
+<td style="text-align: left;"><strong><code>10</code> giây</strong></td>
+<td style="text-align: left;">Gửi <code>SIGTERM</code>, chờ 10s rồi gửi <code>SIGKILL</code> (đổi bằng <code>-t</code>).</td>
+</tr>
+<tr>
+<td style="text-align: left;">DNS nội bộ của user-defined bridge</td>
+<td style="text-align: left;"><strong><code>127.0.0.11</code></strong></td>
+<td style="text-align: left;">Phân giải tự động tên container và tên service Compose.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Thư mục lưu Named Volume (Linux)</td>
+<td style="text-align: left;"><code>/var/lib/docker/volumes/</code></td>
+<td style="text-align: left;">Do Docker daemon quản lý trực tiếp.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Lệnh xem dung lượng đĩa Docker</td>
+<td style="text-align: left;"><code>docker system df</code> (<code>-v</code>)</td>
+<td style="text-align: left;">Phân biệt với <code>docker stats</code> (CPU/RAM/mạng) và <code>docker volume ls</code> (chỉ liệt kê tên).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Lệnh kiểm tra metadata / lịch sử layer</td>
+<td style="text-align: left;"><code>docker inspect</code> / <code>docker history</code></td>
+<td style="text-align: left;">Dùng kiểm tra cấu hình và phát hiện rò rỉ <code>ENV</code>/<code>ARG</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong><code>docker stop</code> luôn mất đúng 10 giây rồi container mới tắt (exit code 137)</strong>:
+   - <strong>Nguyên nhân</strong>: Dockerfile dùng <strong>shell form</strong> (<code>CMD node server.js</code>) nên <code>/bin/sh</code> giữ <code>PID 1</code> và không chuyển <code>SIGTERM</code> cho ứng dụng.
+   - <strong>Kiểm tra &amp; sửa</strong>: chạy <code>docker inspect --format='{{json .Config.Cmd}}' &lt;container&gt;</code> để xem có <code>/bin/sh -c</code> hay không, sau đó đổi sang <strong>exec form</strong> (<code>CMD ["node", "server.js"]</code>).</li>
+<li><strong>Đã <code>RUN rm -rf /tmp/archive.tar.gz</code> nhưng image vẫn nặng hàng trăm MB</strong>:
+   - <strong>Nguyên nhân</strong>: lệnh <code>rm</code> nằm ở một <code>RUN</code> tách biệt nên tệp lớn vẫn tồn tại trong layer bất biến trước đó.
+   - <strong>Kiểm tra &amp; sửa</strong>: chạy <code>docker history &lt;image&gt;</code> để thấy layer nào phình to; gộp tải, giải nén và xóa vào cùng một lệnh <code>RUN ... &amp;&amp; rm ...</code> hoặc chuyển sang multi-stage build.</li>
+<li><strong>Container A không kết nối được tới Container B bằng tên (<code>Could not resolve host: db</code>)</strong>:
+   - <strong>Nguyên nhân</strong>: hai container đang nằm trên mạng <code>bridge</code> mặc định (không hỗ trợ DNS theo tên) hoặc nằm ở hai mạng khác nhau.
+   - <strong>Kiểm tra &amp; sửa</strong>: chạy <code>docker inspect --format='{{json .NetworkSettings.Networks}}' &lt;container&gt;</code>, tạo một user-defined bridge bằng <code>docker network create</code> và gắn cả hai container vào đó.</li>
+<li><strong>Đã ghi <code>EXPOSE 8080</code> trong Dockerfile nhưng <code>curl localhost:8080</code> báo <code>Connection refused</code></strong>:
+   - <strong>Nguyên nhân</strong>: <code>EXPOSE</code> chỉ là tài liệu, chưa publish cổng ra host; hoặc ứng dụng bên trong container chỉ bind <code>127.0.0.1</code> thay vì <code>0.0.0.0</code>.
+   - <strong>Kiểm tra &amp; sửa</strong>: chạy lại với <code>-p 8080:8080</code> và kiểm tra bằng <code>docker ps</code> (cột <code>PORTS</code> phải hiện <code>0.0.0.0:8080-&gt;8080/tcp</code>).</li>
+<li><strong>Container <code>api</code> trong Docker Compose liên tục crash lúc mới lên vì <code>connection refused</code> tới <code>db</code></strong>:
+   - <strong>Nguyên nhân</strong>: dùng <code>depends_on: [db]</code> mặc định nên <code>api</code> khởi chạy trước khi database kịp sẵn sàng lắng nghe cổng.
+   - <strong>Kiểm tra &amp; sửa</strong>: bổ sung <code>healthcheck</code> cho <code>db</code> và đặt <code>condition: service_healthy</code> trong <code>depends_on</code>.</li>
+<li><strong>Báo lỗi <code>no space left on device</code> khi chạy <code>docker build</code> trên máy CI</strong>:
+   - <strong>Nguyên nhân</strong>: tích tụ dangling images, container cũ và BuildKit cache.
+   - <strong>Kiểm tra &amp; sửa</strong>: chạy <code>docker system df</code> xem mục nào chiếm nhiều dung lượng nhất rồi dọn bằng <code>docker system prune -af</code> và <code>docker builder prune -af</code> (chú ý cẩn thận nếu có image đang cần giữ).</li>
+</ol>
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-how-is-a-container-different-from-a-virtual-machine-and-how-does-linux-actually-isolate-containers">Q: How is a container different from a virtual machine, and how does Linux actually isolate containers?</h3>
+<p>Máy ảo chạy một hệ điều hành khách (Guest OS) đầy đủ trên hypervisor nên nặng và khởi động chậm. Container dùng chung nhân Linux của máy chủ và thực chất chỉ là tiến trình Linux được cô lập bằng <strong>namespaces</strong> (giới hạn những gì tiến trình thấy: PID, mạng, mount) và <strong>cgroups</strong> (giới hạn lượng tài nguyên được dùng: CPU, RAM, I/O).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A virtual machine runs a full guest operating system on top of a hypervisor, while a container shares the host's Linux kernel, making it much lighter and faster to start. Under the hood, containers are Linux processes isolated by namespaces, which control what a process can see, and cgroups, which limit how much CPU, memory, and I/O it can use.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-run-cmd-and-entrypoint-in-a-dockerfile">Q: What is the difference between <code>RUN</code>, <code>CMD</code>, and <code>ENTRYPOINT</code> in a Dockerfile?</h3>
+<p><code>RUN</code> chạy lúc build image để cài đặt gói và tạo layer mới. <code>ENTRYPOINT</code> định nghĩa lệnh cố định của container khi khởi chạy, còn <code>CMD</code> cung cấp tham số mặc định cho <code>ENTRYPOINT</code> (hoặc lệnh mặc định nếu không có <code>ENTRYPOINT</code>) và dễ bị ghi đè khi chạy <code>docker run</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>RUN</code> executes commands at build time and creates a new image layer. <code>ENTRYPOINT</code> defines the fixed executable that runs when the container starts, while <code>CMD</code> provides default arguments that can easily be overridden on the <code>docker run</code> command line.</p>
+</blockquote>
+<h3 id="q-why-should-you-use-exec-form-instead-of-shell-form-for-cmd-and-entrypoint">Q: Why should you use exec form instead of shell form for <code>CMD</code> and <code>ENTRYPOINT</code>?</h3>
+<p>Shell form chạy lệnh qua <code>/bin/sh -c</code>, khiến shell làm <code>PID 1</code>. Khi <code>docker stop</code> gửi <code>SIGTERM</code>, shell thường không chuyển tín hiệu đó tới ứng dụng nên ứng dụng không tắt êm được và bị <code>SIGKILL</code> sau thời gian chờ. Exec form chạy ứng dụng trực tiếp làm <code>PID 1</code> nên nhận được tín hiệu đúng cách.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Shell form wraps your command in <code>/bin/sh -c</code>, making the shell PID 1 instead of your application. Because the shell usually does not forward <code>SIGTERM</code> to child processes, graceful shutdown fails and the container gets killed with <code>SIGKILL</code> after the grace period; exec form avoids this by running the app directly as PID 1.</p>
+</blockquote>
+<h3 id="q-why-does-deleting-a-large-file-in-a-later-run-rm-instruction-not-reduce-the-docker-image-size">Q: Why does deleting a large file in a later <code>RUN rm</code> instruction not reduce the Docker image size?</h3>
+<p>Các layer của Docker image là bất biến. Lệnh <code>rm</code> ở layer sau chỉ đánh dấu ẩn tệp đó đi, còn dữ liệu gốc vẫn nằm nguyên trong layer trước đó. Để image nhẹ, cần gộp tải, dùng và xóa vào cùng một lệnh <code>RUN</code>, hoặc dùng multi-stage build.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Docker image layers are immutable, so deleting a file in a separate <code>RUN</code> step only masks it in the upper layer while the bytes remain in the earlier layer. You should chain the download, use, and cleanup inside a single <code>RUN</code> instruction, or use a multi-stage build.</p>
+</blockquote>
+<h3 id="q-how-do-you-optimize-docker-layer-caching-and-image-size-in-a-production-dockerfile">Q: How do you optimize Docker layer caching and image size in a production Dockerfile?</h3>
+<p>Sắp xếp các bước ít thay đổi lên trước (như copy tệp khóa dependency và cài thư viện trước khi <code>COPY . .</code> mã nguồn), dùng <code>.dockerignore</code> để thu nhỏ build context, áp dụng <strong>multi-stage build</strong> để loại bỏ công cụ biên dịch khỏi image cuối, và chạy dưới tài khoản non-root <code>USER</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I place rarely changing steps like installing dependencies before copying application source code so rebuilds reuse the layer cache. I also use a <code>.dockerignore</code> file to keep the build context clean and multi-stage builds to copy only the final artifact into a minimal non-root runtime image.</p>
+</blockquote>
+<h3 id="q-why-is-copy-preferred-over-add-and-what-does-expose-actually-do">Q: Why is <code>COPY</code> preferred over <code>ADD</code>, and what does <code>EXPOSE</code> actually do?</h3>
+<p><code>COPY</code> chỉ sao chép tệp cục bộ một cách rõ ràng, trong khi <code>ADD</code> còn tự động giải nén tệp tar và tải URL dễ gây bất ngờ. <code>EXPOSE</code> chỉ mang tính tài liệu ghi chú cổng ứng dụng lắng nghe, không hề mở cổng trên host; muốn truy cập từ ngoài phải dùng <code>-p</code> khi <code>docker run</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>COPY</code> is preferred because it only copies local files explicitly, whereas <code>ADD</code> has extra behaviors like auto-extracting local tar archives and fetching URLs. <code>EXPOSE</code> is purely metadata documenting which port the container listens on; you still must publish ports at runtime using <code>-p</code>.</p>
+</blockquote>
+<h3 id="q-why-should-you-pin-container-images-by-digest-sha256-instead-of-a-tag-like-latest-in-production">Q: Why should you pin container images by digest (<code>@sha256:...</code>) instead of a tag like <code>:latest</code> in production?</h3>
+<p>Tag có thể bị đẩy đè để trỏ sang bản dựng khác bất cứ lúc nào, gây sai lệch giữa các lần triển khai. Digest là mã băm mật mã của nội dung image nên luôn bất biến, bảo đảm mọi môi trường đều chạy chính xác cùng một image.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Image tags like <code>:latest</code> or <code>:v1</code> are mutable pointers that can be overwritten with a different build at any time. Pinning by digest (<code>@sha256:...</code>) guarantees immutable, reproducible deployments because the digest uniquely identifies the exact image content.</p>
+</blockquote>
+<h3 id="q-explain-the-difference-between-a-docker-volume-a-bind-mount-and-a-tmpfs-mount">Q: Explain the difference between a Docker volume, a bind mount, and a <code>tmpfs</code> mount.</h3>
+<p>Volume do Docker quản lý trong vùng lưu trữ riêng, bền vững và phù hợp cho database. Bind mount gắn trực tiếp một đường dẫn trên host vào container, rất tiện khi dev. <code>tmpfs</code> chỉ lưu trong RAM của host và mất khi container dừng, phù hợp cho tệp tạm hoặc dữ liệu nhạy cảm.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A Docker volume is managed by Docker in its own storage area and is ideal for persistent production data like databases. A bind mount maps a chosen host path into the container, which is convenient for local development, while a <code>tmpfs</code> mount stores temporary or sensitive data purely in host memory and never writes it to disk.</p>
+</blockquote>
+<h3 id="q-why-should-you-never-put-secrets-into-arg-or-env-in-a-dockerfile">Q: Why should you never put secrets into <code>ARG</code> or <code>ENV</code> in a Dockerfile?</h3>
+<p><code>ENV</code> được lưu vĩnh viễn trong metadata của image (<code>docker inspect</code>), còn <code>ARG</code> có thể để lại dấu vết trong <code>docker history</code>. Bất kỳ ai kéo được image đều đọc được chúng. Bí mật nên được truyền lúc chạy container hoặc dùng BuildKit <code>RUN --mount=type=secret</code> lúc build.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Values set with <code>ENV</code> stay in the image metadata visible via <code>docker inspect</code>, and <code>ARG</code> values used in <code>RUN</code> commands can appear in <code>docker history</code>, meaning anyone who pulls the image can read them. Secrets should be injected at runtime or passed securely during builds using BuildKit secret mounts.</p>
+</blockquote>
+<h3 id="q-in-docker-compose-why-is-depends_on-db-alone-not-enough-to-guarantee-the-database-is-ready">Q: In Docker Compose, why is <code>depends_on: [db]</code> alone not enough to guarantee the database is ready?</h3>
+<p>Mặc định <code>depends_on</code> chỉ bảo đảm container <code>db</code> được khởi động trước <code>api</code>, không kiểm tra tiến trình database bên trong đã sẵn sàng nhận kết nối chưa. Cần thêm <code>healthcheck</code> cho <code>db</code> và cấu hình <code>depends_on</code> với <code>condition: service_healthy</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> By default, <code>depends_on</code> only controls container start order and does not wait until the database inside is ready to accept connections. To wait for readiness, you define a <code>healthcheck</code> on the database service and set <code>condition: service_healthy</code> in <code>depends_on</code>.</p>
+</blockquote>
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://docs.docker.com/build/building/best-practices/" target="_blank" rel="noopener">Docker Official Documentation - Best Practices for Writing Dockerfiles</a>: Hướng dẫn chuẩn của Docker về multi-stage build, tối ưu cache, <code>.dockerignore</code> và bảo mật BuildKit.</li>
+<li><a href="https://docs.docker.com/storage/" target="_blank" rel="noopener">Docker Official Documentation - Storage Overview</a>: Phân tích chi tiết về OverlayFS, volumes, bind mounts và <code>tmpfs</code> mounts.</li>
+<li><a href="https://docs.docker.com/engine/network/" target="_blank" rel="noopener">Docker Official Documentation - Networking Overview</a>: Giải thích cơ chế user-defined bridge, DNS tích hợp, host và overlay network.</li>
+<li><a href="https://jvns.ca/blog/2019/11/18/how-containers-work--overlayfs/" target="_blank" rel="noopener">Julia Evans - Containers From Scratch &amp; Zines</a>: Bài viết minh họa cực kỳ trực quan về OverlayFS, namespaces và cgroups dưới nhân Linux.</li>
+<li><a href="https://opencontainers.org/" target="_blank" rel="noopener">Open Container Initiative (OCI) Specifications</a>: Chuẩn mở quy định định dạng container image và container runtime mà Docker và Kubernetes cùng sử dụng.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="networking.html">&larr; Networking</a><a class="fx-nav-next" href="terraform.html">Terraform &amp; Infrastructure as Code &rarr;</a></nav>
+  </div>
+</body>
+</html>

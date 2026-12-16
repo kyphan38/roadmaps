@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Networking | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Networking" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">Networking</h1>
+    <p class="ed-lead">Nền tảng mạng cho vận hành hệ thống: OSI, IP/CIDR, routing, NAT, TCP/UDP, DNS, TLS, HTTP, load balancer, proxy và debug gói tin.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-ip-cidr-subnet-arp-dhcp-routing-va-nat">2. IP, CIDR, Subnet, ARP, DHCP, Routing và NAT</a></li><li><a href="#3-tcp-udp-port-va-firewall">3. TCP, UDP, Port và Firewall</a></li><li><a href="#4-dns-va-cach-linux-phan-giai-ten-mien">4. DNS và cách Linux phân giải tên miền</a></li><li><a href="#5-tls-sni-va-mtls">5. TLS, SNI và mTLS</a></li><li><a href="#6-http-ma-trang-thai-http2-websocket-va-cors">6. HTTP, Mã trạng thái, HTTP/2, WebSocket và CORS</a></li><li><a href="#7-load-balancer-forwardreverse-proxy-va-cdn">7. Load Balancer, Forward/Reverse Proxy và CDN</a></li><li><a href="#8-con-so-va-port-mac-inh-can-nho">8. Con số và port mặc định cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Mạng máy tính là cách hai chương trình trên hai máy khác nhau gửi dữ liệu cho nhau một cách chính xác. Thay vì nhét mọi thứ vào một quy tắc khổng lồ, mạng chia việc truyền tin thành nhiều tầng độc lập theo mô hình <strong>OSI</strong> (7 tầng) hoặc TCP/IP.</p>
+<p>Hãy hình dung việc gửi một lá thư từ văn phòng này sang văn phòng khác ở thành phố khác:</p>
+<ul>
+<li><strong>L7 (Application: HTTP, DNS)</strong>: nội dung lá thư viết bằng ngôn ngữ mà hai người đọc hiểu được.</li>
+<li><strong>L4 (Transport: TCP, UDP, port)</strong>: tên phòng ban nhận thư (port 443, port 5432) và lựa chọn gửi bảo đảm có ký nhận (TCP) hay gửi thường không cần xác nhận (UDP).</li>
+<li><strong>L3 (Network: IP, router)</strong>: địa chỉ đường và thành phố (địa chỉ IP) để các bưu cục (router) chuyển thư xuyên nhiều chặng.</li>
+<li><strong>L2 (Data Link: Ethernet, MAC, switch, ARP)</strong>: địa chỉ căn hộ cụ thể trong cùng một tòa nhà (địa chỉ MAC) để chuyển thư trực tiếp trong cùng subnet.</li>
+</ul>
+<pre><code class="language-text">[App: curl / browser]
+   |  L7: HTTP GET /orders (TLS)
+   v
+[TCP: src port 51234 -&gt; dst port 443]        (L4: Transport)
+   |
+   v
+[IP: src 10.0.1.10 -&gt; dst 203.0.113.50]      (L3: Network / Router)
+   |
+   v
+[Ethernet: src MAC -&gt; gateway MAC]           (L2: Data Link / Switch)
+   |
+   +======&gt; cáp mạng / mạng cloud ======&gt; [Server]
+</code></pre>
+<p>Nắm chắc 4 tầng <strong>L2, L3, L4, L7</strong> giúp bạn biết lỗi đang nằm ở đâu: không có MAC là L2, sai route là L3, bị chặn port hoặc <code>Connection refused</code> là L4, còn lỗi <code>502</code> hay <code>403</code> là L7.</p>
+<h2 id="2-ip-cidr-subnet-arp-dhcp-routing-va-nat">2. IP, CIDR, Subnet, ARP, DHCP, Routing và NAT</h2>
+<h3 id="ia-chi-ipv4-ipv6-va-cach-tinh-cidr">Địa chỉ IPv4, IPv6 và cách tính CIDR</h3>
+<p>Một địa chỉ <strong>IPv4</strong> dài <strong>32 bit</strong> (khoảng 4,3 tỷ địa chỉ), viết thành 4 số thập phân từ 0 đến 255 (4 octet). Để tránh nhầm lẫn: địa chỉ <strong>MAC</strong> dài <strong>48 bit</strong>, còn địa chỉ <strong>IPv6</strong> dài <strong>128 bit</strong>, viết bằng hệ thập lục phân chia 8 nhóm như <code>2001:db8::1</code> (subnet IPv6 phổ biến là <code>/64</code>, bản ghi DNS là <code>AAAA</code>).</p>
+<p>Ký hiệu <strong>CIDR</strong> như <code>10.0.1.0/24</code> cho biết số bit đầu tiên cố định làm phần <strong>network</strong> (ở đây là 24 bit). Phần còn lại <code>32 - prefix</code> là số bit dành cho <strong>host</strong>, nên tổng số địa chỉ là <code>2^(32 - prefix)</code>.</p>
+<p>Mẹo nhẩm nhanh: cứ tăng prefix thêm 1 thì số địa chỉ giảm đi một nửa:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Prefix</th>
+<th style="text-align: left;">Bit host</th>
+<th style="text-align: left;">Tổng IP</th>
+<th style="text-align: left;">IP dùng được (chuẩn: trừ 2)</th>
+<th style="text-align: left;">IP dùng được trên AWS VPC (trừ 5)</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>/23</code></td>
+<td style="text-align: left;">9</td>
+<td style="text-align: left;">512</td>
+<td style="text-align: left;">510</td>
+<td style="text-align: left;">507</td>
+<td style="text-align: left;">Gấp đôi <code>/24</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>/24</code></td>
+<td style="text-align: left;">8</td>
+<td style="text-align: left;">256</td>
+<td style="text-align: left;">254</td>
+<td style="text-align: left;">251</td>
+<td style="text-align: left;">Phổ biến nhất cho subnet</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>/25</code></td>
+<td style="text-align: left;">7</td>
+<td style="text-align: left;">128</td>
+<td style="text-align: left;">126</td>
+<td style="text-align: left;">123</td>
+<td style="text-align: left;">Chia đôi <code>/24</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>/26</code></td>
+<td style="text-align: left;">6</td>
+<td style="text-align: left;">64</td>
+<td style="text-align: left;">62</td>
+<td style="text-align: left;">59</td>
+<td style="text-align: left;">Subnet vừa</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>/27</code></td>
+<td style="text-align: left;">5</td>
+<td style="text-align: left;">32</td>
+<td style="text-align: left;">30</td>
+<td style="text-align: left;">27</td>
+<td style="text-align: left;">Subnet nhỏ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>/28</code></td>
+<td style="text-align: left;">4</td>
+<td style="text-align: left;">16</td>
+<td style="text-align: left;">14</td>
+<td style="text-align: left;">11</td>
+<td style="text-align: left;"><strong>Subnet nhỏ nhất AWS cho phép</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>/32</code></td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">Đúng 1 địa chỉ IP duy nhất</td>
+</tr>
+</tbody>
+</table></div>
+<p>Mạng chuẩn trừ 2 địa chỉ: địa chỉ đầu (network) và địa chỉ cuối (broadcast). Riêng <strong>AWS VPC trừ 5 địa chỉ</strong> trong mỗi subnet: network (<code>.0</code>), VPC router (<code>.1</code>), DNS (<code>.2</code>), dự phòng tương lai (<code>.3</code>) và broadcast (<code>.255</code> với <code>/24</code>).</p>
+<p>Trong luật firewall hay bảng route: <strong><code>/32</code></strong> (ví dụ <code>203.0.113.10/32</code>) chỉ <strong>đúng một địa chỉ IP cụ thể</strong> (như IP văn phòng). Ngược lại, <strong><code>0.0.0.0/0</code></strong> đại diện cho <strong>toàn bộ địa chỉ IPv4</strong> trên internet.</p>
+<h3 id="cac-dai-ia-chi-ipv4-ac-biet-can-thuoc">Các dải địa chỉ IPv4 đặc biệt cần thuộc</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Dải CIDR</th>
+<th style="text-align: left;">Phạm vi IP</th>
+<th style="text-align: left;">Mục đích</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>10.0.0.0/8</code></td>
+<td style="text-align: left;"><code>10.0.0.0</code> đến <code>10.255.255.255</code></td>
+<td style="text-align: left;">Private IPv4 (<strong>RFC 1918</strong>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>172.16.0.0/12</code></td>
+<td style="text-align: left;"><code>172.16.0.0</code> đến <code>172.31.255.255</code></td>
+<td style="text-align: left;">Private IPv4 (<strong>RFC 1918</strong>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>192.168.0.0/16</code></td>
+<td style="text-align: left;"><code>192.168.0.0</code> đến <code>192.168.255.255</code></td>
+<td style="text-align: left;">Private IPv4 (<strong>RFC 1918</strong>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>100.64.0.0/10</code></td>
+<td style="text-align: left;"><code>100.64.0.0</code> đến <code>100.127.255.255</code></td>
+<td style="text-align: left;"><strong>CGNAT</strong> Shared Address Space (RFC 6598; dùng bởi ISP, Tailscale, secondary CIDR cho Pod EKS)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>127.0.0.0/8</code></td>
+<td style="text-align: left;"><code>127.0.0.0</code> đến <code>127.255.255.255</code></td>
+<td style="text-align: left;">Loopback (chính máy cục bộ)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>169.254.0.0/16</code></td>
+<td style="text-align: left;"><code>169.254.0.0</code> đến <code>169.254.255.255</code></td>
+<td style="text-align: left;">Link-local (gồm cloud instance metadata <code>169.254.169.254</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>224.0.0.0/4</code></td>
+<td style="text-align: left;"><code>224.0.0.0</code> đến <code>239.255.255.255</code></td>
+<td style="text-align: left;">Multicast</td>
+</tr>
+</tbody>
+</table></div>
+<p>Giải thích nhanh tại sao <code>172.16.0.0/12</code> dừng ở <code>172.31.255.255</code>: <code>/12</code> cố định 8 bit của số <code>172</code> cộng 4 bit đầu của octet thứ hai. Số <code>16</code> ở nhị phân là <code>0001 0000</code>, nên 4 bit đầu cố định là <code>0001</code>, còn 4 bit sau chạy từ <code>0000</code> (0) đến <code>1111</code> (15). Do đó octet thứ hai chạy từ <code>16</code> đến <code>16 + 15 = 31</code>. VPC mặc định của AWS (<code>172.31.0.0/16</code>) nằm gọn trong dải này.</p>
+<h3 id="dhcp-arp-default-gateway-subnet-va-nat">DHCP, ARP, Default Gateway, Subnet và NAT</h3>
+<p>Khi một máy mới kết nối vào mạng:</p>
+<ol>
+<li><strong>DHCP</strong> (UDP port <code>67</code>/<code>68</code>) tự động cấp địa chỉ IP (có thời hạn gọi là lease), subnet mask, default gateway và DNS server theo 4 bước <strong>DORA</strong> (<strong>D</strong>iscover, <strong>O</strong>ffer, <strong>R</strong>equest, <strong>A</strong>ck). Trên AWS, thông tin này do VPC cấp qua DHCP option set.</li>
+<li>Khi gửi gói tin tới một IP đích, máy so sánh phần network của IP đích với subnet của chính mình:
+   - Ví dụ <code>10.0.1.10/24</code> và <code>10.0.2.10/24</code>: với <code>/24</code>, 3 octet đầu phải giống nhau (<code>10.0.1</code> khác <code>10.0.2</code>), nên chúng nằm ở <strong>hai subnet khác nhau</strong> và <strong>không thể nói chuyện trực tiếp</strong>, phải đi qua router. (Nếu cả hai cùng dùng <code>/16</code>, chúng đều thuộc <code>10.0.0.0/16</code> nên nói chuyện trực tiếp được.)</li>
+<li>Nếu đích <strong>cùng subnet</strong>, máy dùng <strong>ARP</strong> (Address Resolution Protocol) hỏi toàn mạng cục bộ: "Ai giữ IP <code>10.0.1.20</code>?" để lấy <strong>địa chỉ MAC</strong> của đích rồi gửi thẳng.</li>
+<li>Nếu đích <strong>khác subnet</strong>, máy gửi gói tới <strong>default gateway</strong> (router), và dùng ARP để tìm MAC của gateway đó.</li>
+</ol>
+<pre><code class="language-bash">$ ip route
+default via 10.0.1.1 dev eth0 proto dhcp
+10.0.1.0/24 dev eth0 proto kernel scope link src 10.0.1.10
+
+$ ip neigh
+10.0.1.1 dev eth0 lladdr 0a:1b:2c:3d:4e:5f REACHABLE
+10.0.1.20 dev eth0 lladdr 0a:9f:8e:7d:6c:5b REACHABLE
+</code></pre>
+<p>Đọc output: <code>ip route</code> cho thấy mọi traffic ngoài <code>10.0.1.0/24</code> đi qua gateway <code>10.0.1.1</code>. <code>ip neigh</code> hiển thị bảng ARP ánh xạ IP cùng subnet sang địa chỉ MAC (<code>lladdr</code>). Nếu cấu hình sai gateway, máy vẫn ping được các máy cùng subnet nhưng không ra ngoài được.</p>
+<p>Các máy dùng IP private RFC 1918 không được định tuyến trên internet. Để server trong private subnet tải bản vá hoặc gọi API bên ngoài mà không lộ ra internet, ta dùng <strong>NAT</strong> (ví dụ AWS <strong>NAT Gateway</strong>): NAT đổi IP nguồn của gói đi ra thành IP public dùng chung của NAT và ghi nhớ phiên kết nối để chuyển gói trả lời về đúng server. Các kết nối mới khởi tạo từ internet vào trong đều bị chặn vì không có trong bảng theo dõi của NAT.</p>
+<h3 id="mtu-va-loi-path-mtu-discovery">MTU và lỗi Path MTU Discovery</h3>
+<p><strong>MTU</strong> (Maximum Transmission Unit) là kích thước gói tối đa đi qua một đường truyền, mặc định của Ethernet là <strong>1500 byte</strong>. Khi traffic đi qua đường hầm VPN hoặc overlay network, các lớp header bọc thêm làm MTU thực tế nhỏ hơn (ví dụ 1400 byte).</p>
+<p>Bình thường router gửi thông điệp <strong>ICMP "Fragmentation Needed"</strong> báo cho máy gửi tự hạ kích thước gói (cơ chế <strong>Path MTU Discovery</strong>). Nhưng nếu firewall chặn ICMP này, bạn sẽ thấy triệu chứng đặc trưng: <strong>request nhỏ hoạt động bình thường, nhưng upload file lớn hoặc TLS handshake dài bị treo mãi mãi</strong>. Bạn kiểm tra bằng cách gửi gói ping bật cờ "không phân mảnh" (<code>-M do</code> trên Linux):</p>
+<pre><code class="language-bash"># 1472 byte payload + 20 byte IP header + 8 byte ICMP header = 1500 byte
+$ ping -c 2 -M do -s 1472 10.20.1.5
+ping: local error: message too long, mtu=1420
+</code></pre>
+<p>Đọc output: gói 1500 byte không đi qua được đường VPN vì MTU tối đa chỉ là <code>1420</code>. Cần mở ICMP Fragmentation Needed hoặc hạ MTU/TCP MSS trên tunnel.</p>
+<h2 id="3-tcp-udp-port-va-firewall">3. TCP, UDP, Port và Firewall</h2>
+<h3 id="so-sanh-tcp-va-udp">So sánh TCP và UDP</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">TCP (Transmission Control Protocol)</th>
+<th style="text-align: left;">UDP (User Datagram Protocol)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Kết nối</td>
+<td style="text-align: left;">Có thiết lập kết nối (<strong>3-way handshake</strong>).</td>
+<td style="text-align: left;">Không kết nối, gửi thẳng gói tin.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Độ tin cậy</td>
+<td style="text-align: left;">Đánh số thứ tự, xác nhận (ACK), gửi lại gói mất, điều khiển tắc nghẽn.</td>
+<td style="text-align: left;">Không bảo đảm gói tới nơi hay đúng thứ tự.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Tốc độ &amp; chi phí</td>
+<td style="text-align: left;">Chậm hơn một chút do bắt tay và ACK.</td>
+<td style="text-align: left;">Rất nhanh, header nhẹ (8 byte).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Bảo mật</td>
+<td style="text-align: left;"><strong>Không tự mã hóa</strong> (cần thêm TLS).</td>
+<td style="text-align: left;"><strong>Không tự mã hóa</strong> (cần DTLS hoặc QUIC).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Ứng dụng điển hình</td>
+<td style="text-align: left;">HTTP/HTTPS, SSH, PostgreSQL, MySQL, SMTP.</td>
+<td style="text-align: left;">DNS (truy vấn thường), NTP, video call, game.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="bat-tay-3-buoc-tcp-time_wait-va-loi-ket-noi">Bắt tay 3 bước TCP, <code>TIME_WAIT</code> và lỗi kết nối</h3>
+<p>Trước khi truyền dữ liệu, TCP thực hiện <strong>three-way handshake</strong>:</p>
+<pre><code class="language-text">Client                     Server
+  | -------- SYN -----------&gt; |  (1. Muốn kết nối, gửi số thứ tự ban đầu)
+  | &lt;------ SYN-ACK --------- |  (2. Đồng ý và gửi số thứ tự của server)
+  | -------- ACK -----------&gt; |  (3. Xác nhận; kết nối ESTABLISHED)
+</code></pre>
+<p>Đóng kết nối dùng cờ <strong><code>FIN</code></strong>. Bên nào <strong>chủ động đóng kết nối trước</strong> sẽ giữ socket ở trạng thái <strong><code>TIME_WAIT</code></strong> trong khoảng <strong>60 giây</strong> trên Linux (2 lần MSL) để tránh các gói tin đến muộn từ kết nối cũ lẫn vào kết nối mới dùng lại cùng cặp IP và port.</p>
+<pre><code class="language-bash">$ ss -tan | head -n 6
+State      Recv-Q Send-Q Local Address:Port  Peer Address:Port
+LISTEN     0      511    0.0.0.0:443         0.0.0.0:*
+ESTAB      0      0      10.0.1.10:443       10.0.1.50:53120
+TIME-WAIT  0      0      10.0.1.10:49210     10.0.2.15:5432
+</code></pre>
+<p>Đọc output: thấy vài nghìn dòng <code>TIME-WAIT</code> không phải là lỗi treo hay cần restart app, mà là dấu hiệu app đang mở rồi đóng quá nhiều kết nối ngắn hạn tới backend/DB. Cách sửa đúng là bật <strong>HTTP keep-alive</strong> hoặc dùng <strong>connection pooling</strong>.</p>
+<p>Phân biệt hai lỗi mạng quan trọng nhất khi gọi <code>curl</code> hoặc <code>nc</code>:</p>
+<ul>
+<li><strong><code>Connection refused</code></strong> (trả lỗi <strong>ngay lập tức</strong>): gói <code>SYN</code> đã tới được máy đích, nhưng không có tiến trình nào đang lắng nghe port đó, nên máy đích trả về cờ <strong><code>RST</code></strong>. Kiểm tra app có chạy không, có lắng nghe đúng port và bind <code>0.0.0.0</code> không.</li>
+<li><strong><code>Connection timed out</code></strong> (treo nhiều giây rồi mới báo lỗi): không nhận được phản hồi nào. Gói tin đã bị <strong>firewall, Security Group hoặc NACL âm thầm drop</strong>, hoặc bảng route đi sai hướng.</li>
+<li>Tương tự, nếu <code>ping server</code> timeout nhưng <code>curl http://server</code> vẫn chạy tốt: <code>ping</code> dùng <strong>ICMP</strong>, còn <code>curl</code> dùng <strong>TCP 80</strong>. Nhiều firewall (và AWS Security Group mặc định) chặn ICMP nhưng mở TCP 80, nên <code>ping</code> thất bại không đồng nghĩa server chết.</li>
+</ul>
+<h3 id="port-ac-quyen-va-firewall-stateful-vs-stateless">Port đặc quyền và Firewall Stateful vs Stateless</h3>
+<p>Trên Linux, các port từ <strong><code>0</code> đến <code>1023</code></strong> là <strong>privileged ports</strong>. User thường cố bind vào port 80 sẽ gặp lỗi <code>Permission denied</code> (khác với <code>Address already in use</code> khi một tiến trình khác đang chiếm port đó). Ba cách xử lý chuẩn: chạy app ở port cao (như <code>8080</code>) phía sau reverse proxy hoặc load balancer, cấp Linux capability <code>CAP_NET_BIND_SERVICE</code> cho binary, hoặc dùng systemd socket activation.</p>
+<p>Phân biệt hai loại firewall trên cloud:</p>
+<ul>
+<li><strong>Stateful firewall</strong> (ví dụ <strong>AWS Security Group</strong>): ghi nhớ trạng thái từng kết nối (<strong>connection tracking</strong>). Khi bạn mở chiều vào (inbound) TCP <code>443</code>, gói trả lời đi ra (outbound) về phía client <strong>tự động được cho phép</strong> mà không cần viết thêm luật chiều về.</li>
+<li><strong>Stateless firewall</strong> (ví dụ <strong>AWS NACL</strong>): kiểm tra từng gói tin độc lập, không nhớ kết nối. Khi mở inbound TCP <code>443</code>, bạn <strong>bắt buộc</strong> phải mở thêm outbound cho dải <strong>ephemeral ports</strong> (<code>1024-65535</code>) để gói trả lời quay về client được.</li>
+</ul>
+<h2 id="4-dns-va-cach-linux-phan-giai-ten-mien">4. DNS và cách Linux phân giải tên miền</h2>
+<p><strong>DNS</strong> (Domain Name System) là danh bạ dịch tên miền (<code>api.example.com</code>) thành địa chỉ IP. DNS dùng <strong>port 53</strong> trên <strong>cả UDP và TCP</strong>:</p>
+<ul>
+<li><strong>UDP 53</strong>: dùng cho phần lớn truy vấn thông thường vì nhanh, không cần bắt tay.</li>
+<li><strong>TCP 53</strong>: dùng khi phản hồi lớn bị cắt cụt (như bản ghi DNSSEC hoặc quá nhiều record) và khi chuyển cả zone (<strong>AXFR</strong>). Firewall luôn cần mở port 53 cho cả UDP và TCP. (Lưu ý: DNS over TLS dùng TCP port <code>853</code>.)</li>
+</ul>
+<h3 id="recursive-resolver-vs-authoritative-server">Recursive Resolver vs Authoritative Server</h3>
+<p>Khi máy bạn tra <code>api.example.com</code>, quá trình diễn ra theo chuỗi:</p>
+<pre><code class="language-text">Client --&gt; Recursive Resolver (8.8.8.8 / VPC DNS)
+               |--- 1. Hỏi Root (.)         --&gt; &quot;Hỏi .com ở đây&quot;
+               |--- 2. Hỏi TLD (.com)       --&gt; &quot;Hỏi NS của example.com ở Route 53&quot;
+               +--- 3. Hỏi Authoritative NS --&gt; &quot;api.example.com = 203.0.113.50 (TTL 300s)&quot;
+           &lt;-- Trả IP và cache trong 300 giây
+</code></pre>
+<ul>
+<li><strong>Recursive DNS resolver</strong> (như <code>8.8.8.8</code> hoặc resolver của VPC): đi hỏi thay cho client qua các cấp và <strong>cache</strong> kết quả theo <strong>TTL</strong> (Time To Live, tính bằng giây).</li>
+<li><strong>Authoritative DNS server</strong> (như AWS Route 53 hoặc Cloudflare DNS): nơi lưu giữ <strong>bản ghi gốc</strong> của domain (zone).</li>
+</ul>
+<p><strong>TTL của DNS</strong> quyết định resolver được giữ bản ghi trong cache bao lâu trước khi hỏi lại (hoàn toàn khác với TTL số hop của gói IP). Trước khi chuyển đổi hệ thống sang IP mới (cutover), DevOps thường <strong>hạ TTL xuống thấp</strong> (ví dụ <code>60</code> giây) trước vài giờ để khi đổi IP, người dùng nhận IP mới nhanh hơn.</p>
+<h3 id="cac-loai-ban-ghi-dns-quan-trong-va-gioi-han-cname-o-apex">Các loại bản ghi DNS quan trọng và giới hạn CNAME ở Apex</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Bản ghi</th>
+<th style="text-align: left;">Ánh xạ / Công dụng</th>
+<th style="text-align: left;">Ví dụ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>A</code></td>
+<td style="text-align: left;">Tên miền -&gt; địa chỉ <strong>IPv4</strong> (32-bit)</td>
+<td style="text-align: left;"><code>api.example.com -&gt; 203.0.113.50</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>AAAA</code></td>
+<td style="text-align: left;">Tên miền -&gt; địa chỉ <strong>IPv6</strong> (128-bit)</td>
+<td style="text-align: left;"><code>api.example.com -&gt; 2001:db8::1</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>CNAME</code></td>
+<td style="text-align: left;">Bí danh (alias) trỏ từ tên miền này sang tên miền khác</td>
+<td style="text-align: left;"><code>www.example.com -&gt; example.com</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>PTR</code></td>
+<td style="text-align: left;"><strong>Reverse DNS</strong>: địa chỉ IP -&gt; tên miền (<code>dig -x 8.8.8.8</code>), mail server dùng chống spam</td>
+<td style="text-align: left;"><code>8.8.8.8 -&gt; dns.google.</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>TXT</code></td>
+<td style="text-align: left;">Chuỗi văn bản tự do: xác minh quyền sở hữu domain, <strong>SPF, DKIM, DMARC</strong></td>
+<td style="text-align: left;"><code>"v=spf1 include:_spf... ~all"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>MX</code></td>
+<td style="text-align: left;">Chỉ định mail server và độ ưu tiên cho domain</td>
+<td style="text-align: left;"><code>10 mail.example.com.</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>NS</code> / <code>SOA</code></td>
+<td style="text-align: left;">Danh sách authoritative nameserver (<code>NS</code>) và thông tin quản trị zone (<code>SOA</code>)</td>
+<td style="text-align: left;">Bắt buộc có tại zone apex</td>
+</tr>
+</tbody>
+</table></div>
+<p>Tại sao chuẩn DNS <strong>cấm đặt <code>CNAME</code> tại zone apex</strong> (tên gốc <code>example.com</code>)? Theo RFC, một tên đã có bản ghi <code>CNAME</code> thì <strong>không được tồn tại song song với bất kỳ bản ghi nào khác</strong>. Nhưng zone apex bắt buộc phải có <code>SOA</code> và <code>NS</code>. Giải pháp thực tế là dùng bản ghi đặc biệt của nhà cung cấp DNS như <strong>AWS Route 53 Alias</strong>, <strong>ANAME</strong>, hoặc <strong>CNAME flattening</strong>.</p>
+<h3 id="tra-cuu-dns-va-thu-tu-etchosts-vs-etcresolvconf">Tra cứu DNS và thứ tự <code>/etc/hosts</code> vs <code>/etc/resolv.conf</code></h3>
+<pre><code class="language-bash"># Hỏi trực tiếp DNS server 8.8.8.8 và chỉ in kết quả gọn (+short)
+$ dig @8.8.8.8 +short example.com
+93.184.215.14
+
+# Kiểm tra đúng cách ứng dụng trên Linux phân giải tên (tôn trọng /etc/hosts)
+$ getent hosts api.internal
+10.0.5.5        api.internal
+</code></pre>
+<p>Đọc output: <code>dig @8.8.8.8 +short</code> bỏ qua resolver mặc định của máy, rất tiện để so sánh DNS nội bộ với DNS public.</p>
+<p>Trên Linux, thứ tự phân giải tên của ứng dụng nằm trong <code>/etc/nsswitch.conf</code>, mặc định là <code>hosts: files dns</code>: hệ thống đọc <strong><code>/etc/hosts</code> trước</strong> (có hiệu lực ngay, không cần reboot, chỉ ảnh hưởng riêng máy đó), không thấy mới hỏi DNS server khai báo trong <strong><code>/etc/resolv.conf</code></strong>. File <code>/etc/resolv.conf</code> chứa các dòng <code>nameserver &lt;IP&gt;</code>, <code>search &lt;domain&gt;</code> và <code>options ndots:5</code> (rất phổ biến trong Kubernetes; trên nhiều bản Linux file này do <code>systemd-resolved</code> hoặc NetworkManager tự quản lý). Lưu ý quan trọng: <code>dig</code> và <code>nslookup</code> hỏi thẳng DNS và <strong>bỏ qua <code>/etc/hosts</code></strong>, nên hãy dùng <code>getent hosts &lt;name&gt;</code> để kiểm tra đúng thứ ứng dụng đang thấy.</p>
+<h2 id="5-tls-sni-va-mtls">5. TLS, SNI và mTLS</h2>
+<p><strong>TLS</strong> (Transport Layer Security) chạy bên trên TCP để mã hóa dữ liệu và xác thực danh tính máy chủ (HTTP + TLS = HTTPS).</p>
+<p>Trong <strong>TLS handshake</strong>, client nhận chứng chỉ X.509 từ server và kiểm tra <strong>3 điều bắt buộc</strong>:</p>
+<ol>
+<li><strong>Chuỗi tin cậy (CA chain)</strong>: chứng chỉ được ký bởi một <strong>Certificate Authority (CA)</strong> nằm trong truststore của máy client.</li>
+<li><strong>Thời hạn</strong>: ngày giờ hiện tại nằm giữa <code>notBefore</code> và <code>notAfter</code>. (Vì vậy đồng bộ giờ bằng <strong>NTP trên UDP port 123</strong>, kiểm tra bằng <code>chronyc tracking</code> hoặc <code>timedatectl</code>, là cực kỳ quan trọng.)</li>
+<li><strong>Tên miền khớp</strong>: hostname mà client đang truy cập khớp với trường <strong>SAN</strong> (Subject Alternative Name) trong chứng chỉ.</li>
+</ol>
+<h3 id="sni-va-mtls">SNI và mTLS</h3>
+<ul>
+<li><strong>SNI (Server Name Indication)</strong>: một IP (như của load balancer) thường phục vụ hàng chục tên miền khác nhau. Để server biết gửi chứng chỉ nào ngay từ đầu handshake, client gửi tên miền trong gói <strong><code>ClientHello</code></strong> (mặc định dạng không mã hóa; mã hóa SNI là tính năng riêng gọi là ECH). Khi kiểm tra bằng <code>openssl s_client</code>, luôn truyền <code>-servername &lt;domain&gt;</code> để không nhận nhầm chứng chỉ mặc định.</li>
+<li><strong>mTLS (Mutual TLS)</strong>: trong TLS thường, chỉ server xuất trình chứng chỉ cho client kiểm tra. Trong <strong>mTLS</strong>, <strong>client cũng xuất trình chứng chỉ</strong> để server xác thực ngược lại với CA mà server tin. mTLS không mã hóa hai lần; nó bổ sung xác thực hai chiều, rất phổ biến trong service mesh (như Istio) và kết nối API giữa các hệ thống đối tác.</li>
+</ul>
+<h2 id="6-http-ma-trang-thai-http2-websocket-va-cors">6. HTTP, Mã trạng thái, HTTP/2, WebSocket và CORS</h2>
+<h3 id="phuong-thuc-http-va-idempotency">Phương thức HTTP và Idempotency</h3>
+<p>Một phương thức HTTP là <strong>idempotent</strong> khi gửi cùng một request nhiều lần cho ra <strong>cùng một trạng thái cuối cùng</strong> như gửi một lần:</p>
+<ul>
+<li><strong>Idempotent</strong>: <code>GET</code>, <code>HEAD</code>, <code>PUT</code> (ghi đè toàn bộ tài nguyên bằng cùng dữ liệu), <code>DELETE</code>.</li>
+<li><strong>Không idempotent</strong>: <code>POST</code> (mỗi lần gọi thường tạo thêm bản ghi mới). Nếu client tự động retry một request <code>POST</code> thanh toán bị timeout mà không dùng <strong>idempotency key</strong>, khách hàng có thể bị trừ tiền hai lần. <code>PATCH</code> không được chuẩn đảm bảo idempotent (tùy nội dung cập nhật).</li>
+</ul>
+<h3 id="cac-ma-trang-thai-http-hay-gap-khi-van-hanh">Các mã trạng thái HTTP hay gặp khi vận hành</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mã</th>
+<th style="text-align: left;">Tên</th>
+<th style="text-align: left;">Ý nghĩa chính xác và cách phân biệt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>301</code></td>
+<td style="text-align: left;">Moved Permanently</td>
+<td style="text-align: left;">Chuyển hướng <strong>vĩnh viễn</strong>, trình duyệt và công cụ tìm kiếm <strong>cache mạnh</strong> (nhầm 301 rất khó gỡ).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>302</code></td>
+<td style="text-align: left;">Found</td>
+<td style="text-align: left;">Chuyển hướng <strong>tạm thời</strong>, không cache lâu (dùng khi chuyển sang trang login). Muốn giữ nguyên method/body POST dùng <code>307</code>/<code>308</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>401</code></td>
+<td style="text-align: left;">Unauthorized</td>
+<td style="text-align: left;"><strong>Chưa xác thực</strong> (thiếu token, sai hoặc hết hạn credentials). Đăng nhập lại để sửa.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>403</code></td>
+<td style="text-align: left;">Forbidden</td>
+<td style="text-align: left;"><strong>Đã xác thực nhưng không đủ quyền</strong> (IAM, RBAC, S3 policy). Đăng nhập lại không giúp gì, phải cấp thêm quyền.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>429</code></td>
+<td style="text-align: left;">Too Many Requests</td>
+<td style="text-align: left;">Client vượt <strong>rate limit / quota</strong>. Phải đọc header <code>Retry-After</code> và retry với backoff. (Payload quá lớn là <code>413</code>.)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>502</code></td>
+<td style="text-align: left;">Bad Gateway</td>
+<td style="text-align: left;">Proxy/LB đã gọi tới backend nhưng nhận phản hồi hỏng hoặc bị đóng kết nối đột ngột (app crash, sai target port, lệch keep-alive).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>503</code></td>
+<td style="text-align: left;">Service Unavailable</td>
+<td style="text-align: left;">Tạm thời không phục vụ được: <strong>không có backend healthy</strong>, quá tải hoặc bảo trì (có thể kèm <code>Retry-After</code>).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>504</code></td>
+<td style="text-align: left;">Gateway Timeout</td>
+<td style="text-align: left;">Backend <strong>có nhận kết nối</strong> nhưng xử lý <strong>quá chậm</strong>, vượt timeout của proxy/LB (ví dụ query DB nặng).</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="http2-websocket-va-cors">HTTP/2, WebSocket và CORS</h3>
+<ul>
+<li><strong>HTTP/2 và HTTP/3</strong>: HTTP/1.1 chỉ xử lý tuần tự từng request trên một kết nối TCP, nên trình duyệt phải mở nhiều kết nối song song. <strong>HTTP/2</strong> chạy trên TCP nhưng hỗ trợ <strong>multiplexing</strong> (ghép nhiều request/response đồng thời trên <strong>cùng một kết nối TCP</strong>) và nén header. <strong>HTTP/3</strong> chuyển sang chạy trên giao thức <strong>QUIC (nền UDP)</strong>.</li>
+<li><strong>WebSocket và Idle Timeout</strong>: kết nối WebSocket mở lâu nhưng có lúc không trao đổi dữ liệu. Load balancer (như AWS ALB mặc định <strong>60 giây</strong>) sẽ cắt các kết nối nhàn rỗi vượt <strong>idle timeout</strong>. Cách khắc phục: tăng idle timeout trên LB, hoặc cho ứng dụng gửi khung <code>ping</code>/<code>pong</code> định kỳ ngắn hơn 60 giây.</li>
+<li><strong>CORS (Cross-Origin Resource Sharing)</strong>: là cơ chế bảo vệ được <strong>trình duyệt thực thi</strong>, không phải firewall trên server. Khi JavaScript từ <code>app.example.com</code> gọi <code>api.other.com</code>, trình duyệt yêu cầu API trả header cho phép (<code>Access-Control-Allow-Origin</code>) và có thể gửi trước một request <code>OPTIONS</code> (<strong>preflight</strong>). Vì CORS chỉ chạy ở trình duyệt, cùng request đó gọi bằng <code>curl</code> sẽ vẫn thành công bình thường.</li>
+</ul>
+<h2 id="7-load-balancer-forwardreverse-proxy-va-cdn">7. Load Balancer, Forward/Reverse Proxy và CDN</h2>
+<h3 id="load-balancer-l4-vs-l7-va-sticky-sessions">Load Balancer L4 vs L7 và Sticky Sessions</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">Layer 4 LB (ví dụ AWS NLB)</th>
+<th style="text-align: left;">Layer 7 LB (ví dụ AWS ALB, Nginx Ingress)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Dữ liệu nhìn thấy</td>
+<td style="text-align: left;">Chỉ <strong>IP và port</strong> (TCP/UDP).</td>
+<td style="text-align: left;">Đọc được <strong>HTTP</strong>: host, URL path, header, cookie.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Thế mạnh</td>
+<td style="text-align: left;">Siêu nhanh, độ trễ rất thấp, chịu tải lớn, hỗ trợ cả UDP.</td>
+<td style="text-align: left;">Định tuyến thông minh (<code>/api</code> sang service A, <code>/img</code> sang B), làm <strong>TLS termination</strong>, gắn WAF.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Một lỗi phổ biến khi dựng LB là <strong>tất cả target đều bị đánh dấu <code>unhealthy</code></strong> dù <code>curl localhost</code> ngay trên server chạy tốt. Ba nguyên nhân chiếm hầu hết các ca: (1) cấu hình sai đường dẫn health check (ví dụ <code>/health</code>), sai port hoặc sai mã HTTP kỳ vọng (app trả <code>302</code> thay vì <code>200</code>), (2) Security Group của target chưa cho phép traffic từ LB, (3) app chỉ bind <code>127.0.0.1</code> thay vì <code>0.0.0.0</code>.</p>
+<p><strong>Sticky sessions (session affinity)</strong> dùng cookie để LB luôn chuyển cùng một client về đúng một backend server (cần thiết nếu app lưu phiên đăng nhập trong RAM cục bộ). Nhược điểm lớn là tải phân bổ không đều và mất phiên khi server đó chết. Thiết kế tốt hơn là giữ app <strong>stateless</strong> và lưu session tập trung trong Redis hoặc database.</p>
+<h3 id="forward-proxy-reverse-proxy-no_proxy-va-cdn">Forward Proxy, Reverse Proxy, <code>NO_PROXY</code> và CDN</h3>
+<ul>
+<li><strong>Forward proxy</strong>: đứng về phía <strong>client</strong> để đại diện client đi ra internet (ví dụ proxy mạng công ty, cấu hình qua <code>HTTP_PROXY</code> và <code>HTTPS_PROXY</code>). Trong mạng có forward proxy, khi runner CI cần gọi cả internet lẫn service nội bộ, bạn phải khai báo <strong><code>NO_PROXY</code></strong> (ví dụ <code>NO_PROXY=.internal,10.0.0.0/8,localhost</code>) để traffic nội bộ đi thẳng mà không bị đẩy ra proxy ngoài.</li>
+<li><strong>Reverse proxy</strong>: đứng trước <strong>server</strong> để nhận request thay server (ví dụ Nginx, HAProxy, ALB, API Gateway), thực hiện TLS termination, cân bằng tải và caching. Client chỉ thấy địa chỉ của reverse proxy.</li>
+<li><strong>CDN (Content Delivery Network)</strong> như CloudFront hay Cloudflare đặt các máy chủ biên (<strong>edge</strong>) gần người dùng trên toàn cầu để cache nội dung tĩnh (ảnh, JS, CSS). Lợi ích chính: giảm độ trễ tải trang, giảm tải cho origin server và phụ giúp hấp thụ DDoS. Thời gian cache do header <code>Cache-Control</code> điều khiển; khi cập nhật file cần thực hiện cache invalidation.</li>
+</ul>
+<h2 id="8-con-so-va-port-mac-inh-can-nho">8. Con số và port mặc định cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Dịch vụ / Giao thức</th>
+<th style="text-align: left;">Port mặc định</th>
+<th style="text-align: left;">Giao thức</th>
+<th style="text-align: left;">Ghi chú vận hành</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">FTP</td>
+<td style="text-align: left;"><code>21</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Truyền file cũ (không mã hóa)</td>
+</tr>
+<tr>
+<td style="text-align: left;">SSH / SFTP</td>
+<td style="text-align: left;"><code>22</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Truy cập điều khiển từ xa an toàn</td>
+</tr>
+<tr>
+<td style="text-align: left;">SMTP</td>
+<td style="text-align: left;"><code>25</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Chuyển tiếp email giữa các mail server</td>
+</tr>
+<tr>
+<td style="text-align: left;">DNS</td>
+<td style="text-align: left;"><code>53</code></td>
+<td style="text-align: left;"><strong>UDP &amp; TCP</strong></td>
+<td style="text-align: left;">UDP cho truy vấn thường, TCP cho gói lớn/AXFR</td>
+</tr>
+<tr>
+<td style="text-align: left;">DHCP</td>
+<td style="text-align: left;"><code>67</code> / <code>68</code></td>
+<td style="text-align: left;">UDP</td>
+<td style="text-align: left;">Cấp phát IP động (DORA)</td>
+</tr>
+<tr>
+<td style="text-align: left;">HTTP / HTTPS</td>
+<td style="text-align: left;"><code>80</code> / <code>443</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Web không mã hóa / Web có TLS</td>
+</tr>
+<tr>
+<td style="text-align: left;">NTP</td>
+<td style="text-align: left;"><code>123</code></td>
+<td style="text-align: left;"><strong>UDP</strong></td>
+<td style="text-align: left;">Đồng bộ thời gian hệ thống</td>
+</tr>
+<tr>
+<td style="text-align: left;">MS SQL / Oracle</td>
+<td style="text-align: left;"><code>1433</code> / <code>1521</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Cơ sở dữ liệu thương mại</td>
+</tr>
+<tr>
+<td style="text-align: left;">Grafana</td>
+<td style="text-align: left;"><code>3000</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Giao diện dashboard</td>
+</tr>
+<tr>
+<td style="text-align: left;">MySQL</td>
+<td style="text-align: left;"><code>3306</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Cơ sở dữ liệu MySQL / MariaDB</td>
+</tr>
+<tr>
+<td style="text-align: left;">RDP</td>
+<td style="text-align: left;"><code>3389</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Remote Desktop của Windows</td>
+</tr>
+<tr>
+<td style="text-align: left;">PostgreSQL</td>
+<td style="text-align: left;"><code>5432</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Cơ sở dữ liệu PostgreSQL</td>
+</tr>
+<tr>
+<td style="text-align: left;">Redis</td>
+<td style="text-align: left;"><code>6379</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">In-memory cache / store</td>
+</tr>
+<tr>
+<td style="text-align: left;">Kubernetes API Server</td>
+<td style="text-align: left;"><code>6443</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Cổng điều khiển cluster K8s</td>
+</tr>
+<tr>
+<td style="text-align: left;">Jenkins / Tomcat</td>
+<td style="text-align: left;"><code>8080</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Cổng web ứng dụng phổ biến</td>
+</tr>
+<tr>
+<td style="text-align: left;">HashiCorp Vault</td>
+<td style="text-align: left;"><code>8200</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Quản lý secrets</td>
+</tr>
+<tr>
+<td style="text-align: left;">Prometheus / Alertmanager</td>
+<td style="text-align: left;"><code>9090</code> / <code>9093</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Thu thập metric / cảnh báo (<code>node-exporter</code>: <code>9100</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;">MongoDB</td>
+<td style="text-align: left;"><code>27017</code></td>
+<td style="text-align: left;">TCP</td>
+<td style="text-align: left;">Cơ sở dữ liệu NoSQL</td>
+</tr>
+</tbody>
+</table></div>
+<p>Các thông số mạng cơ bản khác:
+- <strong>MTU Ethernet mặc định</strong>: <code>1500</code> byte.
+- <strong>Port đặc quyền Linux</strong>: <code>0</code> đến <code>1023</code>. <strong>Ephemeral ports</strong>: thường <code>1024-65535</code> (trên Linux hiện đại mặc định <code>32768-60999</code>).
+- <strong>Idle timeout mặc định AWS ALB</strong>: <code>60</code> giây. <strong>TIME_WAIT trên Linux</strong>: ~<code>60</code> giây.</p>
+<h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
+<h3 id="bo-3-cong-cu-debug-mang-can-thuoc-curl-traceroute-tcpdump">Bộ 3 công cụ debug mạng cần thuộc: <code>curl</code>, <code>traceroute</code>, <code>tcpdump</code></h3>
+<pre><code class="language-bash"># 1. curl -I: gửi request HEAD, chỉ xem response header (-v chi tiết TLS, -L theo redirect, -k bỏ kiểm tra cert khi debug, -o lưu file)
+$ curl -I https://example.com
+HTTP/2 200
+content-type: text/html; charset=UTF-8
+cache-control: max-age=604800
+
+# 2. traceroute: dò từng router hop bằng cách tăng IP TTL từ 1, 2, 3...
+$ traceroute -n 1.1.1.1
+ 1  10.0.1.1   0.812 ms  0.790 ms  0.761 ms
+ 2  * * *
+ 3  1.1.1.1    8.410 ms  8.392 ms  8.380 ms
+
+# 3. tcpdump: bắt gói tin trực tiếp trên interface (-w cap.pcap để mở trong Wireshark)
+$ sudo tcpdump -ni any host 10.0.1.5 and port 5432
+09:41:10.102 IP 10.0.1.10.51234 &gt; 10.0.1.5.5432: Flags [S], seq 192837
+09:41:11.105 IP 10.0.1.10.51234 &gt; 10.0.1.5.5432: Flags [S], seq 192837
+</code></pre>
+<p>Đọc output:
+- Với <code>traceroute</code>, mỗi hop giảm IP TTL đi 1; khi TTL về 0, router trả về <strong>ICMP Time Exceeded</strong> để lộ IP của nó. Dòng <code>* * *</code> ở hop 2 chỉ nghĩa là router đó không trả lời ICMP, đường truyền vẫn thông tới hop 3.
+- Với <code>tcpdump</code>, thấy máy mình gửi <code>Flags [S]</code> (SYN) lặp lại nhiều lần mà không hề có <code>[S.]</code> (SYN-ACK) trả về là bằng chứng chắc chắn gói bị drop trên đường đi hoặc bị firewall/Security Group của đích chặn.</p>
+<h3 id="cac-tinh-huong-su-co-thuong-gap">Các tình huống sự cố thường gặp</h3>
+<ol>
+<li><strong>Web trả <code>502</code> vs <code>504</code> vs <code>503</code></strong>: kiểm tra access log của reverse proxy/ALB và log backend. <code>502</code> kiểm tra app crash hoặc sai port; <code>504</code> kiểm tra query DB chậm hoặc timeout proxy quá ngắn; <code>503</code> kiểm tra trạng thái Target Group health check.</li>
+<li><strong>Gọi service nội bộ trong CI bị timeout hoặc <code>403</code> từ proxy</strong>: chạy <code>env | grep -i proxy</code>. Nếu có <code>HTTP_PROXY</code> mà thiếu domain/CIDR nội bộ trong <code>NO_PROXY</code>, request đang bị đẩy ra proxy ngoài.</li>
+<li><strong>DNS đã đổi IP nhưng người dùng vẫn vào server cũ</strong>: chạy <code>dig +noall +answer &lt;domain&gt;</code> hỏi cả authoritative NS lẫn resolver <code>8.8.8.8</code> để kiểm tra TTL cũ còn bao nhiêu giây trong cache.</li>
+<li><strong>TLS lỗi <code>SSL certificate problem</code> hoặc sai tên miền</strong>: chạy <code>openssl s_client -connect &lt;host&gt;:443 -servername &lt;host&gt;</code> xem chứng chỉ trả về có đúng SAN, đủ chuỗi intermediate CA và chưa hết hạn không; đồng thời kiểm tra đồng hồ máy bằng <code>timedatectl</code>.</li>
+</ol>
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-explain-what-happens-step-by-step-when-you-run-curl-httpsapiexamplecomhealth">Q: Explain what happens step by step when you run <code>curl https://api.example.com/health</code>?</h3>
+<p>Đầu tiên hệ thống phân giải tên miền (<code>/etc/hosts</code> rồi DNS qua <code>/etc/resolv.conf</code>). Tiếp theo kiểm tra bảng route xem IP đích cùng subnet hay qua default gateway (dùng ARP tìm MAC). Sau đó thực hiện TCP 3-way handshake (<code>SYN</code>, <code>SYN-ACK</code>, <code>ACK</code>) tới port 443, rồi TLS handshake (gửi SNI, kiểm tra CA chain, hạn dùng và SAN). Cuối cùng mới gửi HTTP <code>GET /health</code> và nhận phản hồi.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> First, the host resolves <code>api.example.com</code> using <code>/etc/hosts</code> and then DNS. Next, it checks its routing table, uses ARP to reach the default gateway, and completes a TCP three-way handshake on port 443. Then it performs a TLS handshake with SNI, verifying the server certificate's CA chain, validity dates, and hostname before sending the encrypted HTTP GET request.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-connection-refused-and-connection-timed-out">Q: What is the difference between "Connection refused" and "Connection timed out"?</h3>
+<p><code>Connection refused</code> báo lỗi ngay vì gói SYN tới được máy đích nhưng không có process nào nghe trên port đó (máy trả về TCP RST). <code>Connection timed out</code> treo rồi mới báo lỗi vì gói bị firewall/Security Group drop hoặc đi sai route nên không có phản hồi nào.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> "Connection refused" happens immediately because the packet reached the destination host, but nothing is listening on that port so the host replies with a TCP RST. "Connection timed out" means no reply came back at all, which usually points to a firewall, security group, or bad route dropping the packets.</p>
+</blockquote>
+<h3 id="q-why-can-you-not-put-a-cname-record-at-the-dns-zone-apex-like-examplecom">Q: Why can you not put a CNAME record at the DNS zone apex like <code>example.com</code>?</h3>
+<p>Theo chuẩn DNS, bản ghi <code>CNAME</code> không được tồn tại cùng bất kỳ bản ghi nào khác tại cùng một tên. Tuy nhiên zone apex bắt buộc phải có bản ghi <code>NS</code> và <code>SOA</code>. Do đó cần dùng giải pháp thay thế như Route 53 Alias hoặc CNAME flattening.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> DNS standards forbid a CNAME record from coexisting with any other record at the same name, and a zone apex must have NS and SOA records. To point an apex domain to a load balancer or CDN, you use provider features like AWS Route 53 Alias records or CNAME flattening.</p>
+</blockquote>
+<h3 id="q-how-many-usable-ip-addresses-are-in-a-24-subnet-normally-and-on-aws-vpc">Q: How many usable IP addresses are in a <code>/24</code> subnet normally, and on AWS VPC?</h3>
+<p><code>/24</code> còn <code>32 - 24 = 8</code> bit host, tổng <code>2^8 = 256</code> địa chỉ. Mạng thường trừ 2 (network và broadcast) còn <code>254</code>. AWS VPC trừ 5 (network, router <code>.1</code>, DNS <code>.2</code>, dự phòng <code>.3</code> và broadcast) nên còn <code>251</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A <code>/24</code> subnet has 8 host bits, giving 256 total IP addresses. Standard networks reserve 2 for the network and broadcast addresses, leaving 254 usable IPs, while an AWS VPC subnet reserves 5 addresses and leaves 251 usable IPs.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-http-401-and-403-and-between-502-503-and-504">Q: What is the difference between HTTP 401 and 403, and between 502, 503, and 504?</h3>
+<p><code>401</code> là chưa xác thực (thiếu hoặc sai token), <code>403</code> là đã xác thực nhưng không đủ quyền. <code>502</code> là backend trả lời lỗi hoặc đóng kết nối đột ngột, <code>503</code> là không có backend healthy hoặc quá tải, <code>504</code> là backend nhận kết nối nhưng trả lời quá chậm vượt timeout của proxy/LB.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> HTTP 401 means the client is unauthenticated, while 403 means the client is authenticated but lacks permission. On the server side, 502 means the upstream sent a bad response or closed the connection, 503 means no healthy backends are available, and 504 means the backend did not answer before the proxy's timeout expired.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-a-layer-4-and-a-layer-7-load-balancer">Q: What is the difference between a Layer 4 and a Layer 7 load balancer?</h3>
+<p>L4 LB (như NLB) chỉ nhìn IP và port ở tầng Transport, chuyển tiếp TCP/UDP với độ trễ cực thấp. L7 LB (như ALB, Ingress) đọc được nội dung HTTP như host, URL path, header, cookie và thường thực hiện TLS termination.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A Layer 4 load balancer routes traffic based only on IP address and TCP or UDP port, offering very low latency. A Layer 7 load balancer understands HTTP, so it can route by host, URL path, or headers and commonly handles TLS termination.</p>
+</blockquote>
+<h3 id="q-why-does-an-aws-security-group-work-without-an-explicit-return-rule-while-a-nacl-requires-one">Q: Why does an AWS Security Group work without an explicit return rule, while a NACL requires one?</h3>
+<p>Security Group là firewall stateful, tự theo dõi các kết nối đã cho phép nên traffic chiều về đi qua tự động. NACL là firewall stateless, đánh giá từng gói độc lập nên phải mở rõ chiều về cho dải ephemeral ports (<code>1024-65535</code>).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> An AWS Security Group is stateful, meaning it tracks active connections and automatically permits return traffic. A NACL is stateless, so you must explicitly allow outbound traffic to ephemeral ports (<code>1024-65535</code>) for responses to reach the client.</p>
+</blockquote>
+<h3 id="q-you-see-thousands-of-time_wait-sockets-in-ss-tan-is-that-a-bug-and-how-do-you-reduce-it">Q: You see thousands of <code>TIME_WAIT</code> sockets in <code>ss -tan</code>. Is that a bug, and how do you reduce it?</h3>
+<p><code>TIME_WAIT</code> là trạng thái bình thường của kết nối đã đóng (giữ khoảng 60 giây trên Linux để tránh gói đến muộn làm nhiễu kết nối mới). Quá nhiều <code>TIME_WAIT</code> cho thấy app mở và đóng kết nối liên tục; cách sửa chuẩn là bật HTTP keep-alive hoặc dùng connection pool.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>TIME_WAIT</code> is normal: the side that closed a TCP connection holds the socket briefly so delayed packets do not interfere with a new connection. Seeing thousands of them usually means the application opens and closes short-lived connections rapidly, and the proper fix is enabling HTTP keep-alive or connection pooling.</p>
+</blockquote>
+<h3 id="q-small-http-requests-over-a-vpn-work-fine-but-large-file-uploads-hang-what-could-cause-this">Q: Small HTTP requests over a VPN work fine, but large file uploads hang. What could cause this?</h3>
+<p>Đây là triệu chứng điển hình của lệch <strong>MTU</strong> kết hợp với việc firewall chặn thông điệp ICMP "Fragmentation Needed" khiến Path MTU Discovery hỏng. Gói nhỏ lọt qua được còn gói lớn bị rớt im lặng. Kiểm tra bằng <code>ping -M do -s 1472 &lt;host&gt;</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> That pattern strongly points to an MTU mismatch over the VPN tunnel combined with a firewall blocking ICMP "Fragmentation Needed" messages, which breaks Path MTU Discovery. I would verify it using <code>ping -M do -s 1472</code> to find the working packet size and adjust the tunnel MTU or allow the required ICMP messages.</p>
+</blockquote>
+<h3 id="q-what-is-cors-and-why-does-a-request-fail-in-chrome-yet-succeed-with-curl">Q: What is CORS, and why does a request fail in Chrome yet succeed with <code>curl</code>?</h3>
+<p>CORS là chính sách bảo mật của trình duyệt đối với các lệnh gọi khác origin, yêu cầu API trả header cho phép (và có thể gửi request <code>OPTIONS</code> preflight). <code>curl</code> không phải trình duyệt nên bỏ qua quy tắc CORS và nhận response bình thường.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> CORS is a security rule enforced by web browsers that blocks frontend JavaScript from reading cross-origin responses unless the API returns explicit permission headers. Because <code>curl</code> is not a browser, it does not enforce CORS and displays the response regardless.</p>
+</blockquote>
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://hpbn.co/" target="_blank" rel="noopener">High Performance Browser Networking (hpbn.co)</a>: Sách miễn phí cực hay giải thích sâu về TCP, UDP, TLS, HTTP/2 và độ trễ mạng.</li>
+<li><a href="https://beej.us/guide/bgnet0/" target="_blank" rel="noopener">Beej's Guide to Network Concepts</a>: Giới thiệu trực quan về mô hình phân tầng, IP, subnet, routing và socket.</li>
+<li><a href="https://wizardzines.com/zines/networking/" target="_blank" rel="noopener">Julia Evans - Networking Zines &amp; Blog</a>: Giải thích dễ hiểu về DNS, <code>tcpdump</code>, <code>dig</code>, <code>curl</code>, TLS và HTTP.</li>
+<li><a href="https://www.cloudflare.com/learning/" target="_blank" rel="noopener">Cloudflare Learning Center - Networking &amp; DNS</a>: Tài liệu minh họa rõ ràng về DNS, BGP, CDN, TLS, SNI và DDoS.</li>
+<li><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Status" target="_blank" rel="noopener">MDN Web Docs - HTTP Status Codes &amp; CORS</a>: Tra cứu chuẩn xác ý nghĩa từng mã HTTP, phương thức idempotent và cơ chế CORS.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="linux.html">&larr; Linux</a><a class="fx-nav-next" href="docker.html">Docker &rarr;</a></nav>
+  </div>
+</body>
+</html>

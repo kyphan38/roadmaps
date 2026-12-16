@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AWS Cloud Fundamentals | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / AWS Cloud Fundamentals" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">AWS Cloud Fundamentals</h1>
+    <p class="ed-lead">Kiến thức nền tảng AWS cho kỹ sư hạ tầng: IAM và phân quyền ngắn hạn, mạng VPC, cân bằng tải và Route 53, lưu trữ và RDS, compute/container (EC2, Spot, ECS, EKS), chi phí và giám sát sự cố.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-iam-phan-quyen-anh-gia-policy-va-xac-thuc-an-toan">2. IAM: Phân quyền, Đánh giá Policy và Xác thực an toàn</a></li><li><a href="#3-mang-vpc-subnet-nat-gateway-vpc-endpoint-firewall-va-transit-gateway">3. Mạng VPC: Subnet, NAT Gateway, VPC Endpoint, Firewall và Transit Gateway</a></li><li><a href="#4-can-bang-tai-albnlb-route-53-va-cloudfront">4. Cân bằng tải (ALB/NLB), Route 53 và CloudFront</a></li><li><a href="#5-luu-tru-s3-ebs-efs-va-co-so-du-lieu-rds">5. Lưu trữ (S3, EBS, EFS) và Cơ sở dữ liệu (RDS)</a></li><li><a href="#6-compute-container-va-toi-uu-chi-phi">6. Compute, Container và Tối ưu chi phí</a></li><li><a href="#7-van-hanh-bi-mat-va-giam-sat-cloudtrail-flow-logs-cloudwatch-ssm">7. Vận hành, Bí mật và Giám sát (CloudTrail, Flow Logs, CloudWatch, SSM)</a></li><li><a href="#8-con-so-va-mac-inh-can-nho">8. Con số và mặc định cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p><strong>AWS (Amazon Web Services)</strong> là nền tảng điện toán đám mây cho phép bạn thuê hạ tầng (mạng, máy ảo, lưu trữ, cơ sở dữ liệu, Kubernetes) theo nhu cầu qua API thay vì mua máy chủ vật lý đặt tại phòng máy. Với kỹ sư DevOps, học AWS không phải là học thuộc lòng hàng trăm dịch vụ, mà là nắm chắc <strong>bảy mảnh ghép cốt lõi</strong>: Danh tính &amp; Phân quyền (<strong>IAM</strong>), Mạng (<strong>VPC</strong>), Cân bằng tải &amp; DNS (<strong>ELB</strong>, <strong>Route 53</strong>, <strong>CloudFront</strong>), Lưu trữ (<strong>S3</strong>, <strong>EBS</strong>, <strong>EFS</strong>), Cơ sở dữ liệu (<strong>RDS</strong>), Chạy ứng dụng &amp; Container (<strong>EC2</strong>, <strong>ASG</strong>, <strong>ECS</strong>, <strong>EKS</strong>), và Giám sát &amp; Kiểm toán (<strong>CloudWatch</strong>, <strong>CloudTrail</strong>, <strong>VPC Flow Logs</strong>).</p>
+<p>Hãy hình dung một <strong>khu công nghiệp hiện đại</strong>:
+- <strong>Region</strong> (ví dụ <code>ap-southeast-1</code> ở Singapore) là một thành phố.
+- <strong>Availability Zone (AZ)</strong> là từng cụm nhà xưởng tách biệt về điện, nước và mạng trong thành phố đó, giúp một cụm gặp sự cố thì các cụm khác vẫn hoạt động.
+- <strong>VPC (Virtual Private Cloud)</strong> là hàng rào khu đất riêng của công ty bạn bên trong Region.
+- <strong>IAM</strong> là hệ thống thẻ ra vào quy định ai được phép bấm nút nào trong khu xưởng.</p>
+<pre><code class="language-text">Internet
+   |
+   v
+Route 53 (DNS) ---&gt; CloudFront (CDN) ---&gt; S3 Private Bucket (via OAC)
+   |
+   v
++-------------------- VPC (10.0.0.0/16) ---------------------+
+|  Internet Gateway (IGW)                                    |
+|    |                                                       |
+|  +-+--- Public Subnet (AZ-a) ---+  Public Subnet (AZ-b)    |
+|  |   ALB        NAT Gateway     |      ALB    NAT Gateway  |
+|  +----+-------------+-----------+                          |
+|       | (inbound)   ^ (outbound)                           |
+|  +----v-------------+-----------+  Private Subnet (AZ-b)   |
+|  |   EC2 / EKS Pods / ECS Tasks |  RDS Standby (Multi-AZ)  |
+|  +----+-------------+-----------+                          |
+|       |             | (free internal route)                |
+|       v             v                                      |
+|  RDS Primary   S3 Gateway Endpoint ---&gt; Amazon S3          |
++------------------------------------------------------------+
+</code></pre>
+<h2 id="2-iam-phan-quyen-anh-gia-policy-va-xac-thuc-an-toan">2. IAM: Phân quyền, Đánh giá Policy và Xác thực an toàn</h2>
+<p><strong>IAM (Identity and Access Management)</strong> quản lý danh tính và quyền gọi API trên toàn bộ tài khoản AWS. Mọi thao tác trên AWS (từ bấm nút Console đến chạy <code>aws s3 ls</code>) đều là một lời gọi HTTP API phải đi qua bộ kiểm tra IAM.</p>
+<h3 id="quy-tac-anh-gia-policy-policy-evaluation-logic">Quy tắc đánh giá Policy (Policy Evaluation Logic)</h3>
+<p>Khi một yêu cầu gửi tới AWS, IAM quyết định cho phép hay từ chối theo ba bước rất gọn:
+1. Mặc định ban đầu là <strong>Implicit Deny</strong> (từ chối ngầm định): không có luật nào cho phép thì bị chặn.
+2. Nếu có ít nhất một luật <strong>Allow</strong> khớp (từ group, user hoặc role policy), yêu cầu được phép.
+3. <strong>Quy tắc vàng: Explicit Deny luôn thắng mọi Allow.</strong> Dù một IAM user thuộc group có quyền <code>s3:*</code> (Allow toàn bộ S3), nhưng user đó có thêm một inline policy ghi <code>Explicit Deny</code> cho <code>s3:DeleteBucket</code>, thì hành động xóa bucket chắc chắn bị từ chối (bất kể có bật MFA hay không).</p>
+<h3 id="role-ngan-han-thay-cho-access-key-tinh">Role ngắn hạn thay cho Access Key tĩnh</h3>
+<p>Nguyên tắc bảo mật cốt lõi của AWS là <strong>ưu tiên IAM Role với thông tin xác thực tạm thời (temporary credentials)</strong> thay vì tạo IAM User kèm <code>AWS_ACCESS_KEY_ID</code> tĩnh dài hạn (và tuyệt đối không dùng tài khoản <strong>Root</strong> cho tác vụ tự động).</p>
+<ul>
+<li><strong>Truy cập liên tài khoản (Cross-account)</strong>: khi CI runner ở Account A cần triển khai tài nguyên sang Account B, không tạo IAM user trong Account B. Thay vào đó, tạo một <strong>IAM Role trong Account B</strong> có <strong>Trust Policy</strong> tin tưởng Account A, rồi runner gọi <strong><code>sts:AssumeRole</code></strong> để nhận bộ token tạm thời (thường hết hạn sau 1 giờ).</li>
+<li><strong>Truy cập từ CI/CD (như GitHub Actions)</strong>: dùng <strong>OIDC federation</strong> để đổi JWT ngắn hạn lấy token STS, không cần lưu key tĩnh nào.</li>
+<li><strong>Container trên EKS</strong>: dùng <strong>IRSA (IAM Roles for Service Accounts)</strong> hoặc <strong>EKS Pod Identity</strong> gắn trực tiếp IAM Role vào <code>ServiceAccount</code> của từng Pod. Cách này tuân thủ <strong>nguyên tắc tối thiểu quyền (least privilege)</strong>, tránh việc gán quyền S3 rộng lên Instance Profile của cả worker node (khiến mọi Pod trên node đó đều có quyền như nhau) và tránh nhét key tĩnh vào ConfigMap hay Docker image.</li>
+<li><strong>Container trên ECS</strong>: cần phân biệt rõ hai role hoàn toàn khác nhau:</li>
+<li><strong>Task Execution Role</strong>: cấp quyền cho <strong>hạ tầng ECS agent</strong> (kéo image từ ECR, đẩy log lên CloudWatch Logs, lấy secret lúc khởi chạy container).</li>
+<li><strong>Task Role</strong>: cấp quyền cho <strong>chính mã nguồn ứng dụng</strong> đang chạy bên trong container (ví dụ app gọi S3, SQS, DynamoDB).</li>
+</ul>
+<pre><code class="language-bash">$ aws sts assume-role \
+    --role-arn arn:aws:iam::222222222222:role/DeployFromAccountA \
+    --role-session-name ci-deploy-104
+{
+    &quot;Credentials&quot;: {
+        &quot;AccessKeyId&quot;: &quot;ASIAIOSFODNN7EXAMPLE&quot;,
+        &quot;SecretAccessKey&quot;: &quot;wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY&quot;,
+        &quot;SessionToken&quot;: &quot;IQoJb3JpZ2luX2VjEJz//////////wEa...&quot;,
+        &quot;Expiration&quot;: &quot;2026-12-16T16:30:00+00:00&quot;
+    }
+}
+</code></pre>
+<p>Đọc output: <code>AccessKeyId</code> bắt đầu bằng <code>ASIA...</code> (khác với <code>AKIA...</code> của key tĩnh) đi kèm <code>SessionToken</code> và thời điểm hết hạn <code>Expiration</code> tự động, giảm mạnh rủi ro nếu chẳng may bị rò rỉ.</p>
+<h2 id="3-mang-vpc-subnet-nat-gateway-vpc-endpoint-firewall-va-transit-gateway">3. Mạng VPC: Subnet, NAT Gateway, VPC Endpoint, Firewall và Transit Gateway</h2>
+<h3 id="public-subnet-private-subnet-va-nat-gateway">Public Subnet, Private Subnet và NAT Gateway</h3>
+<p>Sự khác biệt duy nhất giữa <strong>Public Subnet</strong> và <strong>Private Subnet</strong> nằm ở <strong>Route Table (bảng định tuyến)</strong>:
+- <strong>Public Subnet</strong>: có đường định tuyến mặc định <code>0.0.0.0/0</code> trỏ ra <strong>Internet Gateway (IGW)</strong>, cho phép giao tiếp hai chiều với internet (khi máy có public IP).
+- <strong>Private Subnet</strong>: không trỏ thẳng ra IGW. Để máy chủ trong private subnet tải bản vá OS hay gọi API bên ngoài (chỉ đi ra - outbound, không ai từ ngoài gọi thẳng vào được), ta dùng <strong>NAT Gateway</strong>.
+- <strong>Vị trí bắt buộc của NAT Gateway</strong>: NAT Gateway <strong>phải được đặt trong Public Subnet</strong> (nơi có route ra IGW) và gắn một <strong>Elastic IP</strong>; sau đó bảng route của Private Subnet trỏ <code>0.0.0.0/0</code> về NAT Gateway đó.</p>
+<h3 id="tiet-kiem-phi-nat-bang-s3-gateway-vpc-endpoint">Tiết kiệm phí NAT bằng S3 Gateway VPC Endpoint</h3>
+<p>NAT Gateway tính phí theo giờ <strong>và tính phí xử lý dữ liệu theo mỗi GB đi qua</strong>. Nếu các máy chủ EC2 trong private subnet thường xuyên tải tập dữ liệu lớn từ Amazon S3 qua NAT Gateway, hóa đơn truyền dữ liệu sẽ tăng vọt.</p>
+<p>Giải pháp là thêm <strong>S3 Gateway VPC Endpoint</strong> (và tương tự cho DynamoDB) vào bảng định tuyến của private subnet:
+- <strong>Hoàn toàn miễn phí</strong> (không tốn phí giờ và không tốn phí theo GB).
+- Lưu lượng tới S3 đi thẳng trên mạng xương sống nội bộ của AWS, vừa nhanh hơn, vừa an toàn hơn (không cần đưa EC2 ra public subnet), vừa bỏ hoàn toàn phí NAT Gateway. (Với các dịch vụ AWS khác như SSM, ECR, Secrets Manager, AWS cung cấp <strong>Interface Endpoint</strong> chạy qua AWS PrivateLink).</p>
+<h3 id="security-group-sg-va-network-acl-nacl">Security Group (SG) và Network ACL (NACL)</h3>
+<p>AWS cung cấp hai lớp tường lửa mạng độc lập với cơ chế hoạt động ngược nhau:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Đặc điểm</th>
+<th style="text-align: left;">Security Group (SG)</th>
+<th style="text-align: left;">Network ACL (NACL)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Trạng thái (State)</strong></td>
+<td style="text-align: left;"><strong>Stateful</strong> (có trạng thái): cho phép inbound thì chiều trả về tự động được phép</td>
+<td style="text-align: left;"><strong>Stateless</strong> (không trạng thái): phải mở tường minh <strong>cả hai chiều</strong> inbound và outbound</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Loại luật (Rules)</strong></td>
+<td style="text-align: left;">Chỉ có <strong>Allow</strong> (không có Deny)</td>
+<td style="text-align: left;">Có cả <strong>Allow</strong> và <strong>Deny</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Cách đánh giá</strong></td>
+<td style="text-align: left;">Đánh giá tất cả luật cùng lúc</td>
+<td style="text-align: left;">Đánh giá theo <strong>số thứ tự từ nhỏ đến lớn</strong> (dừng ở luật đầu tiên khớp)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Gắn ở đâu</strong></td>
+<td style="text-align: left;">Gắn vào <strong>ENI</strong> (card mạng của EC2, ALB, RDS)</td>
+<td style="text-align: left;">Gắn vào <strong>Subnet</strong> (áp dụng cho mọi máy trong subnet)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Bẫy kinh điển với NACL (Ephemeral Ports)</strong>: giả sử bạn tạo một custom NACL cho public subnet, mở Inbound TCP <code>443</code> từ <code>0.0.0.0/0</code> (và Deny một IP tấn công), nhưng Outbound bạn cũng chỉ mở TCP <code>443</code>. Ngay lập tức toàn bộ yêu cầu HTTPS tới web server sẽ bị <strong>timeout</strong>. Lý do là NACL <strong>stateless</strong>: khi client gửi request tới cổng <code>443</code> của server, client dùng một <strong>cổng tạm (ephemeral port)</strong> trong dải <code>1024-65535</code>. Server trả gói tin về cổng tạm đó, nên Outbound của NACL bắt buộc phải cho phép dải <strong><code>1024-65535</code></strong>. Thay đổi trên NACL có hiệu lực ngay lập tức mà không cần khởi động lại ENI.</p>
+<h3 id="ket-noi-nhieu-vpc-vpc-peering-va-transit-gateway">Kết nối nhiều VPC: VPC Peering và Transit Gateway</h3>
+<ul>
+<li><strong>VPC Peering</strong> nối trực tiếp hai VPC với nhau nhưng <strong>không có tính bắc cầu (non-transitive)</strong>: nếu A nối B và B nối C, A vẫn không thể nói chuyện với C. Khi bạn có 25 VPC cần nối mạng toàn phần (full mesh), số liên kết Peering là <code>25 * 24 / 2 = 300</code> đường, cực kỳ khó quản lý.</li>
+<li><strong>AWS Transit Gateway</strong> đóng vai trò bộ định tuyến trung tâm (hub-and-spoke): mọi VPC, kết nối VPN và Direct Connect từ on-premises chỉ cần nối một đường về Transit Gateway, hỗ trợ định tuyến bắc cầu gọn gàng qua nhiều Region.</li>
+</ul>
+<pre><code class="language-bash">$ aws ec2 describe-route-tables --route-table-ids rtb-0a1b2c3d \
+    --query 'RouteTables[0].Routes[*].[DestinationCidrBlock,DestinationPrefixListId,GatewayId,NatGatewayId]' \
+    --output table
+-------------------------------------------------------------------
+|                       DescribeRouteTables                       |
++---------------+---------------+---------------+-----------------+
+|  10.0.0.0/16  |  None         |  local        |  None           |
+|  None         |  pl-6fa54006  |  vpce-019283  |  None           |
+|  0.0.0.0/0    |  None         |  None         |  nat-0987654321 |
++---------------+---------------+---------------+-----------------+
+</code></pre>
+<p>Đọc output: bảng định tuyến chuẩn của một Private Subnet: mạng nội bộ <code>10.0.0.0/16</code> đi <code>local</code>, mọi yêu cầu tới S3 (<code>pl-6fa54006</code>) đi miễn phí qua Gateway Endpoint <code>vpce-019283</code>, còn lại <code>0.0.0.0/0</code> ra internet qua NAT Gateway <code>nat-0987654321</code>.</p>
+<h2 id="4-can-bang-tai-albnlb-route-53-va-cloudfront">4. Cân bằng tải (ALB/NLB), Route 53 và CloudFront</h2>
+<h3 id="alb-va-nlb">ALB và NLB</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">Application Load Balancer (ALB)</th>
+<th style="text-align: left;">Network Load Balancer (NLB)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Tầng mạng OSI</strong></td>
+<td style="text-align: left;"><strong>Layer 7</strong> (HTTP, HTTPS, gRPC, WebSocket)</td>
+<td style="text-align: left;"><strong>Layer 4</strong> (TCP, UDP, TLS passthrough)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Khả năng định tuyến</strong></td>
+<td style="text-align: left;">Định tuyến theo Host header, URL path (<code>/api/*</code>), HTTP header, query string</td>
+<td style="text-align: left;">Chuyển tiếp luồng TCP/UDP thô với độ trễ cực thấp</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>IP tĩnh (Static IP)</strong></td>
+<td style="text-align: left;">Không có IP tĩnh (dùng tên miền DNS)</td>
+<td style="text-align: left;"><strong>Hỗ trợ gán Elastic IP tĩnh</strong> cho từng AZ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Phân biệt khác</strong></td>
+<td style="text-align: left;">Classic LB đã lỗi thời; <strong>Gateway Load Balancer (GWLB)</strong> dùng để chèn thiết bị tường lửa/IDS tầng 3</td>
+<td style="text-align: left;">Dùng khi cần whitelist IP tĩnh hoặc tải hàng triệu request/giây</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="giai-ma-loi-http-5xx-tren-alb">Giải mã lỗi HTTP 5xx trên ALB</h3>
+<ul>
+<li><strong><code>503 Service Unavailable</code></strong>: <strong>không còn target nào ở trạng thái <code>healthy</code></strong> trong Target Group (hoặc Target Group đang trống). Rất hay gặp trong lúc deploy nếu bản mới lỗi health check.</li>
+<li><strong><code>504 Gateway Timeout</code></strong>: target đã nhận request nhưng xử lý quá lâu, vượt quá <strong>idle timeout của ALB</strong> (mặc định <strong>60 giây</strong>). Thứ đầu tiên cần kiểm tra là metric <strong><code>TargetResponseTime</code></strong> trên ALB và các truy vấn chậm ở backend.</li>
+<li><strong><code>502 Bad Gateway</code></strong>: backend đóng kết nối đột ngột hoặc trả về phản hồi HTTP sai định dạng.</li>
+</ul>
+<h3 id="route-53-alias-record-va-routing-policies">Route 53: Alias Record và Routing Policies</h3>
+<ul>
+<li><strong>Alias Record vs CNAME</strong>: theo chuẩn DNS, bạn <strong>không được phép</strong> đặt bản ghi <code>CNAME</code> ở tên miền gốc (<strong>zone apex</strong> như <code>example.com</code>) vì nơi đó đã có bản ghi <code>SOA</code> và <code>NS</code>. <strong>Route 53 Alias</strong> giải quyết vấn đề này: đặt được ngay ở zone apex <code>example.com</code> trỏ thẳng tới ALB, CloudFront hay S3 website, vẫn hỗ trợ <strong>health check</strong> (<code>Evaluate Target Health</code>), và <strong>miễn phí truy vấn DNS</strong> khi trỏ tới tài nguyên AWS.</li>
+<li><strong>Các chiến lược định tuyến (Routing Policies)</strong> hay dùng:</li>
+<li><strong>Weighted</strong>: chia lưu lượng theo trọng số phần trăm (ví dụ <code>90%</code> cho môi trường cũ và <code>10%</code> cho môi trường mới khi chạy thử nghiệm canary hoặc chuyển đổi hệ thống).</li>
+<li><strong>Failover</strong>: chuyển toàn bộ sang môi trường dự phòng khi bên chính lỗi health check.</li>
+<li><strong>Geolocation</strong>: điều hướng theo vị trí địa lý (quốc gia/châu lục) của người dùng.</li>
+<li><strong>Latency</strong>: điều hướng về Region có độ trễ mạng thấp nhất.</li>
+<li><strong>Simple</strong>: trả về một bản ghi đơn giản, không chia trọng số.</li>
+</ul>
+<h3 id="cloudfront-va-s3-private-bucket-oac">CloudFront và S3 Private Bucket (OAC)</h3>
+<p>Để phân phối tệp tĩnh (JS, CSS, ảnh) toàn cầu với tốc độ cao mà <strong>không cho phép người dùng truy cập trực tiếp vào S3 bucket</strong> (vượt mặt CDN), ta giữ S3 bucket ở trạng thái <strong>hoàn toàn private</strong> và cấu hình <strong>CloudFront Origin Access Control (OAC)</strong> kết hợp S3 Bucket Policy chỉ cho phép duy nhất CloudFront distribution đó đọc object.</p>
+<h2 id="5-luu-tru-s3-ebs-efs-va-co-so-du-lieu-rds">5. Lưu trữ (S3, EBS, EFS) và Cơ sở dữ liệu (RDS)</h2>
+<h3 id="so-sanh-cac-dich-vu-luu-tru-tren-aws">So sánh các dịch vụ lưu trữ trên AWS</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Dịch vụ</th>
+<th style="text-align: left;">Loại lưu trữ</th>
+<th style="text-align: left;">Phạm vi gắn kết</th>
+<th style="text-align: left;">Dùng khi nào</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Amazon S3</strong></td>
+<td style="text-align: left;">Object storage (HTTP API)</td>
+<td style="text-align: left;">Toàn Region (bền vững 11 số 9), không mount như ổ đĩa POSIX</td>
+<td style="text-align: left;">Tệp tĩnh, backup, data lake, Terraform state</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Amazon EBS</strong></td>
+<td style="text-align: left;">Block storage (ổ đĩa ảo)</td>
+<td style="text-align: left;">Gắn vào EC2 <strong>trong cùng 1 AZ</strong> (Multi-Attach chỉ có trên <code>io1</code>/<code>io2</code> trong 1 AZ, cần cluster FS, không áp dụng cho <code>gp3</code>)</td>
+<td style="text-align: left;">Ổ hệ điều hành và dữ liệu của từng máy chủ EC2</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Amazon EFS</strong></td>
+<td style="text-align: left;">Shared File Storage (NFS)</td>
+<td style="text-align: left;">Gắn đọc-ghi đồng thời vào <strong>nhiều EC2 Linux qua nhiều AZ</strong></td>
+<td style="text-align: left;">Thư mục chia sẻ dùng chung giữa nhiều web server / container</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>EC2 Instance Store</strong></td>
+<td style="text-align: left;">Ổ NVMe gắn cứng trên máy chủ vật lý</td>
+<td style="text-align: left;">Chỉ 1 EC2, <strong>mất sạch dữ liệu khi Stop hoặc Terminate</strong></td>
+<td style="text-align: left;">Cache tạm, scratch disk tốc độ cực cao</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="bao-mat-va-phan-tang-chi-phi-s3">Bảo mật và phân tầng chi phí S3</h3>
+<ul>
+<li><strong>S3 Block Public Access</strong>: chốt chặn bảo mật ở cấp <strong>Account</strong> và cấp <strong>Bucket</strong>. Khi bật, nó vô hiệu hóa mọi bucket policy hay ACL vô tình mở công khai, ngăn sự cố rò rỉ dữ liệu ngay từ gốc. (Versioning, access logging hay mã hóa SSE-KMS không ngăn được truy cập công khai nếu policy bị mở).</li>
+<li><strong>S3 Storage Classes</strong>:</li>
+<li><strong>S3 Standard</strong>: dữ liệu truy cập thường xuyên.</li>
+<li><strong>S3 Intelligent-Tiering</strong>: lựa chọn tốt nhất khi <strong>tần suất truy cập không đoán trước hoặc thay đổi liên tục</strong>. AWS tự động chuyển object giữa các tầng lưu trữ mà <strong>không tính phí truy xuất (retrieval fee)</strong> và không cần tự viết lifecycle rule (chỉ thu phí theo dõi rất nhỏ trên mỗi object).</li>
+<li><strong>S3 Standard-IA</strong> và <strong>One Zone-IA</strong>: rẻ hơn cho dữ liệu ít truy cập nhưng <strong>có phí truy xuất theo GB</strong> và thời gian lưu tối thiểu (30 ngày); One Zone-IA chỉ lưu trong 1 AZ.</li>
+<li><strong>S3 Glacier</strong> (Instant / Flexible / Deep Archive): lưu trữ dài hạn giá rất rẻ; bản Flexible và Deep Archive cần thời gian khôi phục (restore) trước khi đọc.</li>
+</ul>
+<h3 id="amazon-rds-multi-az-va-read-replica">Amazon RDS: Multi-AZ và Read Replica</h3>
+<p>Hai tính năng này giải quyết hai bài toán hoàn toàn khác nhau:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">RDS Multi-AZ (DB Instance)</th>
+<th style="text-align: left;">RDS Read Replica</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Mục tiêu chính</strong></td>
+<td style="text-align: left;"><strong>Tính sẵn sàng cao (High Availability / Disaster Recovery)</strong></td>
+<td style="text-align: left;"><strong>Mở rộng khả năng đọc (Scale Read / SELECT)</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Cơ chế nhân bản</strong></td>
+<td style="text-align: left;"><strong>Đồng bộ (Synchronous)</strong> sang bản Standby ở AZ khác</td>
+<td style="text-align: left;"><strong>Bất đồng bộ (Asynchronous)</strong> trong cùng Region hoặc <strong>Cross-Region</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Bản phụ có nhận truy vấn đọc?</strong></td>
+<td style="text-align: left;"><strong>Không</strong> (ở mô hình Multi-AZ DB Instance cổ điển; riêng Multi-AZ DB Cluster mới có 2 standby đọc được)</td>
+<td style="text-align: left;"><strong>Có</strong>, ứng dụng kết nối vào endpoint riêng để chạy <code>SELECT</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Khi DB chính chết</strong></td>
+<td style="text-align: left;"><strong>Tự động failover</strong> (thường 1-2 phút), giữ nguyên DNS endpoint</td>
+<td style="text-align: left;">Phải <strong>promote bằng tay</strong> thành DB độc lập và endpoint bị đổi</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="6-compute-container-va-toi-uu-chi-phi">6. Compute, Container và Tối ưu chi phí</h2>
+<h3 id="ec2-auto-scaling-group-asg-va-health-check">EC2 Auto Scaling Group (ASG) và Health Check</h3>
+<p>Khi đặt EC2 sau một ALB, mặc định ASG dùng <code>health_check_type = "EC2"</code>. Loại kiểm tra này <strong>chỉ nhìn vào trạng thái máy ảo ở tầng hypervisor</strong>. Nếu tiến trình ứng dụng bên trong bị treo hoặc sập (cổng 80 ngừng trả lời) nhưng hệ điều hành Linux vẫn sống, ASG sẽ <strong>không</strong> thay thế máy chủ đó. Để ASG tự động hủy và thay thế máy chủ khi ứng dụng chết, bạn bắt buộc phải đổi sang <strong><code>health_check_type = "ELB"</code></strong> để ASG nhận tín hiệu từ health check của ALB.</p>
+<h3 id="container-tren-aws-ecs-eks-ecr-va-fargate">Container trên AWS: ECS, EKS, ECR và Fargate</h3>
+<ul>
+<li><strong>Amazon ECR (Elastic Container Registry)</strong>: kho lưu trữ Docker/OCI container image riêng tư của AWS.</li>
+<li><strong>Amazon EKS (Elastic Kubernetes Service)</strong>: dịch vụ Kubernetes được AWS quản lý sẵn tầng <strong>Control Plane</strong> (API Server, etcd, Scheduler).</li>
+<li><strong>Amazon ECS (Elastic Container Service)</strong>: trình điều phối container gốc của AWS, đơn giản hơn Kubernetes.</li>
+<li><strong>AWS Fargate</strong>: động cơ chạy container dạng serverless (không cần quản lý hay vá lỗi máy chủ EC2 worker node), dùng được cho cả ECS và EKS.</li>
+</ul>
+<h3 id="chien-luoc-gia-compute-on-demand-savings-plans-va-spot">Chiến lược giá Compute: On-Demand, Savings Plans và Spot</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mô hình mua</th>
+<th style="text-align: left;">Đặc điểm chính</th>
+<th style="text-align: left;">Phù hợp nhất với</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>On-Demand</strong></td>
+<td style="text-align: left;">Trả theo giây/giờ, không cam kết</td>
+<td style="text-align: left;">Tải mới, chưa ổn định, ngắn hạn</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Compute Savings Plans</strong></td>
+<td style="text-align: left;">Cam kết mức chi tiêu ($/giờ) 1 hoặc 3 năm; <strong>linh hoạt nhất</strong>: tự áp dụng xuyên qua <strong>mọi EC2 instance family, mọi Region, mọi OS, kể cả Fargate và Lambda</strong></td>
+<td style="text-align: left;">Hệ thống chạy 24/7 ổn định nhưng muốn giữ tự do đổi loại máy, đổi Region hoặc chuyển sang Fargate</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>EC2 Instance Savings Plans / Standard RI</strong></td>
+<td style="text-align: left;">Giảm giá sâu hơn một chút nhưng bị <strong>khóa vào một instance family và một Region</strong> (không áp dụng cho Fargate)</td>
+<td style="text-align: left;">Hạ tầng cố định rất lâu dài trên một dòng máy cụ thể</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>EC2 Spot Instances</strong></td>
+<td style="text-align: left;">Tận dụng năng lực dư thừa, rẻ hơn On-Demand tới 60-90%, nhưng AWS có thể <strong>thu hồi bất cứ lúc nào kèm cảnh báo trước 2 phút</strong> qua <strong>Instance Metadata (IMDS)</strong> và <strong>EventBridge</strong></td>
+<td style="text-align: left;">Tải stateless chịu được gián đoạn và chạy lại được: <strong>CI build runners, batch jobs</strong>, xử lý dữ liệu song song, worker node phụ có autoscaling. Tuyệt đối không dùng cho database chính lưu trên ổ cục bộ hoặc API nhạy cảm độ trễ không có máy dự phòng.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="7-van-hanh-bi-mat-va-giam-sat-cloudtrail-flow-logs-cloudwatch-ssm">7. Vận hành, Bí mật và Giám sát (CloudTrail, Flow Logs, CloudWatch, SSM)</h2>
+<h3 id="bo-ba-cong-cu-ieu-tra-su-co">Bộ ba công cụ điều tra sự cố</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Công cụ</th>
+<th style="text-align: left;">Ghi lại cái gì</th>
+<th style="text-align: left;">Câu hỏi điều tra trả lời được</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>AWS CloudTrail</strong></td>
+<td style="text-align: left;">Lịch sử <strong>lời gọi API</strong> (ai gọi, hành động gì, lúc nào, từ IP nào)</td>
+<td style="text-align: left;">"Ai đã xóa S3 bucket hôm qua lúc 14h và từ địa chỉ IP nào?"</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>VPC Flow Logs</strong></td>
+<td style="text-align: left;">Metadata các <strong>luồng gói tin IP</strong> qua ENI/subnet/VPC kèm trạng thái <strong><code>ACCEPT</code></strong> hoặc <strong><code>REJECT</code></strong></td>
+<td style="text-align: left;">"Vì sao EC2 trong private subnet không kết nối được tới DB nội bộ? Có bị SG hay NACL chặn không?"</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Amazon CloudWatch</strong></td>
+<td style="text-align: left;"><strong>Metrics</strong> (số liệu theo thời gian), <strong>Logs</strong> ứng dụng và <strong>Alarms</strong></td>
+<td style="text-align: left;">"CPU, độ trễ ALB, hoặc RAM máy chủ lúc xảy ra sự cố là bao nhiêu?"</td>
+</tr>
+</tbody>
+</table></div>
+<p>Lưu ý rất quan trọng về <strong>CloudWatch Metrics cho EC2</strong>: mặc định AWS chỉ thu thập được những chỉ số mà <strong>hypervisor</strong> nhìn thấy từ bên ngoài máy ảo (<strong>CPU utilization, Network in/out, EBS read/write ops, Status checks</strong>). Hypervisor không nhìn vào bên trong hệ điều hành, nên muốn theo dõi <strong>mức sử dụng RAM (memory utilization)</strong> và <strong>dung lượng ổ đĩa trống (disk space usage)</strong>, bạn bắt buộc phải cài <strong>CloudWatch Agent</strong> bên trong EC2.</p>
+<p>(Ngoài ra: <strong>AWS Config</strong> theo dõi lịch sử thay đổi cấu hình tài nguyên theo thời gian; <strong>AWS X-Ray</strong> theo dõi trace luồng request bên trong ứng dụng phân tán).</p>
+<h3 id="truy-cap-may-chu-khong-can-ssh-va-quan-ly-bi-mat">Truy cập máy chủ không cần SSH và Quản lý bí mật</h3>
+<ul>
+<li><strong>AWS Systems Manager (SSM) Session Manager</strong>: mở phiên shell tương tác vào EC2 trong private subnet <strong>mà không cần mở cổng inbound 22, không cần quản lý SSH key và không cần duy trì bastion host</strong>. SSM Agent trên EC2 tự kết nối <strong>outbound qua HTTPS (cổng 443)</strong> tới SSM endpoint (chỉ cần gắn IAM role có quyền <code>AmazonSSMManagedInstanceCore</code>). Toàn bộ phiên lệnh còn có thể ghi log kiểm toán vào S3 hoặc CloudWatch.</li>
+<li><strong>Secrets Manager vs SSM Parameter Store</strong>:</li>
+<li>Chọn <strong>AWS Secrets Manager</strong> khi cần <strong>tự động xoay vòng mật khẩu (automatic rotation)</strong> tích hợp sẵn (ví dụ RDS, Redshift, Lambda) và chia sẻ bí mật <strong>cross-account</strong> (tính phí theo mỗi secret/tháng).</li>
+<li>Chọn <strong>SSM Parameter Store (Standard tier)</strong> khi lưu các cấu hình ứng dụng không nhạy cảm (feature flag, URL) hoặc bí mật đơn giản mã hóa KMS (<code>SecureString</code>) mà muốn <strong>miễn phí</strong> chi phí lưu trữ từng tham số.</li>
+</ul>
+<pre><code class="language-bash"># Mở shell vào EC2 trong private subnet mà không cần SSH hay IP public
+$ aws ssm start-session --target i-0a1b2c3d4e5f67890
+Starting session with SessionId: devops-0192837465abcdef
+
+sh-5.2$ whoami
+ssm-user
+</code></pre>
+<p>Đọc output: không có cổng 22 nào được mở trên Security Group, không cần tải tệp <code>.pem</code>, toàn bộ phiên làm việc được xác thực bằng IAM và có <code>SessionId</code> lưu vết kiểm toán.</p>
+<h2 id="8-con-so-va-mac-inh-can-nho">8. Con số và mặc định cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thông số</th>
+<th style="text-align: left;">Giá trị mặc định / Chuẩn</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Cảnh báo thu hồi EC2 Spot</td>
+<td style="text-align: left;"><strong>2 phút</strong></td>
+<td style="text-align: left;">Gửi qua EC2 Instance Metadata (IMDS) và EventBridge để graceful drain</td>
+</tr>
+<tr>
+<td style="text-align: left;">ALB Idle Timeout mặc định</td>
+<td style="text-align: left;"><strong>60 giây</strong></td>
+<td style="text-align: left;">Backend xử lý lâu hơn ngưỡng này sẽ gây <code>504 Gateway Timeout</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Dải cổng tạm (Ephemeral ports) trên NACL</td>
+<td style="text-align: left;"><strong><code>1024-65535</code></strong></td>
+<td style="text-align: left;">Phải mở chiều trả về vì NACL là stateless</td>
+</tr>
+<tr>
+<td style="text-align: left;">Phí S3 / DynamoDB Gateway Endpoint</td>
+<td style="text-align: left;"><strong>Miễn phí ($0)</strong></td>
+<td style="text-align: left;">Nên luôn gắn vào bảng route của private subnet để tránh phí NAT Gateway</td>
+</tr>
+<tr>
+<td style="text-align: left;">Thời gian chuyển đổi RDS Multi-AZ</td>
+<td style="text-align: left;">Thường <strong>60-120 giây</strong></td>
+<td style="text-align: left;">Tự động đổi DNS sang Standby trong AZ khác</td>
+</tr>
+<tr>
+<td style="text-align: left;">Số liên kết VPC Peering cho <code>N</code> VPC (full mesh)</td>
+<td style="text-align: left;"><code>N * (N - 1) / 2</code></td>
+<td style="text-align: left;">Vượt quá vài VPC nên chuyển sang Transit Gateway</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong>Người dùng gặp lỗi <code>503 Service Unavailable</code> từ ALB trong lúc deploy</strong>:
+   - <strong>Nguyên nhân</strong>: không còn target nào <code>healthy</code> trong Target Group (ứng dụng mới sai đường dẫn health check, sai cổng hoặc crash lúc khởi động).
+   - <strong>Kiểm tra &amp; sửa</strong>: chạy <code>aws elbv2 describe-target-health --target-group-arn &lt;arn&gt;</code> để xem cột <code>Reason</code> (như <code>Target.ResponseCodeMismatch</code> hoặc <code>Target.Timeout</code>), đối chiếu cổng ứng dụng và Security Group giữa ALB và target.</li>
+<li><strong>Người dùng gặp lỗi <code>504 Gateway Timeout</code> chập chờn qua ALB</strong>:
+   - <strong>Nguyên nhân</strong>: ứng dụng backend nhận được request nhưng xử lý lâu hơn <code>idle_timeout</code> (mặc định 60 giây) của ALB.
+   - <strong>Kiểm tra &amp; sửa</strong>: kiểm tra metric <code>TargetResponseTime</code> trên CloudWatch của ALB, xem log truy vấn chậm ở backend/database; tối ưu backend hoặc tăng <code>idle_timeout</code> nếu là tác vụ chạy lâu có chủ đích.</li>
+<li><strong>Thay NACL mặc định bằng custom NACL thì toàn bộ web HTTPS bị treo (timeout)</strong>:
+   - <strong>Nguyên nhân</strong>: NACL là stateless, chỉ mở outbound port 443 mà quên mở dải ephemeral ports <code>1024-65535</code> cho gói tin trả lời.
+   - <strong>Kiểm tra &amp; sửa</strong>: bật VPC Flow Logs sẽ thấy lưu lượng trả về bị đánh dấu <code>REJECT</code>; bổ sung luật Outbound Allow TCP <code>1024-65535</code>.</li>
+<li><strong>EC2 trong private subnet không tải được gói phần mềm từ internet</strong>:
+   - <strong>Nguyên nhân</strong>: bảng route của private subnet chưa có route <code>0.0.0.0/0</code> trỏ về NAT Gateway, hoặc NAT Gateway bị đặt nhầm trong private subnet thay vì public subnet.
+   - <strong>Kiểm tra &amp; sửa</strong>: kiểm tra bảng route của cả private subnet và public subnet (phải có route tới <code>igw-*</code>).</li>
+<li><strong>Ứng dụng trên EC2 bị chết cổng 80 nhưng Auto Scaling Group không tạo máy mới thay thế</strong>:
+   - <strong>Nguyên nhân</strong>: ASG đang dùng <code>health_check_type = "EC2"</code> mặc định thay vì <code>"ELB"</code>.
+   - <strong>Kiểm tra &amp; sửa</strong>: đổi <code>health_check_type</code> sang <code>"ELB"</code> và đặt <code>health_check_grace_period</code> đủ lớn để ứng dụng kịp khởi động.</li>
+</ol>
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-what-is-the-difference-between-a-security-group-and-a-network-acl-in-aws">Q: What is the difference between a Security Group and a Network ACL in AWS?</h3>
+<p>Security Group có trạng thái (stateful, mở inbound thì chiều trả về tự thông), chỉ hỗ trợ luật Allow, gắn vào ENI và đánh giá tất cả các luật. Network ACL không trạng thái (stateless, phải mở cả hai chiều kể cả ephemeral ports <code>1024-65535</code>), hỗ trợ cả Allow và Deny đánh số thứ tự, gắn vào cả subnet.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A Security Group is stateful, supports allow rules only, and attaches to an instance's ENI, meaning return traffic is automatically permitted. A Network ACL is stateless, supports numbered allow and deny rules evaluated in order, and attaches to a subnet, so you must explicitly allow both inbound traffic and outbound ephemeral ports.</p>
+</blockquote>
+<h3 id="q-how-does-iam-policy-evaluation-work-when-an-identity-has-both-an-allow-and-an-explicit-deny">Q: How does IAM policy evaluation work when an identity has both an Allow and an Explicit Deny?</h3>
+<p>Mặc định mọi yêu cầu đều bị từ chối ngầm định (Implicit Deny). Một luật Allow sẽ cho phép yêu cầu đi qua, nhưng một luật <strong>Explicit Deny luôn thắng mọi Allow</strong> dù quyền Allow đó rộng đến đâu.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> By default, IAM starts with an implicit deny. An explicit allow grants access, unless any applicable policy contains an explicit deny, because an explicit deny always overrides every allow.</p>
+</blockquote>
+<h3 id="q-how-do-you-access-an-ec2-instance-in-a-private-subnet-without-a-bastion-host-or-ssh-keys">Q: How do you access an EC2 instance in a private subnet without a bastion host or SSH keys?</h3>
+<p>Dùng <strong>AWS Systems Manager (SSM) Session Manager</strong>. Agent trên EC2 tự mở kết nối outbound qua HTTPS (cổng 443) tới SSM endpoint (hoặc qua Interface Endpoint trong VPC), nên không cần mở inbound port 22, không cần quản lý SSH key và mọi phiên làm việc đều được kiểm soát bởi IAM và ghi log kiểm toán.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I use AWS Systems Manager Session Manager. The SSM agent initiates an outbound HTTPS connection on port 443 to the SSM endpoint, so you can open an interactive shell with IAM authentication and audit logging without opening port 22, managing SSH keys, or running a bastion host.</p>
+</blockquote>
+<h3 id="q-how-do-you-reduce-nat-gateway-costs-when-private-ec2-instances-download-large-files-from-amazon-s3">Q: How do you reduce NAT Gateway costs when private EC2 instances download large files from Amazon S3?</h3>
+<p>Thêm <strong>S3 Gateway VPC Endpoint</strong> vào bảng định tuyến (route table) của các private subnet. Gateway Endpoint hoàn toàn miễn phí và định tuyến lưu lượng S3 đi thẳng qua mạng nội bộ của AWS thay vì đi qua NAT Gateway.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I attach an S3 Gateway VPC Endpoint to the private subnet route tables. It is completely free and routes S3 traffic directly over the AWS internal network, eliminating NAT Gateway per-GB data processing charges without moving instances to public subnets.</p>
+</blockquote>
+<h3 id="q-compare-amazon-rds-multi-az-and-rds-read-replicas">Q: Compare Amazon RDS Multi-AZ and RDS Read Replicas.</h3>
+<p>RDS Multi-AZ (mô hình DB instance) dùng nhân bản đồng bộ sang một bản standby ở AZ khác để tự động failover khi có sự cố HA; bản standby không phục vụ truy vấn đọc. Read Replica dùng nhân bản bất đồng bộ để chia tải truy vấn đọc (<code>SELECT</code>), có thể đặt sang Region khác, và cần promote bằng tay nếu muốn chuyển thành DB chính.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> RDS Multi-AZ uses synchronous replication to a standby instance in another Availability Zone for automatic high-availability failover, and the standby does not serve read traffic in a standard Multi-AZ DB instance. A Read Replica uses asynchronous replication to scale out read queries and requires manual promotion if used for failover.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-alb-and-nlb-and-what-do-503-and-504-errors-on-an-alb-usually-mean">Q: What is the difference between ALB and NLB, and what do <code>503</code> and <code>504</code> errors on an ALB usually mean?</h3>
+<p>ALB hoạt động ở Layer 7 (định tuyến HTTP/HTTPS theo host, path, header), còn NLB hoạt động ở Layer 4 (TCP/UDP, độ trễ cực thấp, hỗ trợ Elastic IP tĩnh). Trên ALB, <code>503</code> thường là không có target nào healthy trong target group, còn <code>504</code> là backend xử lý chậm hơn idle timeout của ALB (mặc định 60 giây).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> ALB operates at Layer 7 for HTTP/HTTPS host and path-based routing, while NLB operates at Layer 4 for ultra-low-latency TCP/UDP traffic and supports static Elastic IPs. On an ALB, a 503 error usually means there are no healthy targets in the target group, whereas a 504 means the backend took longer than the ALB idle timeout.</p>
+</blockquote>
+<h3 id="q-how-should-an-eks-pod-or-an-ecs-task-securely-authenticate-to-aws-services-like-s3">Q: How should an EKS Pod or an ECS Task securely authenticate to AWS services like S3?</h3>
+<p>Không dùng access key tĩnh và không gán quyền rộng vào worker node. Trên EKS, dùng <strong>IRSA</strong> hoặc <strong>EKS Pod Identity</strong> gắn IAM Role trực tiếp vào <code>ServiceAccount</code> của Pod. Trên ECS, gán quyền ứng dụng vào <strong>Task Role</strong> (phân biệt với <strong>Task Execution Role</strong> vốn dùng để kéo image ECR và đẩy log CloudWatch).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Instead of static keys or broad worker node profiles, on EKS I use IRSA or EKS Pod Identity to bind a least-privilege IAM role to the Pod's ServiceAccount. On ECS, I grant application permissions through the Task Role, while keeping infrastructure permissions like pulling ECR images and writing CloudWatch logs in the Task Execution Role.</p>
+</blockquote>
+<h3 id="q-when-should-you-check-cloudtrail-vpc-flow-logs-or-cloudwatch">Q: When should you check CloudTrail, VPC Flow Logs, or CloudWatch?</h3>
+<p>Kiểm tra <strong>CloudTrail</strong> để biết ai đã gọi API AWS nào, lúc nào và từ IP nào (kiểm toán). Kiểm tra <strong>VPC Flow Logs</strong> để xem gói tin mạng bị <code>ACCEPT</code> hay <code>REJECT</code> bởi SG/NACL. Kiểm tra <strong>CloudWatch</strong> để xem chỉ số hiệu năng (nhớ rằng RAM và dung lượng đĩa trên EC2 cần cài CloudWatch Agent) và log ứng dụng.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I check CloudTrail to audit who made an AWS API call, when, and from what IP. I use VPC Flow Logs to see whether network packets were accepted or rejected by Security Groups or NACLs, and CloudWatch for resource metrics and application logs, installing the CloudWatch Agent for OS-level memory and disk metrics.</p>
+</blockquote>
+<h3 id="q-how-do-compute-savings-plans-ec2-instance-savings-plans-and-spot-instances-differ">Q: How do Compute Savings Plans, EC2 Instance Savings Plans, and Spot Instances differ?</h3>
+<p>Compute Savings Plans cam kết chi tiêu 1 hoặc 3 năm nhưng linh hoạt nhất: áp dụng cho mọi dòng EC2, mọi Region, cả Fargate và Lambda. EC2 Instance Savings Plans gắn chặt với một instance family trong một Region. Spot Instances tận dụng tài nguyên dư thừa giá rất rẻ nhưng có thể bị thu hồi với cảnh báo trước 2 phút, chỉ hợp cho tải stateless/chịu lỗi như CI runner hoặc batch job.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Compute Savings Plans offer 1- or 3-year discounts that apply flexibly across EC2 families, Regions, Fargate, and Lambda, whereas EC2 Instance Savings Plans lock you to one instance family in one Region. Spot Instances offer steep discounts for fault-tolerant workloads like CI runners and batch jobs, with a two-minute interruption warning before AWS reclaims them.</p>
+</blockquote>
+<h3 id="q-how-do-you-serve-static-files-from-a-private-s3-bucket-through-cloudfront-without-allowing-direct-s3-access">Q: How do you serve static files from a private S3 bucket through CloudFront without allowing direct S3 access?</h3>
+<p>Giữ S3 bucket hoàn toàn private (bật S3 Block Public Access) và dùng <strong>Origin Access Control (OAC)</strong> trên CloudFront kèm bucket policy chỉ cho phép duy nhất CloudFront distribution đó đọc dữ liệu.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Keep the S3 bucket completely private with Block Public Access enabled, configure Origin Access Control on the CloudFront distribution, and attach an S3 bucket policy that grants read access only to that specific CloudFront distribution.</p>
+</blockquote>
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html" target="_blank" rel="noopener">AWS Well-Architected Framework</a>: Bộ nguyên tắc thiết kế hạ tầng chuẩn của AWS về vận hành, bảo mật, độ tin cậy, hiệu năng và tối ưu chi phí.</li>
+<li><a href="https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html" target="_blank" rel="noopener">Amazon VPC User Guide</a>: Tài liệu chính thức về subnet, route table, NAT Gateway, VPC Endpoints, Security Group và NACL.</li>
+<li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html" target="_blank" rel="noopener">AWS IAM Policy Evaluation Logic</a>: Sơ đồ chính xác cách AWS đánh giá Implicit Deny, Allow và Explicit Deny.</li>
+<li><a href="https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html" target="_blank" rel="noopener">Amazon EKS Best Practices Guide - Security</a>: Hướng dẫn chi tiết về IRSA, EKS Pod Identity và phân quyền least privilege cho container trên AWS.</li>
+<li><a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-troubleshooting.html" target="_blank" rel="noopener">AWS Elastic Load Balancing Troubleshooting</a>: Bảng tra cứu đầy đủ các mã lỗi HTTP 502, 503, 504 trên ALB và cách xử lý.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="terraform.html">&larr; Terraform &amp; Infrastructure as Code</a><a class="fx-nav-next" href="cicd-git.html">CI/CD &amp; Git Fundamentals &rarr;</a></nav>
+  </div>
+</body>
+</html>

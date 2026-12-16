@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CI/CD &amp; Git Fundamentals | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / CI/CD &amp; Git Fundamentals" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">CI/CD &amp; Git Fundamentals</h1>
+    <p class="ed-lead">Cơ chế nội tại và quy trình làm việc với Git, các khái niệm CI/CD, chiến lược triển khai (Blue-Green, Canary, GitOps), bảo mật pipeline, chỉ số DORA và cấu trúc Azure Pipelines, GitHub Actions, Jenkins.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-co-che-noi-tai-cua-git-git-internals">2. Cơ chế nội tại của Git (Git Internals)</a></li><li><a href="#3-cac-lenh-va-quy-trinh-lam-viec-git-thiet-yeu">3. Các lệnh và quy trình làm việc Git thiết yếu</a></li><li><a href="#4-khai-niem-cicd-shift-left-va-chi-so-dora">4. Khái niệm CI/CD, Shift-Left và Chỉ số DORA</a></li><li><a href="#5-chien-luoc-trien-khai-deployment-strategies-gitops-va-helm-rollback">5. Chiến lược Triển khai (Deployment Strategies), GitOps và Helm Rollback</a></li><li><a href="#6-cau-truc-pipeline-tren-3-nen-tang-pho-bien">6. Cấu trúc Pipeline trên 3 Nền tảng Phổ biến</a></li><li><a href="#7-con-so-cau-truc-va-lenh-can-nho">7. Con số, cấu trúc và lệnh cần nhớ</a></li><li><a href="#8-loi-hay-gap-va-cach-debug">8. Lỗi hay gặp và cách debug</a></li><li><a href="#9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#10-oc-them">10. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Viết được đoạn code chạy tốt trên máy cá nhân mới chỉ là một nửa chặng đường. Nửa còn lại là đưa đoạn code đó từ laptop của hàng chục kỹ sư lên môi trường production một cách <strong>nhanh chóng, lặp lại được và an toàn</strong>.</p>
+<p>Hai trụ cột giải quyết bài toán này là <strong>Git</strong> và <strong>CI/CD</strong>:
+- <strong>Git</strong> là hệ thống quản lý phiên bản phân tán (Distributed Version Control System): nó lưu toàn bộ lịch sử thay đổi mã nguồn dưới dạng một đồ thị bất biến, giúp cả đội làm việc song song trên nhiều tính năng mà không giẫm chân nhau.
+- <strong>CI/CD (Continuous Integration / Continuous Delivery &amp; Deployment)</strong> là dây chuyền tự động hóa kiểm thử, đóng gói (build) và triển khai (deploy) mỗi khi có thay đổi mới trên Git.</p>
+<p>Hãy hình dung <strong>dây chuyền sản xuất ô tô</strong>: Git là sổ bản vẽ kỹ thuật lưu lại từng phiên bản thiết kế có đánh số rõ ràng; CI là trạm kiểm định tự động lắp thử và kiểm tra an toàn từng linh kiện mới; còn CD là hệ thống vận chuyển đưa chiếc xe đã đạt chuẩn ra thị trường theo từng lô nhỏ có thể thu hồi tức thì nếu phát hiện lỗi.</p>
+<pre><code class="language-text">Dev Machine              Git Remote (PR)            CI Pipeline                 CD / GitOps
+[Working Dir]            [feature -&gt; main]          [Lint / Unit Test]          [Staging -&gt; Prod]
+     |                         |                    [SAST / Secret Scan]             |
+  git add                      |                    [Build Immutable Image]          v
+     |                         |                    [Push to Registry]        [Smoke Tests OK?]
+[Staging/Index] --git commit--&gt;+--- Trigger -------&gt;          |                 /           \
+                                                              +----------------&gt;Yes          No
+                                                                                |            |
+                                                                           Keep Release  Auto Rollback
+</code></pre>
+<h2 id="2-co-che-noi-tai-cua-git-git-internals">2. Cơ chế nội tại của Git (Git Internals)</h2>
+<p>Nhiều người dùng Git nhiều năm nhưng vẫn sợ mỗi khi gặp xung đột (conflict) hoặc lỡ tay reset, vì chưa hiểu Git thực sự lưu gì bên trong thư mục <code>.git/</code>.</p>
+<h3 id="mo-hinh-4-oi-tuong-bat-bien-object-model">Mô hình 4 đối tượng bất biến (Object Model)</h3>
+<p>Khác với các hệ thống cũ chỉ lưu phần chênh lệch (diff), Git là một <strong>cơ sở dữ liệu khóa-giá trị (content-addressable filesystem)</strong>: mọi thứ đều được nén và đặt tên bằng <strong>mã băm SHA</strong> của nội dung bên trong (SHA-1 40 ký tự hex, hoặc SHA-256 ở chế độ mới). Git có bốn loại đối tượng cốt lõi:</p>
+<ol>
+<li><strong>Blob</strong>: lưu nội dung thô của một tệp tin (không lưu tên tệp).</li>
+<li><strong>Tree</strong>: tương đương một thư mục, chứa danh sách tên tệp, quyền hạn và mã SHA trỏ tới các <code>blob</code> hoặc <code>tree</code> con.</li>
+<li><strong>Commit</strong>: chụp ảnh (snapshot) toàn bộ dự án tại một thời điểm bằng cách trỏ tới một <code>tree</code> gốc, kèm mã SHA của <strong>commit cha (parent)</strong>, tác giả, thời gian và commit message.</li>
+<li><strong>Tag (Annotated Tag)</strong>: nhãn bất biến gắn lên một commit cụ thể (ví dụ <code>v2.1.0</code>) kèm chữ ký hoặc ghi chú phát hành.</li>
+</ol>
+<h3 id="ba-vung-lam-viec-branch-head-va-reflog">Ba vùng làm việc, Branch, <code>HEAD</code> và <code>reflog</code></h3>
+<ul>
+<li><strong>Working Directory</strong>: thư mục tệp bạn đang mở sửa trên đĩa.</li>
+<li><strong>Staging Area (Index)</strong>: vùng đệm chuẩn bị cho commit tiếp theo (nơi lệnh <code>git add</code> đưa thay đổi vào).</li>
+<li><strong>Repository (<code>.git/objects</code>)</strong>: nơi lưu vĩnh viễn các commit sau lệnh <code>git commit</code>.</li>
+<li><strong>Branch (nhánh)</strong>: thực chất chỉ là <strong>một tệp văn bản nhẹ nặng 41 byte</strong> chứa mã SHA của commit mới nhất trên nhánh đó (ví dụ <code>.git/refs/heads/main</code>). Vì vậy tạo nhánh trong Git gần như tức thì.</li>
+<li><strong><code>HEAD</code></strong>: con trỏ cho biết bạn đang đứng ở nhánh nào (thường trỏ tới <code>ref: refs/heads/main</code>, hoặc trỏ thẳng vào một commit SHA ở trạng thái <em>detached HEAD</em>).</li>
+<li><strong><code>git reflog</code></strong>: nhật ký cục bộ ghi lại <strong>mọi lần <code>HEAD</code> di chuyển</strong> (commit, reset, rebase, checkout) trong khoảng 30-90 ngày gần nhất. Nó là "phao cứu sinh" giúp khôi phục các commit tưởng như đã mất sau khi lỡ <code>reset</code> hoặc <code>rebase</code> sai (nhưng lưu ý: <code>reflog</code> <strong>không cứu được</strong> các thay đổi <strong>chưa từng được commit</strong>).</li>
+</ul>
+<pre><code class="language-bash">$ git cat-file -t HEAD
+commit
+
+$ git cat-file -p HEAD
+tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904
+parent 9a21f3c8e7b10d4a5c6e8f21b3a4d5c6e7f8a9b0
+author DevOps Engineer &lt;dev@example.com&gt; 1765890000 +0700
+committer DevOps Engineer &lt;dev@example.com&gt; 1765890000 +0700
+
+feat: add readiness probe to api deployment
+</code></pre>
+<p>Đọc output: commit hiện tại (<code>HEAD</code>) liên kết ngược về commit cha <code>9a21f3c8...</code> và chụp ảnh thư mục tại <code>tree 4b825dc6...</code>. Chỉ cần sửa một ký tự trong commit cha, mã SHA của commit cha đổi, kéo theo mã SHA của mọi commit con phía sau đổi theo. Đây chính là lý do <strong>viết lại lịch sử trên nhánh dùng chung rất nguy hiểm</strong>.</p>
+<h2 id="3-cac-lenh-va-quy-trinh-lam-viec-git-thiet-yeu">3. Các lệnh và quy trình làm việc Git thiết yếu</h2>
+<h3 id="hoan-tac-thay-oi-revert-reset-va-rebase">Hoàn tác thay đổi: <code>revert</code>, <code>reset</code> và <code>rebase</code></h3>
+<p>Đây là nhóm lệnh hay gây tai nạn nhất trong môi trường làm việc nhóm:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Lệnh</th>
+<th style="text-align: left;">Có viết lại lịch sử (đổi SHA)?</th>
+<th style="text-align: left;">Dùng an toàn trên nhánh chung (<code>main</code>)?</th>
+<th style="text-align: left;">Khi nào dùng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>git revert &lt;sha&gt;</code></strong></td>
+<td style="text-align: left;"><strong>Không</strong> (tạo thêm 1 commit mới đảo ngược commit lỗi)</td>
+<td style="text-align: left;"><strong>Có (an toàn tuyệt đối)</strong></td>
+<td style="text-align: left;">Hoàn tác một commit lỗi đã push lên <code>main</code> hoặc nhánh dùng chung.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>git reset --soft / --mixed / --hard</code></strong></td>
+<td style="text-align: left;"><strong>Có</strong> (kéo lùi con trỏ branch)</td>
+<td style="text-align: left;"><strong>Không</strong> (cấm dùng kèm <code>push --force</code> trên <code>main</code>)</td>
+<td style="text-align: left;">Chỉ dùng cho <strong>commit local chưa push</strong>. <code>--soft</code> giữ thay đổi ở Staging; <code>--mixed</code> (mặc định) giữ ở Working Dir; <code>--hard</code> <strong>xóa sạch</strong> cả thay đổi chưa commit.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>git rebase</code></strong></td>
+<td style="text-align: left;"><strong>Có</strong> (tạo lại các commit mới có SHA mới trên nền base mới)</td>
+<td style="text-align: left;"><strong>Không</strong> (gây lệch lịch sử và xung đột nặng cho đồng đội)</td>
+<td style="text-align: left;">Làm sạch hoặc cập nhật <strong>nhánh feature cá nhân chưa chia sẻ</strong> trước khi mở Pull Request.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="gop-nhanh-boc-commit-cat-tam-va-truy-vet-loi">Gộp nhánh, bốc commit, cất tạm và truy vết lỗi</h3>
+<ul>
+<li><strong><code>git fetch</code> vs <code>git pull</code></strong>: <code>git fetch</code> chỉ tải commit và tag mới từ remote về các nhánh theo dõi (<code>origin/main</code>) để bạn xem trước mà <strong>không đụng vào nhánh đang làm việc</strong>. <code>git pull</code> thực chất là <strong><code>git fetch</code> + <code>git merge</code></strong> (hoặc <code>+ git rebase</code> với <code>git pull --rebase</code>).</li>
+<li><strong><code>git merge --no-ff</code> vs fast-forward vs <code>--squash</code></strong>:</li>
+<li>Mặc định nếu <code>main</code> chưa có commit mới, Git làm <strong>fast-forward</strong> (chỉ đẩy con trỏ <code>main</code> tiến lên, không tạo merge commit).</li>
+<li><strong><code>git merge --no-ff</code></strong> ép luôn tạo một <strong>merge commit</strong>, giúp giữ nguyên nhóm commit của một tính năng thành một cụm rõ ràng trên đồ thị và dễ <code>git revert -m 1 &lt;merge-sha&gt;</code> toàn bộ tính năng khi cần.</li>
+<li><code>--squash</code> gộp toàn bộ commit trên nhánh feature thành một commit đơn trước khi đưa vào <code>main</code>.</li>
+<li><strong><code>git cherry-pick &lt;sha&gt;</code></strong>: bốc <strong>duy nhất một commit cụ thể</strong> từ nhánh khác áp vào nhánh hiện tại. Cực kỳ phổ biến khi bạn vừa sửa một lỗi nghiêm trọng trên <code>main</code> và cần đưa riêng bản vá đó sang nhánh <code>release/v2.1</code> mà <strong>không</strong> kéo theo các tính năng chưa phát hành khác.</li>
+<li><strong><code>git stash</code> và <code>git stash pop</code></strong>: khi bạn đang sửa dở code (chưa muốn commit) nhưng phải chuyển gấp sang nhánh khác xử lý sự cố, <code>git stash</code> cất tạm các thay đổi chưa commit vào ngăn xếp để Working Directory sạch bóng; xong việc quay lại chạy <code>git stash pop</code> để lấy ra làm tiếp.</li>
+<li><strong><code>git bisect</code></strong>: công cụ tự động chạy <strong>tìm kiếm nhị phân (binary search)</strong> trên lịch sử commit với độ phức tạp <strong><code>O(log N)</code></strong>. Nếu bộ test từng chạy xanh 200 commit trước nhưng hôm nay bị đỏ, thay vì kiểm tra từng commit (mất 200 lần), <code>git bisect</code> chỉ cần tối đa <code>log2(200) ≈ 8</code> bước để tìm chính xác thủ phạm. (Phân biệt với <code>git blame</code> chỉ xem ai sửa dòng code nào gần nhất).</li>
+</ul>
+<pre><code class="language-bash"># Tìm commit gây hỏng test tự động trong 200 commit gần nhất
+$ git bisect start
+$ git bisect bad HEAD              # Commit hiện tại đang lỗi
+$ git bisect good v2.0.0           # Tag cũ chắc chắn chạy đúng
+$ git bisect run pytest tests/     # Git tự checkout và chạy test cho tới khi ra thủ phạm
+a4c91f2e8b... is the first bad commit
+$ git bisect reset                 # Thoát bisect, quay về nhánh cũ
+</code></pre>
+<p>Đọc output: Git tự động chia đôi khoảng lịch sử, chạy <code>pytest</code> ở mỗi điểm giữa, và chỉ ra đúng commit đầu tiên <code>a4c91f2e8b</code> làm hỏng test trong vài giây.</p>
+<h3 id="xu-ly-su-co-lo-bi-mat-secret-tren-git">Xử lý sự cố lộ bí mật (Secret) trên Git</h3>
+<p>Nếu một kỹ sư lỡ commit và <strong>push một khóa API production lên Git remote</strong>, hãy nhớ quy tắc bất di bất dịch:
+1. <strong>Bước ĐẦU TIÊN (ngay lập tức): thu hồi (revoke) và xoay vòng (rotate) bí mật đó.</strong> Một khi đã push lên remote, phải coi như bí mật đã bị lộ (bot quét hoặc bản sao của người khác có thể đã tải về). Chạy <code>git revert</code> hay xóa thư mục <code>.git</code> trên laptop hoàn toàn <strong>không</strong> làm bí mật biến mất khỏi lịch sử.
+2. <strong>Bước thứ hai</strong>: sau khi secret cũ đã vô hiệu hóa, mới tiến hành dọn sạch khỏi lịch sử Git bằng công cụ chuyên dụng như <strong><code>git filter-repo</code></strong>, sau đó force-push và yêu cầu đội ngũ clone/rebase lại.
+3. <strong>Phòng ngừa</strong>: bật secret scanning (Gitleaks, TruffleHog, GitHub Secret Scanning) ở cả pre-commit hook và CI.</p>
+<h2 id="4-khai-niem-cicd-shift-left-va-chi-so-dora">4. Khái niệm CI/CD, Shift-Left và Chỉ số DORA</h2>
+<h3 id="phan-biet-ci-continuous-delivery-va-continuous-deployment">Phân biệt CI, Continuous Delivery và Continuous Deployment</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Khái niệm</th>
+<th style="text-align: left;">Tự động chạy đến đâu?</th>
+<th style="text-align: left;">Điểm khác biệt mấu chốt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Continuous Integration (CI)</strong></td>
+<td style="text-align: left;">Tự động build, lint và chạy test mỗi lần push / mở PR</td>
+<td style="text-align: left;">Phát hiện lỗi tích hợp sớm ngay khi gộp code vào nhánh chung</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Continuous Delivery</strong></td>
+<td style="text-align: left;">Tự động build, test, triển khai staging và luôn sẵn sàng lên production</td>
+<td style="text-align: left;">Có <strong>một cổng duyệt thủ công (manual approval gate)</strong> trước khi đẩy lên production</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Continuous Deployment</strong></td>
+<td style="text-align: left;">Tự động chạy xuyên suốt từ commit đến production</td>
+<td style="text-align: left;"><strong>Không cần bước duyệt tay</strong>: vượt qua toàn bộ kiểm thử tự động là phát hành thẳng lên production</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="nguyen-tac-build-once-deploy-many">Nguyên tắc "Build once, deploy many"</h3>
+<p>Một trong những nguyên tắc vàng của CI/CD là <strong>"Build một lần, triển khai nhiều nơi"</strong>:
+- Pipeline chỉ build mã nguồn <strong>một lần duy nhất</strong> để tạo ra một <strong>artifact bất biến</strong> có gắn phiên bản rõ ràng (ví dụ Docker image <code>registry/api:1.4.2</code> hoặc ghim bằng digest <code>@sha256:...</code>).
+- Chính artifact đó được luân chuyển qua <code>dev</code> -&gt; <code>staging</code> -&gt; <code>prod</code>. Tuyệt đối không chạy lại <code>npm install</code> hay biên dịch lại từ mã nguồn ở mỗi môi trường (vì phiên bản thư viện có thể đã đổi), và không nướng mật khẩu vào trong image.
+- Chỉ thay đổi <strong>cấu hình và bí mật</strong> (environment variables, ConfigMap, Secrets Manager/Key Vault) khi chạy ở từng môi trường.</p>
+<h3 id="shift-left-security-quality">Shift-Left Security &amp; Quality</h3>
+<p><strong>Shift-Left</strong> (dịch chuyển sang trái trên dòng thời gian phát triển phần mềm) nghĩa là đẩy các kiểm tra bảo mật và chất lượng về <strong>càng sớm càng tốt</strong> ngay từ lúc lập trình viên mở Pull Request thay vì đợi triển khai xong mới pentest hay chờ khách hàng báo lỗi:
+- <strong>SAST</strong> (Static Application Security Testing): quét mã nguồn tĩnh tìm lỗ hổng (SQL injection, hàm không an toàn).
+- <strong>SCA</strong> (Software Composition Analysis / Dependency Scan): quét thư viện bên thứ ba tìm CVE đã biết.
+- <strong>Secret Scanning</strong>: chặn commit chứa API key, token, mật khẩu.
+- <strong>IaC Scanning</strong> (Checkov, tfsec, Trivy): kiểm tra Terraform và Kubernetes YAML xem có bucket mở public hay container chạy root không.</p>
+<h3 id="4-chi-so-dora-dora-metrics">4 Chỉ số DORA (DORA Metrics)</h3>
+<p>Nhóm nghiên cứu DORA (DevOps Research and Assessment) chứng minh hiệu quả giao hàng phần mềm của một tổ chức được đo chính xác nhất bằng bốn chỉ số (không phải số dòng code hay số lượng cuộc họp):</p>
+<ol>
+<li><strong>Deployment Frequency (Tần suất triển khai)</strong>: đội ngũ đưa thay đổi lên production thường xuyên đến mức nào.</li>
+<li><strong>Lead Time for Changes (Thời gian dẫn)</strong>: mất bao lâu từ lúc commit code đến khi chạy thực tế trên production.</li>
+<li><strong>Change Failure Rate (Tỷ lệ thay đổi gây lỗi)</strong>: bao nhiêu phần trăm lần triển khai gây sự cố phải sửa gấp hoặc rollback.</li>
+<li><strong>Time to Restore Service / MTTR (Thời gian khôi phục dịch vụ)</strong>: mất bao lâu để khôi phục dịch vụ khi production gặp sự cố.</li>
+</ol>
+<h2 id="5-chien-luoc-trien-khai-deployment-strategies-gitops-va-helm-rollback">5. Chiến lược Triển khai (Deployment Strategies), GitOps và Helm Rollback</h2>
+<h3 id="so-sanh-cac-chien-luoc-trien-khai">So sánh các chiến lược triển khai</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Chiến lược</th>
+<th style="text-align: left;">Cách hoạt động</th>
+<th style="text-align: left;">Ưu điểm</th>
+<th style="text-align: left;">Đánh đổi / Lưu ý</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Recreate</strong></td>
+<td style="text-align: left;">Xóa toàn bộ bản cũ rồi mới bật bản mới</td>
+<td style="text-align: left;">Đơn giản, không chạy 2 bản song song</td>
+<td style="text-align: left;"><strong>Có downtime</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Rolling Update</strong></td>
+<td style="text-align: left;">Thay dần từng instance/Pod cũ bằng bản mới</td>
+<td style="text-align: left;">Không downtime, không tốn gấp đôi hạ tầng</td>
+<td style="text-align: left;">Rollback chậm hơn Blue-Green; 2 phiên bản chạy song song tạm thời</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Blue-Green</strong></td>
+<td style="text-align: left;">Duy trì 2 môi trường song song (Blue đang chạy, Green là bản mới); test kỹ Green rồi chuyển 100% traffic sang</td>
+<td style="text-align: left;"><strong>Rollback gần như tức thì</strong> (chỉ cần chuyển traffic ngược về Blue)</td>
+<td style="text-align: left;">Tốn <strong>gấp đôi tài nguyên compute</strong> lúc triển khai; hai môi trường thường dùng chung DB nên <strong>schema DB vẫn phải tương thích ngược</strong> (expand-contract)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Canary</strong></td>
+<td style="text-align: left;">Chuyển một tỷ lệ nhỏ traffic thật (ví dụ 1%-5%) sang bản mới, theo dõi lỗi/latency rồi tăng dần lên 100%</td>
+<td style="text-align: left;">Giới hạn bán kính ảnh hưởng (blast radius) với người dùng thật</td>
+<td style="text-align: left;">Cần Load Balancer/Service Mesh hỗ trợ chia traffic và hệ thống giám sát tốt</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Smoke Test và Tự động Rollback</strong>: trong một pipeline Continuous Deployment trưởng thành, ngay sau khi chuyển traffic sang bản mới, pipeline chạy <strong>post-deployment smoke test</strong> và kiểm tra chỉ số sức khỏe. Nếu kiểm tra thất bại, pipeline phải <strong>tự động rollback về phiên bản ổn định gần nhất và gửi cảnh báo cho đội ngũ</strong> (không để bản lỗi chạy tiếp và không tắt cảnh báo).</p>
+<h3 id="rollback-ban-phat-hanh-helm-tren-kubernetes">Rollback bản phát hành Helm trên Kubernetes</h3>
+<p>Mỗi lần bạn chạy <code>helm install</code> hoặc <code>helm upgrade</code> cho một release (ví dụ <code>api</code>), Helm lưu lại một <strong>revision</strong> tăng dần (<code>1</code>, <code>2</code>, <code>3</code>...). Nếu bản nâng cấp mới gây lỗi:
+- Chạy <strong><code>helm history api</code></strong> để xem danh sách các revision và tìm revision ổn định trước đó.
+- Chạy <strong><code>helm rollback api &lt;revision&gt;</code></strong> để quay về bản cũ (Helm sẽ tạo thêm một revision mới với nội dung của bản cũ).
+- <strong>Tránh</strong> chạy <code>helm uninstall</code> rồi <code>install</code> lại (gây downtime và mất lịch sử), và <strong>tránh</strong> dùng tay <code>kubectl rollout undo</code> trên từng Deployment bên trong chart vì sẽ làm trạng thái cluster lệch khỏi lịch sử release của Helm.</p>
+<pre><code class="language-bash">$ helm history api -n prod
+REVISION  UPDATED                   STATUS      CHART      APP VERSION  DESCRIPTION
+1         Mon Dec 14 10:00:00 2026  superseded  api-1.2.0  1.2.0        Install complete
+2         Wed Dec 16 14:20:00 2026  deployed    api-1.3.0  1.3.0        Upgrade complete
+
+$ helm rollback api 1 -n prod
+Rollback was a success! Happy Helming!
+</code></pre>
+<p>Đọc output: <code>helm rollback api 1</code> đưa toàn bộ tài nguyên trong release <code>api</code> về đúng trạng thái ở revision <code>1</code> và ghi nhận thành revision <code>3</code> trong lịch sử.</p>
+<h3 id="gitops-argo-cd-flux-vs-push-based-ci">GitOps (Argo CD, Flux) vs Push-based CI</h3>
+<ul>
+<li><strong>Mô hình Push truyền thống</strong>: runner bên ngoài (GitHub Actions, Jenkins) nắm quyền admin (<code>kubeconfig</code>) để chạy <code>kubectl apply</code> đẩy cấu hình vào cluster. Nếu runner bị xâm nhập, kẻ tấn công có quyền điều khiển cluster; ngoài ra nếu ai đó sửa tay bằng <code>kubectl edit</code>, CI sẽ không hề biết có drift.</li>
+<li><strong>Mô hình Pull (GitOps với Argo CD / Flux)</strong>: <strong>Git là nguồn sự thật duy nhất (Single Source of Truth)</strong>. Một <strong>agent nằm ngay bên trong cluster</strong> định kỳ kéo (pull) cấu hình từ Git về, so sánh với trạng thái thực tế trong cluster và <strong>tự động đồng bộ lại (reconcile)</strong> nếu phát hiện drift (ghi đè luôn các sửa đổi tay từ <code>kubectl edit</code>). Cluster không cần mở quyền admin ra ngoài cho hệ thống CI.</li>
+</ul>
+<h2 id="6-cau-truc-pipeline-tren-3-nen-tang-pho-bien">6. Cấu trúc Pipeline trên 3 Nền tảng Phổ biến</h2>
+<h3 id="1-github-actions">1. GitHub Actions</h3>
+<p>Cấu trúc cấp cao của tệp workflow (<code>.github/workflows/*.yml</code>): <strong><code>on:</code></strong> (sự kiện kích hoạt như <code>push</code>, <code>pull_request</code>) -&gt; <strong><code>jobs:</code></strong> -&gt; <strong><code>steps:</code></strong>.</p>
+<p>Hai nguyên tắc bảo mật quan trọng nhất trên GitHub Actions:
+1. <strong>Xác thực tới AWS bằng OIDC (không dùng static key)</strong>: cấp quyền <code>permissions: id-token: write</code> để GitHub phát hành JWT ngắn hạn, sau đó action <code>aws-actions/configure-aws-credentials</code> gọi AWS STS đổi lấy credential tạm thời từ một IAM Role có Trust Policy tin tưởng GitHub OIDC provider. Hoàn toàn loại bỏ <code>AWS_ACCESS_KEY_ID</code> tĩnh trong repository secrets.
+2. <strong>Ghim third-party Actions theo Full Commit SHA</strong>: không dùng nhãn có thể thay đổi (mutable tag) như <code>uses: vendor/action@v3</code> vì nếu tác giả hoặc kẻ tấn công chiếm tài khoản và trỏ lại tag <code>@v3</code> sang mã độc (supply chain attack), pipeline của bạn sẽ tự động chạy mã chưa ai kiểm duyệt. Hãy ghim theo <strong>full 40-character commit SHA</strong>.</p>
+<pre><code class="language-yaml">name: Deploy API
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write   # Bắt buộc để xin OIDC JWT token từ GitHub
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2 (pin bằng SHA)
+      - uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
+        with:
+          role-to-assume: arn:aws:iam::111122223333:role/GitHubDeployRole
+          aws-region: ap-southeast-1
+      - run: echo &quot;Authenticated with temporary STS credentials&quot;
+</code></pre>
+<p>Đọc output: workflow vừa không lưu khóa AWS cố định nào, vừa khóa cứng mã nguồn của các Action bên thứ ba bằng commit SHA bất biến.</p>
+<h3 id="2-azure-pipelines">2. Azure Pipelines</h3>
+<p>Cấu trúc phân cấp chuẩn của tệp <code>azure-pipelines.yml</code>: <strong><code>stages</code></strong> -&gt; <strong><code>jobs</code></strong> -&gt; <strong><code>steps</code></strong> (bên trong <code>steps</code> gồm các <code>script</code>/<code>bash</code> hoặc <code>task</code>).</p>
+<p>Ba cơ chế vận hành chuẩn trong Azure Pipelines:
+- <strong>Cổng duyệt thủ công trước production</strong>: sử dụng một <strong><code>deployment</code> job</strong> trỏ tới một <strong><code>Environment</code></strong> (ví dụ <code>environment: prod</code>) đã cấu hình <strong>Approvals and Checks</strong> trên giao diện Azure DevOps (không dùng mẹo như <code>sleep 3600</code>).
+- <strong>Lấy bí mật an toàn từ Azure Key Vault</strong>: liên kết một <strong>Variable Group</strong> với Azure Key Vault thông qua <strong>Service Connection</strong> (hoặc dùng task <code>AzureKeyVault@2</code>) để nạp bí mật lúc chạy, không hardcode trong YAML, không commit <code>.env</code> lên Git và không đóng gói bí mật vào pipeline artifact.
+- <strong>Microsoft-hosted vs Self-hosted Agent Pools</strong>:
+  - <strong>Microsoft-hosted</strong>: máy ảo sạch mới tinh cho mỗi job, Microsoft tự vá OS và tự động scale; phù hợp cho build tiêu chuẩn không cần vào mạng nội bộ.
+  - <strong>Self-hosted</strong>: bạn tự vận hành và vá lỗi máy chủ agent; bắt buộc chọn khi job cần truy cập <strong>mạng riêng nội bộ (VNet/on-premises)</strong>, cần phần cứng/công cụ đặc thù, hoặc muốn giữ <strong>cache build lớn tại chỗ</strong>.</p>
+<pre><code class="language-yaml">stages:
+  - stage: DeployProd
+    jobs:
+      - deployment: ReleaseAPI
+        environment: prod   # Kích hoạt Approvals and Checks cấu hình trên Environment prod
+        pool:
+          name: internal-vnet-pool  # Self-hosted pool nằm trong mạng nội bộ
+        variables:
+          - group: prod-keyvault-secrets  # Liên kết Azure Key Vault qua Service Connection
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - bash: echo &quot;Deploying artifact to prod&quot;
+</code></pre>
+<h3 id="3-jenkins-declarative-pipeline-jenkinsfile">3. Jenkins Declarative Pipeline (<code>Jenkinsfile</code>)</h3>
+<p>Cấu trúc chuẩn của Jenkins Declarative Pipeline: <code>pipeline</code> -&gt; <code>agent</code> -&gt; <code>stages</code> -&gt; <code>stage</code> -&gt; <code>steps</code>, và kết thúc bằng khối <strong><code>post</code></strong>.</p>
+<p>Khối <strong><code>post { always { ... } }</code></strong> bảo đảm các bước dọn dẹp workspace, xóa container tạm hoặc gửi thông báo luôn chạy sau khi pipeline kết thúc <strong>bất kể các stage phía trên thành công hay thất bại</strong> (cùng với các điều kiện khác như <code>success</code>, <code>failure</code>, <code>unstable</code>).</p>
+<pre><code class="language-groovy">pipeline {
+  agent any
+  stages {
+    stage('Test') {
+      steps {
+        sh 'pytest'
+      }
+    }
+  }
+  post {
+    always {
+      cleanWs() // Luôn dọn dẹp dù stage Test pass hay fail
+    }
+    failure {
+      echo 'Pipeline failed: notify team channel'
+    }
+  }
+}
+</code></pre>
+<h2 id="7-con-so-cau-truc-va-lenh-can-nho">7. Con số, cấu trúc và lệnh cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Chuẩn cần nhớ</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Độ phức tạp tìm lỗi của <code>git bisect</code></td>
+<td style="text-align: left;"><strong><code>O(log N)</code></strong></td>
+<td style="text-align: left;">200 commit chỉ cần tối đa ~8 bước kiểm tra</td>
+</tr>
+<tr>
+<td style="text-align: left;">Cấu trúc Azure Pipelines</td>
+<td style="text-align: left;"><code>stages</code> -&gt; <code>jobs</code> -&gt; <code>steps</code></td>
+<td style="text-align: left;">Dùng <code>deployment</code> job + <code>Environment</code> để bật manual approval</td>
+</tr>
+<tr>
+<td style="text-align: left;">Cấu trúc GitHub Actions</td>
+<td style="text-align: left;"><code>on:</code> -&gt; <code>jobs:</code> -&gt; <code>steps:</code></td>
+<td style="text-align: left;">Bật <code>id-token: write</code> cho OIDC; ghim third-party action bằng commit SHA</td>
+</tr>
+<tr>
+<td style="text-align: left;">Dọn dẹp luôn chạy trong Jenkins</td>
+<td style="text-align: left;"><code>post { always { ... } }</code></td>
+<td style="text-align: left;">Khác với <code>try/finally</code> trong Scripted Pipeline</td>
+</tr>
+<tr>
+<td style="text-align: left;">Bốn chỉ số DORA</td>
+<td style="text-align: left;">Deployment Frequency, Lead Time, Change Failure Rate, MTTR</td>
+<td style="text-align: left;">Đo hiệu quả giao hàng phần mềm end-to-end</td>
+</tr>
+<tr>
+<td style="text-align: left;">Rollback Helm</td>
+<td style="text-align: left;"><code>helm history &lt;rel&gt;</code> -&gt; <code>helm rollback &lt;rel&gt; &lt;rev&gt;</code></td>
+<td style="text-align: left;">Không gỡ cài lại và không <code>kubectl rollout undo</code> trực tiếp</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="8-loi-hay-gap-va-cach-debug">8. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong>Lỡ chạy <code>git reset --hard</code> hoặc <code>git rebase</code> trên nhánh cá nhân và tưởng đã mất sạch commit</strong>:
+   - <strong>Kiểm tra &amp; sửa</strong>: chạy <code>git reflog</code> để tìm mã SHA trước khi reset/rebase, sau đó chạy <code>git reset --hard &lt;old_sha&gt;</code> hoặc tạo nhánh mới từ mã SHA đó (<code>git checkout -b rescue &lt;old_sha&gt;</code>).</li>
+<li><strong>Đẩy nhầm mật khẩu/API key lên Git remote</strong>:
+   - <strong>Kiểm tra &amp; sửa</strong>: lập tức <strong>revoke và rotate</strong> khóa trên hệ thống phát hành trước tiên; sau đó mới dùng <code>git filter-repo</code> xóa tệp/chuỗi khỏi lịch sử Git và force-push.</li>
+<li><strong>Đồng đội báo <code>git pull</code> bị từ chối hoặc trùng lặp commit hàng loạt trên nhánh feature chung</strong>:
+   - <strong>Nguyên nhân</strong>: có người đã chạy <code>git rebase</code> rồi <code>git push --force</code> lên nhánh đang chia sẻ, làm đổi toàn bộ mã SHA.
+   - <strong>Kiểm tra &amp; sửa</strong>: quy ước cấm tuyệt đối <code>rebase</code> và <code>push --force</code> trên <code>main</code> và mọi nhánh có hơn một người cùng làm; bật Branch Protection Rule trên GitHub/Azure DevOps.</li>
+<li><strong>Pipeline GitHub Actions báo lỗi <code>AccessDenied</code> hoặc <code>Not authorized to perform sts:AssumeRoleWithWebIdentity</code> khi dùng OIDC</strong>:
+   - <strong>Nguyên nhân</strong>: thiếu <code>permissions: id-token: write</code> trong workflow YAML, hoặc điều kiện <code>sub</code> trong Trust Policy của AWS IAM Role không khớp chính xác tên <code>repo:org/name:ref:refs/heads/main</code>.
+   - <strong>Kiểm tra &amp; sửa</strong>: đối chiếu trường <code>StringEquals</code>/<code>StringLike</code> trong IAM Trust Policy với nhánh/environment thực tế chạy workflow.</li>
+<li><strong>Ứng dụng chạy tốt ở staging nhưng lỗi thư viện khi lên production</strong>:
+   - <strong>Nguyên nhân</strong>: vi phạm nguyên tắc "Build once, deploy many" do chạy lệnh build lại từ đầu ở mỗi môi trường.
+   - <strong>Kiểm tra &amp; sửa</strong>: đóng gói thành Docker image bất biến (khóa lockfile <code>package-lock.json</code>/<code>uv.lock</code>), đẩy lên registry một lần duy nhất và triển khai đúng image digest đó lên staging rồi prod.</li>
+</ol>
+<h2 id="9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-a-buggy-commit-was-already-pushed-to-main-should-you-use-git-revert-or-git-reset-hard-why">Q: A buggy commit was already pushed to <code>main</code>. Should you use <code>git revert</code> or <code>git reset --hard</code>? Why?</h3>
+<p>Luôn dùng <strong><code>git revert &lt;sha&gt;</code></strong> trên <code>main</code> vì nó tạo một commit mới đảo ngược thay đổi cũ mà không viết lại lịch sử chung. <code>git reset --hard</code> kèm force-push sẽ viết lại lịch sử và phá hỏng bản sao cục bộ của toàn bộ đồng đội; nó chỉ nên dùng cho commit local chưa push.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I should use <code>git revert</code> because it creates a new commit that undoes the buggy change without rewriting shared history. <code>git reset --hard</code> moves the branch pointer and discards changes, which breaks teammates' copies if force-pushed to <code>main</code>, so it should only be used on local unpushed commits.</p>
+</blockquote>
+<h3 id="q-why-is-running-git-rebase-on-a-shared-branch-discouraged-and-when-is-git-cherry-pick-useful">Q: Why is running <code>git rebase</code> on a shared branch discouraged, and when is <code>git cherry-pick</code> useful?</h3>
+<p><code>git rebase</code> viết lại mã băm SHA của các commit trên nền mới, khiến nhánh của đồng đội bị lệch và xung đột nặng nếu làm trên nhánh chung. <code>git cherry-pick &lt;sha&gt;</code> hữu ích khi bạn chỉ muốn bốc đúng một commit (ví dụ bản vá hotfix trên <code>main</code>) áp sang nhánh <code>release</code> mà không gộp toàn bộ tính năng chưa phát hành khác.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Rebasing a shared branch rewrites commit SHA hashes, causing teammates' local histories to diverge and create painful merge conflicts. <code>git cherry-pick</code> is useful when you need to copy just one specific commit, such as a critical hotfix from <code>main</code>, onto a release branch without merging other unreleased work.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-git-fetch-and-git-pull-and-what-does-git-merge-no-ff-do">Q: What is the difference between <code>git fetch</code> and <code>git pull</code>, and what does <code>git merge --no-ff</code> do?</h3>
+<p><code>git fetch</code> chỉ tải commit và tag mới từ remote về để xem trước mà không sửa nhánh đang làm việc; <code>git pull</code> là <code>fetch</code> kèm <code>merge</code> (hoặc <code>rebase</code>). <code>git merge --no-ff</code> ép luôn tạo một merge commit kể cả khi có thể fast-forward, giúp nhóm toàn bộ commit của một feature lại với nhau và dễ revert cả feature.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>git fetch</code> only downloads new commits and tags from the remote without changing your current working branch, while <code>git pull</code> fetches and immediately merges or rebases them. <code>git merge --no-ff</code> always creates a merge commit even when a fast-forward is possible, keeping feature commits grouped together and easy to revert as one unit.</p>
+</blockquote>
+<h3 id="q-someone-accidentally-pushed-a-production-api-key-to-a-git-repo-what-is-your-first-step">Q: Someone accidentally pushed a production API key to a Git repo. What is your first step?</h3>
+<p>Bước đầu tiên và bắt buộc là <strong>thu hồi (revoke) và tạo lại (rotate) khóa API ngay lập tức</strong>, vì phải coi như khóa đã lộ ngay khi lên remote. Sau đó mới dọn sạch khóa khỏi lịch sử Git bằng <code>git filter-repo</code> (không thể chỉ dùng <code>git revert</code> vì bí mật vẫn còn trong lịch sử cũ).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The very first step is to immediately revoke and rotate the leaked API key, assuming it was compromised the moment it was pushed. Only after the old key is invalidated do we scrub it from Git history using <code>git filter-repo</code>, since <code>git revert</code> leaves the secret visible in older commits.</p>
+</blockquote>
+<h3 id="q-explain-the-difference-between-continuous-delivery-and-continuous-deployment">Q: Explain the difference between Continuous Delivery and Continuous Deployment.</h3>
+<p>Cả hai đều có kiểm thử tự động và đảm bảo code luôn sẵn sàng phát hành. Điểm khác biệt duy nhất là Continuous Delivery có <strong>bước duyệt thủ công</strong> trước khi đẩy lên production, còn Continuous Deployment tự động triển khai thẳng lên production ngay khi mọi kiểm thử đều đạt.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> In Continuous Delivery, every change passes automated tests and is always ready to deploy, but a human approves the final release to production. In Continuous Deployment, there is no manual approval gate; any change that passes all automated checks is deployed straight to production automatically.</p>
+</blockquote>
+<h3 id="q-compare-blue-green-deployment-and-canary-deployment">Q: Compare Blue-Green deployment and Canary deployment.</h3>
+<p>Blue-Green chạy song song hai môi trường hoàn chỉnh, kiểm tra bản mới ở Green rồi chuyển 100% traffic sang; ưu điểm là rollback tức thì bằng cách chuyển ngược về Blue, nhưng tốn gấp đôi tài nguyên và vẫn cần DB tương thích ngược. Canary chỉ cho một phần nhỏ traffic thật đi qua bản mới, theo dõi chỉ số lỗi/độ trễ rồi tăng dần lên 100%, giúp giảm rủi ro.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Blue-Green runs two full environments in parallel and switches all traffic to the new one, enabling instant rollback at the cost of double compute capacity during deployment. Canary routes a small percentage of live traffic to the new version first and gradually ramps it up only if error rates and latency look healthy.</p>
+</blockquote>
+<h3 id="q-how-does-gitops-like-argo-cd-differ-from-traditional-push-based-ci-deployment">Q: How does GitOps (like Argo CD) differ from traditional push-based CI deployment?</h3>
+<p>Trong GitOps, Git là nguồn sự thật duy nhất và một agent nằm bên trong cluster chủ động kéo (pull) cấu hình từ Git về và tự sửa khi có drift (kể cả khi ai đó chạy tay <code>kubectl edit</code>). Điều này tránh được việc phải cấp quyền quản trị cluster cho các runner CI bên ngoài.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> With GitOps tools like Argo CD or Flux, Git is the single source of truth and an agent running inside the cluster pulls manifests and automatically reconciles any drift. Unlike push-based CI scripts, external runners never need cluster admin credentials pushed out to them.</p>
+</blockquote>
+<h3 id="q-how-does-github-actions-authenticate-securely-to-aws-without-static-access-keys-and-why-should-you-pin-third-party-actions-by-commit-sha">Q: How does GitHub Actions authenticate securely to AWS without static access keys, and why should you pin third-party actions by commit SHA?</h3>
+<p>GitHub Actions dùng <strong>OIDC</strong> (<code>id-token: write</code>) để xin JWT ngắn hạn rồi đổi lấy STS credential tạm thời từ một AWS IAM Role tin tưởng GitHub, loại bỏ hoàn toàn key tĩnh. Ghim third-party action bằng <strong>full commit SHA</strong> thay vì tag <code>@v3</code> ngăn chặn tấn công chuỗi cung ứng nếu tag bị di chuyển sang mã độc.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> GitHub Actions uses OIDC with <code>id-token: write</code> to request a short-lived token and assume an AWS IAM role via STS, avoiding long-lived static keys. Pinning third-party actions to a full commit SHA instead of a mutable tag like <code>@v3</code> protects against supply-chain attacks if a tag is hijacked or moved.</p>
+</blockquote>
+<h3 id="q-what-does-build-once-deploy-many-mean-and-what-are-the-four-dora-metrics">Q: What does "Build once, deploy many" mean, and what are the four DORA metrics?</h3>
+<p>"Build once, deploy many" nghĩa là build một artifact bất biến duy nhất (như Docker image) rồi đưa chính artifact đó qua dev, staging, prod, chỉ thay cấu hình theo môi trường. Bốn chỉ số DORA gồm: Deployment Frequency, Lead Time for Changes, Change Failure Rate, và Time to Restore Service (MTTR).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> "Build once, deploy many" means building a single immutable, versioned artifact and promoting that exact artifact across dev, staging, and production while injecting only environment-specific configuration. The four DORA metrics are Deployment Frequency, Lead Time for Changes, Change Failure Rate, and Time to Restore Service.</p>
+</blockquote>
+<h3 id="q-how-do-you-configure-production-approval-gates-and-key-vault-secrets-in-azure-pipelines-and-when-do-you-need-a-self-hosted-agent">Q: How do you configure production approval gates and Key Vault secrets in Azure Pipelines, and when do you need a self-hosted agent?</h3>
+<p>Dùng <code>deployment</code> job trỏ tới một <code>Environment</code> có bật <strong>Approvals and Checks</strong> để duyệt tay, và liên kết <strong>Variable Group</strong> với Azure Key Vault qua Service Connection để đọc bí mật lúc chạy. Ta chọn <strong>Self-hosted agent</strong> khi pipeline cần truy cập mạng nội bộ (VNet/on-prem), cần phần cứng/công cụ đặc biệt hoặc giữ cache build cục bộ.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> In Azure Pipelines, I use a <code>deployment</code> job targeting an Environment with Approvals and Checks for manual gates, and link a Variable Group to Azure Key Vault via a Service Connection to fetch secrets at runtime. I choose self-hosted agents when jobs must reach private networks, use specialized tools, or keep persistent local caches.</p>
+</blockquote>
+<h2 id="10-oc-them">10. Đọc thêm</h2>
+<ul>
+<li><a href="https://git-scm.com/book/en/v2" target="_blank" rel="noopener">Pro Git Book (Official Free Book)</a>: Cuốn sách chuẩn mực và miễn phí về Git, đặc biệt là Chương 10 (Git Internals) giải thích sâu về blob, tree, commit và refs.</li>
+<li><a href="https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions" target="_blank" rel="noopener">GitHub Actions Documentation - Security Hardening &amp; OIDC</a>: Hướng dẫn chuẩn của GitHub về OIDC với AWS, ghim commit SHA và giảm thiểu quyền token.</li>
+<li><a href="https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema/" target="_blank" rel="noopener">Azure Pipelines YAML Schema Reference</a>: Tài liệu chính thức về cấu trúc <code>stages -&gt; jobs -&gt; steps</code>, <code>deployment</code> jobs, Environments và Variable Groups.</li>
+<li><a href="https://dora.dev/guides/dora-metrics-four-keys/" target="_blank" rel="noopener">DORA Research &amp; Four Key Metrics</a>: Trang chủ của nhóm nghiên cứu DORA định nghĩa chi tiết bốn chỉ số đo hiệu năng phân phối phần mềm.</li>
+<li><a href="https://argo-cd.readthedocs.io/en/stable/" target="_blank" rel="noopener">Argo CD Official Documentation</a>: Tài liệu chuẩn về mô hình GitOps pull-based và cơ chế tự động phát hiện, đồng bộ drift trên Kubernetes.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="aws.html">&larr; AWS Cloud Fundamentals</a><a class="fx-nav-next" href="observability-sre.html">Observability &amp; Site Reliability Engineering (SRE) &rarr;</a></nav>
+  </div>
+</body>
+</html>

@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Security | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Security" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">Security</h1>
+    <p class="ed-lead">Nguyên tắc bảo mật cốt lõi, mật mã học, TLS/mTLS, OIDC vs SAML, quản lý secret, chống SQLi/SSRF, hardening container/Kubernetes và DevSecOps.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-bon-nguyen-tac-kien-truc-bao-mat-cot-loi">2. Bốn nguyên tắc kiến trúc bảo mật cốt lõi</a></li><li><a href="#3-mat-ma-hoc-hashing-encryption-luu-mat-khau-va-tlsmtls">3. Mật mã học: Hashing, Encryption, Lưu mật khẩu và TLS/mTLS</a></li><li><a href="#4-danh-tinh-oidc-vs-saml-va-quan-ly-secret-dynamic-secrets">4. Danh tính (OIDC vs SAML) và Quản lý Secret (Dynamic Secrets)</a></li><li><a href="#5-lo-hong-ung-dung-cloud-va-phong-thu-tang-mang-sqli-ssrf-waf">5. Lỗ hổng ứng dụng, Cloud và Phòng thủ tầng mạng (SQLi, SSRF, WAF)</a></li><li><a href="#6-bao-mat-container-va-kubernetes-hardening">6. Bảo mật Container và Kubernetes Hardening</a></li><li><a href="#7-devsecops-pipeline-sast-sca-dast-va-sbom">7. DevSecOps Pipeline: SAST, SCA, DAST và SBOM</a></li><li><a href="#8-con-so-va-tieu-chuan-can-nho">8. Con số và tiêu chuẩn cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Bảo mật hạ tầng (Infrastructure &amp; Application Security) không phải là xây một bức tường thật cao rồi hy vọng không ai trèo qua. Trong hệ thống cloud và microservices hiện đại, giả định thực tế là <strong>bất kỳ lớp nào cũng có thể gặp lỗi cấu hình hoặc bị khai thác</strong>. Mục tiêu của bảo mật là thu nhỏ bề mặt tấn công (attack surface), phát hiện sớm bất thường và giới hạn thiệt hại (<strong>blast radius</strong>) khi sự cố xảy ra.</p>
+<p>Hãy hình dung một kho vàng hiện đại thay cho lâu đài cổ:</p>
+<ul>
+<li>Mô hình cũ ("lâu đài và hào nước") chỉ canh gác cổng ngoài; ai đã lọt vào bên trong mạng nội bộ là được tin tưởng mặc định.</li>
+<li>Mô hình hiện đại (<strong>Defense in Depth</strong> + <strong>Zero Trust</strong>) đặt nhiều lớp khóa độc lập từ cổng ngoài tới từng két sắt bên trong. Mỗi lần mở bất kỳ cánh cửa nào đều phải kiểm tra danh tính, kiểm tra quyền hạn và ghi nhật ký.</li>
+</ul>
+<pre><code class="language-text">Internet
+  |
+  v
+[Lớp 1: DDoS (Shield) + WAF (L7: SQLi, XSS, bot)]
+  |
+  v
+[Lớp 2: TLS/mTLS + AuthN (OIDC) + AuthZ (IAM/RBAC Least Privilege)]
+  |
+  v
+[Lớp 3: Hardened Container (non-root, read-only FS, drop ALL caps)]
+  |
+  v
+[Lớp 4: App Code (Parameterized SQL, URL allowlist) + Dynamic Secrets]
+  |
+  v
+[Lớp 5: KMS Encryption + Separation of Duties + CloudTrail / GuardDuty]
+</code></pre>
+<p>Nắm vững các nguyên tắc và cơ chế ở từng lớp giúp bạn không chỉ chọn đúng công cụ, mà còn trả lời rõ ràng câu hỏi "tại sao lớp này không thể thay thế lớp kia".</p>
+<h2 id="2-bon-nguyen-tac-kien-truc-bao-mat-cot-loi">2. Bốn nguyên tắc kiến trúc bảo mật cốt lõi</h2>
+<h3 id="1-principle-of-least-privilege-nguyen-tac-ac-quyen-toi-thieu">1. Principle of Least Privilege (Nguyên tắc đặc quyền tối thiểu)</h3>
+<p>Chỉ cấp cho user, IAM role hoặc Kubernetes ServiceAccount <strong>đúng các hành động (actions) và đúng tài nguyên (resources) tối thiểu</strong> cần thiết để hoàn thành công việc. Không bao giờ cấp quyền <code>*:*</code> trước rồi "sau này dọn bớt", không dùng chung một tài khoản admin cho nhiều dịch vụ (vì vừa tăng blast radius vừa làm mất dấu audit), và không cấp root mặc định cho lập trình viên trên production.</p>
+<pre><code class="language-json">{
+  &quot;Version&quot;: &quot;2012-10-17&quot;,
+  &quot;Statement&quot;: [
+    {
+      &quot;Effect&quot;: &quot;Allow&quot;,
+      &quot;Action&quot;: [&quot;s3:GetObject&quot;, &quot;s3:PutObject&quot;],
+      &quot;Resource&quot;: &quot;arn:aws:s3:::prod-invoices-2026/uploads/*&quot;
+    }
+  ]
+}
+</code></pre>
+<p>Đọc policy: ứng dụng chỉ được đọc và ghi đối tượng bên trong tiền tố <code>uploads/</code> của đúng một bucket, không được xóa bucket hay đọc bucket khác.</p>
+<h3 id="2-zero-trust-architecture">2. Zero Trust Architecture</h3>
+<p><strong>Zero Trust</strong> tuân theo câu châm ngôn: <strong>"không bao giờ tin mặc định, luôn xác minh"</strong> (Never trust, always verify). Một request không được tin tưởng chỉ vì nó xuất phát từ IP private RFC 1918, cùng VPC hay cùng namespace Kubernetes. Mọi kết nối, kể cả giao tiếp giữa hai microservice nội bộ, đều phải được <strong>xác thực danh tính, phân quyền rõ ràng và mã hóa</strong> (ví dụ bằng mTLS).</p>
+<h3 id="3-defense-in-depth-phong-thu-theo-chieu-sau">3. Defense in Depth (Phòng thủ theo chiều sâu)</h3>
+<p>Xếp nhiều lớp bảo vệ <strong>độc lập nhau</strong> để nếu một lớp bị vượt qua, các lớp kế tiếp vẫn chặn hoặc làm chậm kẻ tấn công. Ví dụ: WAF chặn mẫu SQL injection ở tầng biên, code ứng dụng vẫn bắt buộc dùng parameterized query, tài khoản database của app chỉ có quyền <code>SELECT</code>/<code>INSERT</code> trên đúng schema của nó, và ổ đĩa được mã hóa bằng KMS. Chỉ đặt một VPN ở cổng ngoài hoặc mã hóa đĩa nhưng để bucket S3 public đều vi phạm Defense in Depth.</p>
+<h3 id="4-separation-of-duties-phan-tach-nhiem-vu">4. Separation of Duties (Phân tách nhiệm vụ)</h3>
+<p>Không để một cá nhân hay một role duy nhất vừa có quyền <strong>quản lý chính sách/khóa</strong> vừa có quyền <strong>dùng khóa đó đọc dữ liệu nhạy cảm</strong>. Trong <strong>AWS KMS key policy</strong>, ta tách rõ:</p>
+<ul>
+<li><strong>Key Administrators</strong> (<code>kms:Create*</code>, <code>kms:PutKeyPolicy</code>, <code>kms:ScheduleKeyDeletion</code>): quản lý vòng đời và quyền của khóa, nhưng <strong>không</strong> có quyền <code>kms:Decrypt</code> dữ liệu.</li>
+<li><strong>Key Users</strong> (<code>kms:Encrypt</code>, <code>kms:Decrypt</code>, <code>kms:GenerateDataKey</code>): các dịch vụ hoặc role ứng dụng được dùng khóa, nhưng không sửa được key policy.</li>
+</ul>
+<p>Cách tách này ngăn lạm quyền và giữ nhật ký kiểm toán (<strong>CloudTrail</strong>) luôn minh bạch.</p>
+<h2 id="3-mat-ma-hoc-hashing-encryption-luu-mat-khau-va-tlsmtls">3. Mật mã học: Hashing, Encryption, Lưu mật khẩu và TLS/mTLS</h2>
+<h3 id="hashing-encryption-va-encoding">Hashing, Encryption và Encoding</h3>
+<p>Rất nhiều lỗi bảo mật bắt nguồn từ việc nhầm lẫn ba khái niệm này:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Cơ chế</th>
+<th style="text-align: left;">Có đảo ngược được không?</th>
+<th style="text-align: left;">Dùng khóa (key)?</th>
+<th style="text-align: left;">Công dụng đúng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Encoding</strong> (Base64, URL encode)</td>
+<td style="text-align: left;"><strong>Có</strong>, ai cũng giải ngược được ngay.</td>
+<td style="text-align: left;">Không.</td>
+<td style="text-align: left;">Định dạng dữ liệu để truyền qua text/HTTP. <strong>Không phải bảo mật</strong>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Hashing</strong> (SHA-256, Argon2id, bcrypt)</td>
+<td style="text-align: left;"><strong>Một chiều</strong>, không giải ngược được.</td>
+<td style="text-align: left;">Không (trừ HMAC).</td>
+<td style="text-align: left;">Kiểm tra tính toàn vẹn file (checksum) và xác minh mật khẩu.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Encryption</strong> (AES-GCM, RSA)</td>
+<td style="text-align: left;"><strong>Hai chiều</strong>, giải mã lại được khi có đúng key.</td>
+<td style="text-align: left;">Có (1 khóa hoặc cặp khóa).</td>
+<td style="text-align: left;">Bảo mật dữ liệu cần người nhận đọc lại (dữ liệu truyền tải và dữ liệu lưu trữ).</td>
+</tr>
+</tbody>
+</table></div>
+<p>Lưu ý: mã hóa hiện đại có xác thực (như <strong>AES-256-GCM</strong>) vừa bảo mật nội dung vừa kiểm tra được tính toàn vẹn dữ liệu; hashing không thay thế cho encryption.</p>
+<h3 id="luu-mat-khau-nguoi-dung-an-toan">Lưu mật khẩu người dùng an toàn</h3>
+<p>Tuyệt đối <strong>không</strong> lưu mật khẩu bằng plaintext, Base64, AES có khóa hardcode, hay các hàm hash nhanh không có salt như MD5 và SHA-1 (GPU hiện đại có thể dò hàng tỷ chuỗi MD5 mỗi giây, và rainbow table bẻ gãy mật khẩu trùng lặp tức thì).</p>
+<p>Chuẩn hiện nay là dùng thuật toán hash <strong>chậm có chủ đích, có salt ngẫu nhiên riêng cho từng user và tiêu tốn bộ nhớ (memory-hard adaptive hash)</strong> như <strong>Argon2id</strong> (ưu tiên hàng đầu) hoặc <strong>bcrypt</strong>:</p>
+<pre><code class="language-python">import hashlib
+import os
+
+# Minh họa nguyên tắc salt ngẫu nhiên + thuật toán chậm (scrypt có sẵn trong stdlib Python 3.12;
+# trên production ưu tiên argon2-cffi (Argon2id) hoặc bcrypt)
+salt = os.urandom(16)
+password_hash = hashlib.scrypt(b&quot;correct-horse-battery&quot;, salt=salt, n=16384, r=8, p=1)
+print(f&quot;salt={salt.hex()[:12]}... hash={password_hash.hex()[:16]}...&quot;)
+</code></pre>
+<p>Đọc output: hai người dùng đặt cùng một mật khẩu vẫn tạo ra hai chuỗi hash hoàn toàn khác nhau nhờ <code>salt</code> ngẫu nhiên, và chi phí tính toán cao làm chậm các cuộc tấn công brute-force.</p>
+<h3 id="ma-hoa-oi-xung-symmetric-vs-bat-oi-xung-asymmetric">Mã hóa đối xứng (Symmetric) vs bất đối xứng (Asymmetric)</h3>
+<ul>
+<li><strong>Symmetric encryption</strong> (như <strong>AES-128 / AES-256</strong>): hai bên dùng chung <strong>một khóa bí mật</strong>. Tốc độ rất nhanh, thích hợp mã hóa toàn bộ lưu lượng dữ liệu lớn (bulk data) hoặc mã hóa ổ đĩa/S3.</li>
+<li><strong>Asymmetric encryption</strong> (như <strong>RSA</strong>, <strong>ECDSA/Ed25519</strong>, <strong>X25519</strong>): dùng một <strong>cặp khóa public key và private key</strong>. Tốc độ chậm hơn nhiều, nên dùng để <strong>chứng minh danh tính (chữ ký số)</strong> và <strong>thỏa thuận khóa phiên (key exchange)</strong>.</li>
+</ul>
+<p><strong>TLS kết hợp cả hai</strong>: trong bước handshake, TLS dùng mật mã <strong>bất đối xứng</strong> để xác thực chứng chỉ server và thỏa thuận một khóa phiên tạm thời; sau đó chuyển sang mật mã <strong>đối xứng</strong> (như AES-GCM) để mã hóa toàn bộ dữ liệu HTTP với tốc độ cao.</p>
+<h3 id="xac-thuc-chung-chi-tls-mtls-va-tu-ong-hoa-gia-han">Xác thực chứng chỉ TLS, mTLS và tự động hóa gia hạn</h3>
+<p>Trong <strong>TLS một chiều (one-way TLS)</strong>, client xác minh 3 điều trên chứng chỉ X.509 của server:</p>
+<ol>
+<li><strong>Chuỗi chữ ký (certificate chain)</strong> dẫn về một <strong>Root CA</strong> đáng tin cậy trong truststore (chứng chỉ tự ký không được tin mặc định dù IP khớp DNS).</li>
+<li><strong>Hạn sử dụng</strong>: ngày hiện tại nằm trong khoảng <code>notBefore</code> đến <code>notAfter</code>.</li>
+<li><strong>Tên miền khớp trường SAN</strong> (Subject Alternative Name).</li>
+</ol>
+<p>Trong <strong>Mutual TLS (mTLS)</strong>, <strong>cả server lẫn client</strong> đều xuất trình và xác minh chứng chỉ X.509 trong bước handshake. Đây là nền tảng của Zero Trust giữa các microservice (service mesh như Istio, Linkerd).</p>
+<p>Sự cố sập production vì chứng chỉ TLS hết hạn cực kỳ phổ biến nếu tạo tay và nhắc lịch thủ công. Giải pháp chuẩn là <strong>tự động hóa hoàn toàn việc cấp phát và gia hạn</strong> (như <strong>AWS ACM</strong> cho ALB/CloudFront, hoặc <strong><code>cert-manager</code></strong> kết hợp Let's Encrypt trên Kubernetes) đi kèm <strong>cảnh báo sớm</strong> trước khi hết hạn (ví dụ cảnh báo trước 30 ngày qua Prometheus Blackbox Exporter).</p>
+<h2 id="4-danh-tinh-oidc-vs-saml-va-quan-ly-secret-dynamic-secrets">4. Danh tính (OIDC vs SAML) và Quản lý Secret (Dynamic Secrets)</h2>
+<h3 id="openid-connect-oidc-vs-saml-20">OpenID Connect (OIDC) vs SAML 2.0</h3>
+<p>Cả hai đều là giao thức chuẩn hỗ trợ <strong>Single Sign-On (SSO)</strong>, cho phép người dùng hoặc workload đăng nhập tập trung tại một Identity Provider (IdP) thay vì tạo mật khẩu ở mọi nơi.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">OpenID Connect (OIDC)</th>
+<th style="text-align: left;">SAML 2.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Nền tảng &amp; định dạng</td>
+<td style="text-align: left;">Xây trên <strong>OAuth 2.0</strong>, dùng <strong>JSON / JWT</strong> gọn nhẹ.</td>
+<td style="text-align: left;">Dùng <strong>XML</strong> assertions dài và phức tạp hơn.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Phù hợp nhất cho</td>
+<td style="text-align: left;">Web hiện đại, mobile app, REST API và <strong>workload identity CI/CD</strong>.</td>
+<td style="text-align: left;">Hệ thống SSO doanh nghiệp truyền thống (portal nội bộ, ứng dụng B2B cũ).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Ví dụ thực tế trong DevOps</td>
+<td style="text-align: left;">GitHub Actions hoặc EKS IRSA đổi OIDC JWT lấy quyền tạm thời của AWS STS mà <strong>không cần lưu IAM Access Key tĩnh</strong>.</td>
+<td style="text-align: left;">Nhân viên đăng nhập Okta/Azure AD để vào AWS IAM Identity Center.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="dynamic-secrets-trong-hashicorp-vault">Dynamic Secrets trong HashiCorp Vault</h3>
+<p>Lưu một mật khẩu database cố định dùng suốt nhiều năm (hoặc tệ hơn là đóng gói vào Dockerfile hay file <code>.env</code>) tạo rủi ro cực lớn: nếu bị lộ, mọi hệ thống dùng chung mật khẩu đó đều bị ảnh hưởng và rất khó xoay khóa mà không gây downtime.</p>
+<p><strong>Dynamic secrets</strong> (như trong <strong>HashiCorp Vault</strong>) giải quyết tận gốc: ứng dụng không đọc mật khẩu tĩnh. Thay vào đó, mỗi lần một instance khởi động, nó xác thực với Vault và yêu cầu credential. Vault gọi trực tiếp tới database để <strong>tạo một tài khoản tạm thời riêng cho phiên đó</strong> với <strong>TTL (lease)</strong> ngắn (ví dụ 1 giờ), rồi <strong>tự động thu hồi (revoke)</strong> tài khoản đó ngay khi hết hạn hoặc khi ứng dụng tắt.</p>
+<pre><code class="language-bash">$ vault read database/creds/readonly-role
+Key                Value
+---                -----
+lease_id           database/creds/readonly-role/9a8b7c6d
+lease_duration     1h
+lease_renewable    true
+username           v-token-readonly-a1b2c3d4
+password           A9x!kP2mQ7vL9zR4tW1n
+</code></pre>
+<p>Đọc output: mỗi client nhận một <code>username</code> và <code>password</code> độc nhất, sống đúng <code>1h</code> (<code>lease_duration</code>). Nếu credential này bị rò rỉ trong log, cửa sổ tấn công chỉ còn vài phút và bạn có thể thu hồi ngay bằng <code>vault lease revoke</code> mà không ảnh hưởng tới các instance khác.</p>
+<h2 id="5-lo-hong-ung-dung-cloud-va-phong-thu-tang-mang-sqli-ssrf-waf">5. Lỗ hổng ứng dụng, Cloud và Phòng thủ tầng mạng (SQLi, SSRF, WAF)</h2>
+<h3 id="sql-injection-sqli">SQL Injection (SQLi)</h3>
+<p><strong>SQL injection</strong> xảy ra khi ứng dụng nối chuỗi trực tiếp đầu vào của người dùng vào câu lệnh SQL, khiến dữ liệu bị thực thi như mã SQL. Ví dụ nhập <code>' OR '1'='1</code> vào trường username.</p>
+<p>Phòng thủ chính và hiệu quả nhất là <strong>parameterized queries (prepared statements)</strong>: tách biệt hoàn toàn cấu trúc câu SQL khỏi dữ liệu tham số, để database không bao giờ diễn giải đầu vào của user thành lệnh SQL.</p>
+<pre><code class="language-python"># NGUY HIỂM: nối chuỗi trực tiếp -&gt; lỗ hổng SQL injection
+cursor.execute(f&quot;SELECT id, email FROM users WHERE email = '{user_input}'&quot;)
+
+# AN TOÀN: parameterized query -&gt; user_input luôn chỉ là giá trị dữ liệu
+cursor.execute(&quot;SELECT id, email FROM users WHERE email = %s&quot;, (user_input,))
+</code></pre>
+<p>Đọc code: chú ý rằng <strong>mã hóa ổ đĩa database</strong>, <strong>đặt DB trong private subnet</strong>, hay <strong>tự lọc dấu nháy đơn bằng regex</strong> đều <strong>không</strong> ngăn được SQL injection: kẻ tấn công đi qua chính kết nối hợp pháp của ứng dụng, còn regex tự viết luôn dễ sót các biến thể mã hóa.</p>
+<h3 id="ssrf-va-aws-ec2-imdsv2">SSRF và AWS EC2 IMDSv2</h3>
+<p><strong>SSRF (Server-Side Request Forgery)</strong> xảy ra khi ứng dụng nhận một URL từ người dùng (ví dụ tính năng tải ảnh đại diện từ URL hoặc webhook) rồi tự gửi HTTP request tới URL đó từ bên trong server. Kẻ tấn công lợi dụng lỗi này để ép EC2 gọi vào địa chỉ nội bộ <strong>Instance Metadata Service</strong>:</p>
+<pre><code class="language-text">http://169.254.169.254/latest/meta-data/iam/security-credentials/&lt;role-name&gt;
+</code></pre>
+<p>Với <strong>IMDSv1</strong> (chỉ cần một lệnh <code>GET</code> đơn giản), kẻ tấn công có thể đánh cắp trực tiếp cặp khóa IAM tạm thời của EC2 instance. Hai biện pháp giảm thiểu quan trọng nhất:</p>
+<ol>
+<li><strong>Bắt buộc bật IMDSv2</strong> trên mọi EC2 (<code>HttpTokens=required</code>): IMDSv2 yêu cầu một lệnh <strong><code>PUT</code></strong> kèm header đặc biệt để xin session token trước khi gọi <code>GET</code>, chặn đứng đa số tấn công SSRF kiểu chuyển hướng <code>GET</code>.</li>
+<li><strong>Allowlist danh sách domain/IP</strong> mà ứng dụng được phép gọi ra ngoài (chặn dải link-local <code>169.254.0.0/16</code> và các dải private RFC 1918), đồng thời siết quyền IAM Role của EC2 theo Least Privilege.</li>
+</ol>
+<pre><code class="language-bash"># Cách IMDSv2 hoạt động: bước 1 dùng PUT xin token, bước 2 mới truyền token vào GET
+TOKEN=$(curl -s -X PUT &quot;http://169.254.169.254/latest/api/token&quot; \
+  -H &quot;X-aws-ec2-metadata-token-ttl-seconds: 21600&quot;)
+curl -s -H &quot;X-aws-ec2-metadata-token: $TOKEN&quot; \
+  &quot;http://169.254.169.254/latest/meta-data/instance-id&quot;
+</code></pre>
+<p>Đọc lệnh: nếu tắt IMDSv1, mọi yêu cầu <code>GET</code> trần không có <code>X-aws-ec2-metadata-token</code> sẽ nhận ngay mã <code>401 Unauthorized</code>.</p>
+<h3 id="web-application-firewall-waf-va-ranh-gioi-trach-nhiem">Web Application Firewall (WAF) và ranh giới trách nhiệm</h3>
+<p><strong>WAF</strong> (ví dụ AWS WAF gắn trên ALB hoặc CloudFront) phân tích sâu nội dung gói <strong>HTTP ở Layer 7</strong> để chặn các cuộc tấn công ứng dụng web: mẫu <strong>SQL injection</strong>, <strong>XSS</strong> (Cross-Site Scripting), <strong>bot xấu</strong>, và áp đặt <strong>rate limiting</strong> theo IP/URI.</p>
+<p>Hiểu rõ WAF <strong>không</strong> thay thế cho các lớp khác:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mối đe dọa</th>
+<th style="text-align: left;">Công cụ bảo vệ đúng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Tấn công HTTP Layer 7 (SQLi, XSS, bad bots, HTTP flood)</td>
+<td style="text-align: left;"><strong>WAF</strong> (kết hợp vá tận gốc trong code)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Ngập băng thông Layer 3/4 DDoS trước khi tới LB</td>
+<td style="text-align: left;">Dịch vụ chống DDoS tầng mạng (ví dụ <strong>AWS Shield</strong>)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Lộ IAM Access Key gọi API cloud từ nơi bất thường</td>
+<td style="text-align: left;"><strong>IAM Least Privilege</strong>, <strong>CloudTrail</strong>, <strong>AWS GuardDuty</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;">Lỗ hổng gói hệ điều hành / nhân Linux trên server</td>
+<td style="text-align: left;"><strong>OS Patching</strong> và rebuild image định kỳ</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="6-bao-mat-container-va-kubernetes-hardening">6. Bảo mật Container và Kubernetes Hardening</h2>
+<h3 id="xay-dung-dockeroci-image-an-toan-cho-production">Xây dựng Docker/OCI Image an toàn cho Production</h3>
+<p>Bốn thói quen cốt lõi để bảo vệ container image:</p>
+<ol>
+<li><strong>Base image tối giản</strong>: dùng <strong>distroless</strong> hoặc <strong>Alpine</strong> thay vì <code>ubuntu:latest</code> để loại bỏ shell, <code>curl</code> và hàng trăm gói không cần thiết.</li>
+<li><strong>Chạy bằng user non-root</strong>: khai báo <code>USER</code> không phải UID 0 trong Dockerfile.</li>
+<li><strong>Quét lỗ hổng trong CI</strong>: chạy scanner (như Trivy, Grype) trước khi push lên registry.</li>
+<li><strong>Deploy theo immutable digest (<code>@sha256:...</code>)</strong>: tag như <code>:latest</code> hay <code>:v1.2</code> có thể bị ghi đè; digest gắn chặt với đúng nội dung từng layer của image.</li>
+</ol>
+<p><strong>Bẫy kinh điển với secret trong Dockerfile</strong>: không bao giờ <code>COPY .env</code> ở một layer rồi <code>RUN rm .env</code> ở layer sau. Vì OCI image là tập hợp các layer bất biến chồng lên nhau, file <code>.env</code> <strong>vẫn còn nguyên trong layer trước đó</strong> và bất kỳ ai pull image đều trích xuất được. Hãy dùng BuildKit secret mount (<code>--mount=type=secret</code>) lúc build và inject secret lúc runtime.</p>
+<p><strong>Tuyệt đối không mount <code>/var/run/docker.sock</code></strong> vào container ứng dụng hay container không đáng tin cậy. Ai giao tiếp được với Docker daemon socket đều có thể khởi chạy một container <code>privileged</code> mount thẳng thư mục gốc <code>/</code> của máy host, tương đương <strong>chiếm trọn quyền root trên host</strong>.</p>
+<h3 id="hardening-pod-bang-kubernetes-securitycontext">Hardening Pod bằng Kubernetes <code>securityContext</code></h3>
+<p>Trên Kubernetes, cấu hình <code>securityContext</code> chuẩn để chống leo thang quyền và sửa đổi filesystem:</p>
+<pre><code class="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: order-api
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: api
+      image: registry.example.com/order-api@sha256:4b825dc642cb6eb9a060e54bf8d69288fbee4904
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+</code></pre>
+<p>Đọc manifest:
+- <code>runAsNonRoot: true</code>: kubelet từ chối chạy container nếu image chạy bằng root (UID 0).
+- <code>allowPrivilegeEscalation: false</code>: chặn tiến trình con nhận thêm quyền (chẳng hạn qua binary có bit setuid).
+- <code>readOnlyRootFilesystem: true</code>: khóa hệ thống file gốc ở chế độ chỉ đọc để kẻ tấn công không ghi được mã độc hay sửa binary (nếu app cần ghi file tạm, mount một <code>emptyDir</code> riêng cho <code>/tmp</code>).
+- <code>capabilities: { drop: ["ALL"] }</code>: tước toàn bộ Linux capabilities không cần thiết (tránh tuyệt đối <code>privileged: true</code>, <code>CAP_SYS_ADMIN</code>, <code>hostNetwork: true</code>, <code>hostPID: true</code>).</p>
+<h2 id="7-devsecops-pipeline-sast-sca-dast-va-sbom">7. DevSecOps Pipeline: SAST, SCA, DAST và SBOM</h2>
+<p>Bảo mật hiện đại được tích hợp tự động vào CI/CD ("shift left") để phát hiện lỗ hổng trước khi code lên production. Ba loại kiểm thử bảo mật hay bị hỏi nhất:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Viết tắt</th>
+<th style="text-align: left;">Tên đầy đủ</th>
+<th style="text-align: left;">Quét cái gì?</th>
+<th style="text-align: left;">Thời điểm chạy trong CI/CD</th>
+<th style="text-align: left;">Ví dụ công cụ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>SAST</strong></td>
+<td style="text-align: left;">Static Application Security Testing</td>
+<td style="text-align: left;"><strong>Mã nguồn do team tự viết</strong> (tìm SQLi, hardcode secret, lỗ hổng logic) mà không chạy app.</td>
+<td style="text-align: left;">Mỗi Pull Request / commit.</td>
+<td style="text-align: left;">Semgrep, SonarQube, CodeQL</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>SCA</strong></td>
+<td style="text-align: left;">Software Composition Analysis</td>
+<td style="text-align: left;"><strong>Thư viện / dependency bên thứ ba</strong> (<code>package.json</code>, <code>requirements.txt</code>, layer OS) để tìm <strong>CVE</strong> đã biết và vấn đề license.</td>
+<td style="text-align: left;">Mỗi build CI và quét định kỳ hằng ngày.</td>
+<td style="text-align: left;">Trivy, Grype, Dependabot, Snyk</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>DAST</strong></td>
+<td style="text-align: left;">Dynamic Application Security Testing</td>
+<td style="text-align: left;"><strong>Ứng dụng đang chạy thật</strong> từ bên ngoài (black-box) bằng cách gửi các HTTP request độc hại thăm dò lỗ hổng.</td>
+<td style="text-align: left;">Sau khi deploy lên môi trường staging.</td>
+<td style="text-align: left;">OWASP ZAP, Nuclei</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="sbom-software-bill-of-materials">SBOM (Software Bill of Materials)</h3>
+<p><strong>SBOM</strong> (chuẩn phổ biến là <strong>CycloneDX</strong> và <strong>SPDX</strong>) giống bảng thành phần dinh dưỡng in trên vỏ hộp thực phẩm: nó là một file JSON liệt kê <strong>mọi thư viện, phiên bản và gói OS</strong> có mặt bên trong artifact hoặc container image bạn vừa build.</p>
+<p>Giá trị lớn nhất của SBOM xuất hiện khi một lỗ hổng zero-day nghiêm trọng mới được công bố (như Log4Shell hay lỗ hổng OpenSSL): thay vì lục tung hàng trăm repo và server, bạn chỉ cần truy vấn kho SBOM để biết <strong>ngay trong vài giây</strong> dịch vụ nào đang chứa gói bị ảnh hưởng. (SBOM chỉ là bản kiểm kê, không thay thế unit test và không tự động vá lỗi.)</p>
+<h2 id="8-con-so-va-tieu-chuan-can-nho">8. Con số và tiêu chuẩn cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Chuẩn / Giá trị khuyến nghị</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Lưu mật khẩu</td>
+<td style="text-align: left;"><strong>Argon2id</strong> hoặc <strong>bcrypt</strong> (có salt)</td>
+<td style="text-align: left;">Cấm MD5, SHA-1, Base64, mã hóa đảo ngược.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Mã hóa đối xứng</td>
+<td style="text-align: left;"><strong>AES-256-GCM</strong> (hoặc AES-128-GCM)</td>
+<td style="text-align: left;">Vừa mã hóa vừa xác thực toàn vẹn dữ liệu.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Phiên bản TLS</td>
+<td style="text-align: left;"><strong>TLS 1.2</strong> tối thiểu, ưu tiên <strong>TLS 1.3</strong></td>
+<td style="text-align: left;">Tắt SSLv3, TLS 1.0, TLS 1.1.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Gia hạn TLS</td>
+<td style="text-align: left;">Tự động (ACM / <code>cert-manager</code>) + alert <strong>30 ngày</strong> trước hạn</td>
+<td style="text-align: left;">Tránh sập dịch vụ do quên gia hạn.</td>
+</tr>
+<tr>
+<td style="text-align: left;">EC2 Metadata</td>
+<td style="text-align: left;"><code>HttpTokens=required</code> (<strong>IMDSv2</strong>), hop limit <code>1</code> (hoặc <code>2</code> nếu container cần)</td>
+<td style="text-align: left;">Chặn SSRF đánh cắp IAM role credentials.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Chuẩn SBOM</td>
+<td style="text-align: left;"><strong>CycloneDX</strong> và <strong>SPDX</strong></td>
+<td style="text-align: left;">Sinh tự động trong CI (ví dụ <code>syft</code> hoặc <code>trivy sbom</code>).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Container UID</td>
+<td style="text-align: left;">Non-root (ví dụ <code>10001</code>), <code>drop: ["ALL"]</code></td>
+<td style="text-align: left;">Kết hợp <code>readOnlyRootFilesystem: true</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
+<h3 id="1-pod-khong-khoi-ong-sau-khi-bat-securitycontext-hardening">1. Pod không khởi động sau khi bật <code>securityContext</code> hardening</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: container crash với <code>Permission denied</code> khi ghi log/cache hoặc <code>CreateContainerConfigError: container has runAsNonRoot and image will run as root</code>.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>kubectl describe pod &lt;pod&gt;</code> và <code>kubectl logs &lt;pod&gt;</code>.</li>
+<li><strong>Ý nghĩa</strong>: nếu lỗi <code>runAsNonRoot</code>, bổ sung <code>runAsUser: 10001</code> (hoặc <code>USER</code> trong Dockerfile). Nếu lỗi <code>Read-only file system</code>, tìm đường dẫn app đang ghi (thường là <code>/tmp</code> hoặc <code>/var/cache/nginx</code>) và mount <code>emptyDir</code> đúng vào thư mục đó thay vì tắt <code>readOnlyRootFilesystem</code>.</li>
+</ul>
+<h3 id="2-lo-secret-trong-git-hoac-docker-image-cu">2. Lộ secret trong Git hoặc Docker image cũ</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: công cụ quét secret báo lộ AWS key hoặc mật khẩu DB trong lịch sử commit hoặc một layer của container image.</li>
+<li><strong>Lệnh kiểm tra</strong>: kiểm tra CloudTrail xem key có bị gọi từ IP lạ không; dùng <code>docker history --no-trunc &lt;image&gt;</code> kiểm tra layer cũ.</li>
+<li><strong>Ý nghĩa</strong>: <strong>thu hồi và xoay (rotate) secret ngay lập tức</strong> trước khi dọn lịch sử Git. Xóa file ở commit mới hay <code>RUN rm</code> ở layer sau không bao giờ làm secret biến mất khỏi lịch sử.</li>
+</ul>
+<h3 id="3-loi-tlsmtls-giua-cac-dich-vu-noi-bo">3. Lỗi TLS/mTLS giữa các dịch vụ nội bộ</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: <code>x509: certificate signed by unknown authority</code> hoặc <code>tls: bad certificate</code>.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>openssl s_client -connect svc:443 -servername svc -showcerts</code> (thêm <code>-cert client.crt -key client.key</code> khi test mTLS).</li>
+<li><strong>Ý nghĩa</strong>: <code>unknown authority</code> nghĩa là thiếu Root/Intermediate CA trong truststore của client; <code>bad certificate</code> khi dùng mTLS thường nghĩa là client không gửi chứng chỉ hoặc chứng chỉ client đã hết hạn/sai CA.</li>
+</ul>
+<h3 id="4-ec2-bi-loi-dung-ssrf-e-oc-metadata">4. EC2 bị lợi dụng SSRF để đọc metadata</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: GuardDuty cảnh báo <code>UnauthorizedAccess:IAMUser/InstanceCredentialExfiltration.OutsideAWS</code> (credential của EC2 role bị dùng từ IP ngoài AWS).</li>
+<li><strong>Lệnh kiểm tra</strong>: kiểm tra cấu hình IMDS bằng <code>aws ec2 describe-instances --query 'Reservations[].Instances[].MetadataOptions'</code>, kiểm tra log ứng dụng tìm request chứa <code>169.254.169.254</code>.</li>
+<li><strong>Ý nghĩa</strong>: thu hồi phiên hiện tại của IAM role (thêm chính sách deny theo thời gian cấp token), bật bắt buộc IMDSv2 (<code>HttpTokens=required</code>) và vá lỗ hổng allowlist URL trong ứng dụng.</li>
+</ul>
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-what-is-the-difference-between-sast-sca-and-dast-in-a-cicd-pipeline">Q: What is the difference between SAST, SCA, and DAST in a CI/CD pipeline?</h3>
+<p>SAST quét tĩnh mã nguồn do team tự viết để tìm lỗi bảo mật mà không cần chạy app. SCA kiểm tra các thư viện và dependency bên thứ ba để tìm CVE đã biết. DAST kiểm thử động ứng dụng đang chạy từ bên ngoài giống góc nhìn của kẻ tấn công.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> SAST performs static analysis on our own source code to find security flaws before the code runs. SCA inspects third-party libraries and container dependencies for known CVEs, while DAST tests the running application from the outside like an attacker to catch runtime issues.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-hashing-and-encryption-and-how-should-passwords-be-stored">Q: What is the difference between hashing and encryption, and how should passwords be stored?</h3>
+<p>Hash là biến đổi một chiều (không giải ngược được), dùng kiểm tra toàn vẹn hoặc mật khẩu. Encryption là hai chiều (giải mã lại được khi có key). Mật khẩu phải được lưu bằng hàm hash chậm, có salt và tốn bộ nhớ như Argon2id hoặc bcrypt để chống brute-force và rainbow table.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Hashing is one-way and cannot be reversed, whereas encryption is two-way and can be decrypted with the proper key. User passwords should always be stored using a salted, memory-hard adaptive hash like Argon2id or bcrypt, never plain MD5, Base64, or reversible encryption.</p>
+</blockquote>
+<h3 id="q-how-do-symmetric-and-asymmetric-encryption-work-together-in-tls">Q: How do symmetric and asymmetric encryption work together in TLS?</h3>
+<p>Mã hóa bất đối xứng (public/private key) chậm nhưng giải quyết bài toán xác thực danh tính server qua chứng chỉ và trao đổi khóa phiên an toàn. Sau bước bắt tay, TLS chuyển sang mã hóa đối xứng (một khóa phiên dùng chung như AES-GCM) vì tốc độ nhanh gấp nhiều lần để mã hóa toàn bộ dữ liệu.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Symmetric encryption uses one shared key and is very fast, while asymmetric encryption uses a public and private key pair to prove identity and exchange keys safely. TLS combines both: it uses asymmetric cryptography during the handshake to authenticate the server and agree on a session key, then switches to symmetric encryption for the actual traffic.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-oidc-and-saml-20">Q: What is the difference between OIDC and SAML 2.0?</h3>
+<p>OIDC xây trên nền OAuth 2.0, dùng JSON/JWT gọn nhẹ, rất hợp cho ứng dụng web, mobile, API và workload identity trong CI/CD (như GitHub Actions lấy quyền AWS). SAML 2.0 dùng XML assertions, phổ biến hơn ở các hệ thống SSO doanh nghiệp truyền thống.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Both support single sign-on, but OIDC is built on OAuth 2.0 and uses lightweight JSON and JWT tokens, making it ideal for modern web apps, APIs, and CI/CD workload identity like GitHub Actions to AWS. SAML 2.0 exchanges XML assertions and is mainly used in traditional enterprise SSO setups.</p>
+</blockquote>
+<h3 id="q-how-do-dynamic-secrets-in-hashicorp-vault-improve-security-over-static-database-passwords">Q: How do dynamic secrets in HashiCorp Vault improve security over static database passwords?</h3>
+<p>Thay vì dùng chung một mật khẩu cố định lâu dài, Vault tạo tài khoản ngắn hạn riêng cho từng client khi cần và tự động thu hồi khi hết lease TTL. Nhờ đó giảm mạnh thiệt hại nếu credential bị lộ và loại bỏ việc xoay mật khẩu thủ công.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Instead of sharing one long-lived database password across services, Vault generates unique short-lived credentials for each client on demand and automatically revokes them when the lease expires. This shrinks the blast radius if a secret leaks and removes manual password rotation.</p>
+</blockquote>
+<h3 id="q-what-is-ssrf-on-aws-ec2-and-how-does-imdsv2-mitigate-it">Q: What is SSRF on AWS EC2, and how does IMDSv2 mitigate it?</h3>
+<p>SSRF là khi kẻ tấn công ép ứng dụng gọi vào URL nội bộ như <code>http://169.254.169.254/latest/meta-data/iam/security-credentials/</code> để lấy trộm IAM credentials của máy chủ. Bắt buộc IMDSv2 đòi hỏi một lệnh <code>PUT</code> lấy session token trước khi đọc metadata, kết hợp allowlist URL ở app sẽ chặn được kiểu khai thác này.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> SSRF lets an attacker trick an application into fetching internal URLs such as the EC2 metadata endpoint at <code>169.254.169.254</code> to steal IAM role credentials. Requiring IMDSv2 mitigates this because it forces a <code>PUT</code> request to obtain a session token first, alongside allowlisting outbound URLs in the application.</p>
+</blockquote>
+<h3 id="q-why-does-disk-encryption-or-a-private-subnet-not-prevent-sql-injection">Q: Why does disk encryption or a private subnet NOT prevent SQL injection?</h3>
+<p>Vì kẻ tấn công không truy cập trực tiếp ổ đĩa hay cổng database; họ gửi payload độc qua chính ứng dụng web hợp pháp. Biện pháp phòng thủ tận gốc là dùng parameterized queries (prepared statements) để tách mã SQL khỏi dữ liệu đầu vào.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Disk encryption protects stolen storage and a private subnet blocks direct internet access, but SQL injection travels through the legitimate web application itself. The primary defense is using parameterized queries, which strictly separate SQL code from user-supplied data.</p>
+</blockquote>
+<h3 id="q-how-do-you-harden-a-container-image-and-its-kubernetes-securitycontext-for-production">Q: How do you harden a container image and its Kubernetes <code>securityContext</code> for production?</h3>
+<p>Ở mức image: dùng base image tối giản (distroless/Alpine), chạy non-root, quét CVE trong CI và deploy theo digest <code>@sha256</code>. Ở mức Kubernetes: đặt <code>runAsNonRoot: true</code>, <code>allowPrivilegeEscalation: false</code>, <code>readOnlyRootFilesystem: true</code>, <code>capabilities.drop: ["ALL"]</code>, và không bao giờ mount <code>/var/run/docker.sock</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> For the image, I use a minimal base like distroless or Alpine, run as a non-root user, scan for CVEs in CI, and deploy by immutable SHA256 digest. In Kubernetes, I set <code>runAsNonRoot: true</code>, <code>allowPrivilegeEscalation: false</code>, <code>readOnlyRootFilesystem: true</code>, and drop <code>ALL</code> Linux capabilities, while never mounting <code>/var/run/docker.sock</code>.</p>
+</blockquote>
+<h3 id="q-why-do-teams-generate-an-sbom-during-ci-builds">Q: Why do teams generate an SBOM during CI builds?</h3>
+<p>SBOM liệt kê toàn bộ thư viện và gói phần mềm trong mỗi artifact/image. Khi một lỗ hổng zero-day mới xuất hiện, đội ngũ tra cứu kho SBOM để biết ngay trong vài giây hệ thống nào bị ảnh hưởng mà không cần kiểm tra thủ công từng server.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> An SBOM lists every package and dependency inside a built artifact or container image. When a new zero-day CVE is announced, teams can query their SBOM inventory immediately to pinpoint every affected service instead of auditing repositories by hand.</p>
+</blockquote>
+<h3 id="q-what-do-zero-trust-defense-in-depth-and-separation-of-duties-mean-in-practice">Q: What do Zero Trust, Defense in Depth, and Separation of Duties mean in practice?</h3>
+<p>Zero Trust là không tin mặc định theo vị trí mạng, luôn xác thực và mã hóa mọi request. Defense in Depth là xếp nhiều lớp bảo vệ độc lập để một lớp thủng không làm lộ toàn bộ. Separation of Duties là tách người quản trị chính sách/khóa (như KMS key admin) khỏi dịch vụ dùng khóa để giải mã dữ liệu.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Zero Trust means never trusting traffic just because it comes from inside a private network and always verifying identity and authorization. Defense in Depth layers independent controls so one failure does not cause a full breach, and Separation of Duties ensures the people who manage keys or policies are not the same identities allowed to decrypt sensitive data.</p>
+</blockquote>
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://cheatsheetseries.owasp.org/" target="_blank" rel="noopener">OWASP Top 10 &amp; Cheat Sheet Series</a>: Hướng dẫn thực hành chuẩn công nghiệp về chống SQL injection, SSRF, lưu mật khẩu và xác thực.</li>
+<li><a href="https://kubernetes.io/docs/concepts/security/pod-security-standards/" target="_blank" rel="noopener">Kubernetes Documentation - Pod Security Standards</a>: Tài liệu chính thức về <code>securityContext</code>, Linux capabilities và hardening workload trên Kubernetes.</li>
+<li><a href="https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html" target="_blank" rel="noopener">AWS Well-Architected Framework - Security Pillar</a>: Nguyên tắc Least Privilege, KMS separation of duties, IMDSv2 và Defense in Depth trên cloud.</li>
+<li><a href="https://developer.hashicorp.com/vault/docs/secrets/databases" target="_blank" rel="noopener">HashiCorp Vault Documentation - Dynamic Secrets</a>: Cách Vault tạo và thu hồi credential ngắn hạn tự động cho database.</li>
+<li><a href="https://csrc.nist.gov/publications/detail/sp/800-207/final" target="_blank" rel="noopener">NIST SP 800-207 - Zero Trust Architecture</a>: Tài liệu chuẩn hóa các nguyên tắc cốt lõi của kiến trúc Zero Trust.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="observability-sre.html">&larr; Observability &amp; Site Reliability Engineering (SRE)</a><a class="fx-nav-next" href="scripting.html">Scripting (Bash &amp; Python) &rarr;</a></nav>
+  </div>
+</body>
+</html>

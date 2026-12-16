@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DevOps General | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / DevOps General" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">DevOps General</h1>
+    <p class="ed-lead">Tư duy và thực hành nền tảng của DevOps: văn hóa, CALMS, DORA, chiến lược triển khai, GitOps, Twelve-Factor App, Infrastructure as Code, kiến trúc cloud-native và văn hóa SRE.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-khung-calms-lean-kanban-wip-va-chi-so-dora">2. Khung CALMS, Lean (Kanban WIP) và Chỉ số DORA</a></li><li><a href="#3-quy-trinh-phat-trien-anh-so-phien-ban-va-kho-artifact">3. Quy trình phát triển, Đánh số phiên bản và Kho Artifact</a></li><li><a href="#4-chien-luoc-trien-khai-deployment-strategies">4. Chiến lược triển khai (Deployment Strategies)</a></li><li><a href="#5-ha-tang-hien-ai-iac-immutable-infrastructure-va-gitops">5. Hạ tầng hiện đại: IaC, Immutable Infrastructure và GitOps</a></li><li><a href="#6-kien-truc-cloud-native-twelve-factor-app-stateless-va-hang-oi">6. Kiến trúc Cloud-Native: Twelve-Factor App, Stateless và Hàng đợi</a></li><li><a href="#7-van-hoa-sre-quan-sat-he-thong-va-phuc-hoi-tham-hoa">7. Văn hóa SRE, Quan sát hệ thống và Phục hồi thảm họa</a></li><li><a href="#8-con-so-va-cong-thuc-can-nho">8. Con số và Công thức cần nhớ</a></li><li><a href="#9-loi-hay-gap-trong-thuc-hanh-devops-va-cach-khac-phuc">9. Lỗi hay gặp trong thực hành DevOps và cách khắc phục</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Trong mô hình phát triển phần mềm truyền thống, hai bộ phận có mục tiêu xung đột trực tiếp với nhau:
+- <strong>Dev (Phát triển)</strong> được đánh giá dựa trên việc ra mắt tính năng mới càng nhanh càng tốt.
+- <strong>Ops (Vận hành)</strong> được đánh giá dựa trên sự ổn định của hệ thống; mỗi lần triển khai (deploy) lại là một nguy cơ gây sập production.</p>
+<p>Kết quả là một "bức tường ngăn cách": Dev viết code xong rồi ném sang cho Ops tự chạy. Khi sự cố xảy ra, hai bên đổ lỗi cho nhau, việc phát hành chậm chạp và đầy rủi ro.</p>
+<p><strong>DevOps</strong> trước hết là một <strong>văn hóa làm việc</strong> nhằm phá bỏ bức tường đó: Dev và Ops <strong>cùng chia sẻ trách nhiệm</strong> xuyên suốt vòng đời phần mềm, từ lúc viết mã, kiểm thử, triển khai cho tới vận hành trên production. Nhờ tự động hóa và vòng phản hồi nhanh, đội ngũ vừa giao thay đổi <strong>nhanh hơn</strong>, vừa <strong>an toàn hơn</strong>. Các công cụ như CI/CD, Docker hay Terraform chỉ là phương tiện hỗ trợ văn hóa này.</p>
+<p>Hãy hình dung một <strong>đội đua xe công thức</strong>: kỹ sư chế tạo động cơ và đội thợ pit-stop không hoạt động tách rời. Cả hai cùng theo dõi cảm biến trên đường đua để thay lốp trong 2 giây mà xe vẫn vận hành an toàn ở tốc độ cao.</p>
+<pre><code class="language-text">  Mô hình cũ (Silo):
+  [Dev: viết code] --(ném qua tường)--&gt; [Ops: duyệt tay &amp; vận hành] --&gt; Chậm, nhiều lỗi
+
+  Mô hình DevOps (Vòng lặp liên tục):
+  Plan --&gt; Code --&gt; Build --&gt; Test --&gt; Release --&gt; Deploy --&gt; Operate --&gt; Monitor
+    ^                                                                        |
+    +-------------------- Phản hồi nhanh &amp; Tự động hóa ----------------------+
+</code></pre>
+<p>Ba khái niệm văn hóa quan trọng mở rộng từ DevOps:</p>
+<ul>
+<li><strong>"You build it, you run it"</strong> (Bạn xây nó, bạn vận hành nó): đội ngũ viết ra dịch vụ cũng trực tiếp vận hành và trực sự cố (on-call) cho dịch vụ đó trên production. Vì phải tự xử lý khi dịch vụ lỗi lúc nửa đêm, nhóm phát triển sẽ chủ động đầu tư vào log rõ ràng, cảnh báo chính xác và độ ổn định ngay từ khâu thiết kế. Điều này không có nghĩa developer tự dựng máy chủ bằng tay, mà họ dùng nền tảng tự động hóa do đội nền tảng cung cấp.</li>
+<li><strong>Platform Engineering và Internal Developer Platform (IDP)</strong>: thay vì lập một nhóm DevOps riêng nhận ticket rồi triển khai hộ developer (mô hình "ticket ops" tạo ra nút thắt mới), nhóm Platform Engineering xây dựng các <strong>"con đường trải sẵn" (golden paths)</strong> tự phục vụ: mẫu dịch vụ chuẩn, pipeline CI/CD sẵn có, công cụ tự tạo môi trường hay database chỉ bằng vài dòng khai báo. Nhóm nền tảng coi developer là khách hàng và coi nền tảng nội bộ như một sản phẩm.</li>
+<li><strong>DevSecOps ("Shift-Left Security")</strong>: tích hợp các bước kiểm tra bảo mật tự động vào <strong>mọi giai đoạn</strong> của quy trình phần mềm thay vì đợi đến cuối mới nhờ nhóm bảo mật kiểm tra thủ công hoặc chỉ kiểm toán mỗi năm một lần. Ví dụ: quét mã nguồn tĩnh (<strong>SAST</strong>), quét lỗ hổng thư viện phụ thuộc (<strong>SCA</strong>), quét bí mật bị lộ (secret scanning) và quét cấu hình IaC ngay trên mỗi Pull Request. Bảo mật trở thành trách nhiệm chung của cả nhóm.</li>
+</ul>
+<h2 id="2-khung-calms-lean-kanban-wip-va-chi-so-dora">2. Khung CALMS, Lean (Kanban WIP) và Chỉ số DORA</h2>
+<h3 id="khung-calms">Khung CALMS</h3>
+<p><strong>CALMS</strong> là mô hình 5 trụ cột dùng để đánh giá mức độ trưởng thành DevOps của một tổ chức:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Chữ cái</th>
+<th style="text-align: left;">Trụ cột</th>
+<th style="text-align: left;">Ý nghĩa thực tế</th>
+<th style="text-align: left;">Ví dụ áp dụng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>C</strong></td>
+<td style="text-align: left;"><strong>Culture</strong> (Văn hóa)</td>
+<td style="text-align: left;">Hợp tác, tin tưởng, cùng chịu trách nhiệm giữa Dev, Ops và Security.</td>
+<td style="text-align: left;">"You build it, you run it", postmortem không đổ lỗi.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>A</strong></td>
+<td style="text-align: left;"><strong>Automation</strong> (Tự động hóa)</td>
+<td style="text-align: left;">Loại bỏ thao tác lặp lại dễ sai sót bằng pipeline và mã hóa hạ tầng.</td>
+<td style="text-align: left;">CI/CD chạy test tự động, Terraform tạo hạ tầng, quét bảo mật tự động.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>L</strong></td>
+<td style="text-align: left;"><strong>Lean</strong> (Tinh gọn)</td>
+<td style="text-align: left;">Giảm lãng phí, chia nhỏ gói công việc (small batch), bỏ hàng đợi chờ duyệt tay.</td>
+<td style="text-align: left;">Trunk-based development, giới hạn WIP trên bảng Kanban.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>M</strong></td>
+<td style="text-align: left;"><strong>Measurement</strong> (Đo lường)</td>
+<td style="text-align: left;">Ra quyết định dựa trên số liệu thực tế thay vì cảm tính.</td>
+<td style="text-align: left;">Theo dõi 4 chỉ số DORA, SLO, tỷ lệ lỗi và độ trễ hệ thống.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>S</strong></td>
+<td style="text-align: left;"><strong>Sharing</strong> (Chia sẻ)</td>
+<td style="text-align: left;">Lan tỏa kiến thức, công cụ và bài học sự cố rộng khắp tổ chức.</td>
+<td style="text-align: left;">Chia sẻ báo cáo postmortem cho mọi nhóm khác cùng học.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="tu-duy-lean-va-gioi-han-wip-work-in-progress-tren-bang-kanban">Tư duy Lean và Giới hạn WIP (Work In Progress) trên bảng Kanban</h3>
+<p>Trong quản lý công việc kiểu <strong>Kanban</strong>, <strong>WIP limit</strong> (giới hạn công việc đang làm dở) đặt trần số lượng đầu việc tối đa được nằm cùng lúc trong một cột (ví dụ cột <code>In Progress</code> tối đa 3 việc, cột <code>In Review</code> tối đa 2 việc).</p>
+<p>Mục tiêu của WIP limit là buộc cả nhóm <strong>"hoàn thành việc đang làm trước khi mở thêm việc mới"</strong>. Nó giảm chi phí chuyển đổi ngữ cảnh (context switching) và lập tức làm lộ ra các điểm nghẽn (ví dụ 5 Pull Request đang ùn tắc chờ review thì cả nhóm dừng lấy việc mới để cùng review giải tỏa). Đây là ứng dụng trực tiếp của trụ cột <strong>Lean</strong> trong CALMS.</p>
+<h3 id="4-chi-so-dora-dora-metrics">4 Chỉ số DORA (DORA Metrics)</h3>
+<p>Nghiên cứu <strong>DORA</strong> (DevOps Research and Assessment) chứng minh rằng <strong>tốc độ</strong> và <strong>độ ổn định</strong> không đánh đổi lẫn nhau: các đội ngũ xuất sắc đạt điểm cao ở cả hai mặt. DORA đo bằng 4 chỉ số chuẩn:</p>
+<ul>
+<li><strong>Nhóm Tốc độ (Throughput)</strong>:
+  1. <strong>Deployment Frequency</strong>: tần suất triển khai thành công lên production.
+  2. <strong>Lead Time for Changes</strong>: thời gian từ lúc commit code cho tới khi code chạy trên production.</li>
+<li><strong>Nhóm Độ ổn định (Stability)</strong>:
+  3. <strong>Change Failure Rate (CFR)</strong>: tỷ lệ phần trăm các lần triển khai gây sự cố trên production (phải rollback, hotfix hoặc làm suy giảm dịch vụ).
+  4. <strong>Failed Deployment Recovery Time</strong> (trước đây thường gọi là <strong>MTTR</strong> - Mean Time to Recovery): thời gian khôi phục dịch vụ khi một thay đổi gây sự cố.</li>
+</ul>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Chỉ số DORA</th>
+<th style="text-align: left;">Mức Elite (Xuất sắc)</th>
+<th style="text-align: left;">Mức Medium (Trung bình)</th>
+<th style="text-align: left;">Mức Low (Thấp)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Deployment Frequency</strong></td>
+<td style="text-align: left;">Nhiều lần mỗi ngày (theo nhu cầu)</td>
+<td style="text-align: left;">1 lần/tuần đến 1 lần/tháng</td>
+<td style="text-align: left;">1 lần/tháng đến 6 tháng</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Lead Time for Changes</strong></td>
+<td style="text-align: left;">Dưới 1 ngày (thường dưới 1 giờ)</td>
+<td style="text-align: left;">1 tuần đến 1 tháng</td>
+<td style="text-align: left;">1 tháng đến 6 tháng</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Change Failure Rate</strong></td>
+<td style="text-align: left;">Dưới 5%</td>
+<td style="text-align: left;">Khoảng 10% đến 15%</td>
+<td style="text-align: left;">Trên 40%</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Recovery Time (MTTR)</strong></td>
+<td style="text-align: left;">Dưới 1 giờ</td>
+<td style="text-align: left;">Dưới 1 ngày</td>
+<td style="text-align: left;">Trên 1 tuần đến 1 tháng</td>
+</tr>
+</tbody>
+</table></div>
+<p>Ví dụ tính toán thực tế cho một nhóm trong 1 tháng (30 ngày):</p>
+<pre><code class="language-text">Số lần deploy lên production: 60 lần  --&gt; Deployment Frequency = 2 lần/ngày
+Thời gian trung bình từ commit đến prod: 45 phút --&gt; Lead Time = 45 phút
+Số lần deploy gây lỗi phải rollback: 3 lần --&gt; CFR = 3 / 60 = 5%
+Tổng thời gian khắc phục 3 sự cố đó: 54 phút --&gt; Recovery Time = 54 / 3 = 18 phút
+</code></pre>
+<p>Đọc output: nhóm này đạt mức <strong>Elite</strong> vì chia thay đổi thành từng phần nhỏ (nhiều lần deploy mỗi ngày), kiểm thử tự động nhanh (45 phút) và có khả năng rollback tức thì (18 phút).</p>
+<h2 id="3-quy-trinh-phat-trien-anh-so-phien-ban-va-kho-artifact">3. Quy trình phát triển, Đánh số phiên bản và Kho Artifact</h2>
+<h3 id="trunk-based-development-va-feature-flags">Trunk-Based Development và Feature Flags</h3>
+<ul>
+<li><strong>Trunk-Based Development</strong>: mọi thành viên tích hợp những thay đổi nhỏ vào nhánh chính (<code>main</code> hoặc <code>trunk</code>) rất thường xuyên, <strong>ít nhất mỗi ngày một lần</strong>. Nếu có tạo nhánh tính năng (feature branch), nhánh đó chỉ sống trong vài giờ đến tối đa 1-2 ngày rồi hợp nhất và xóa. Cách làm này loại bỏ "địa ngục hợp nhất" (merge hell) do các nhánh sống hàng tuần hay hàng tháng gây ra, đồng thời giúp CI phát hiện xung đột và lỗi ngay lập tức.</li>
+<li><strong>Feature Flag (Feature Toggle)</strong>: một công tắc cấu hình ngay trong mã nguồn cho phép <strong>bật hoặc tắt một tính năng lúc đang chạy (runtime) mà không cần triển khai lại</strong>. Feature flag là bạn đồng hành của trunk-based development: tính năng làm dở vẫn được gộp vào <code>main</code> và deploy bình thường nhưng ở trạng thái tắt. Nhờ đó đội ngũ <strong>tách biệt hoàn toàn Deploy (đẩy code lên server) khỏi Release (mở tính năng cho người dùng)</strong>: bật dần cho 1%, rồi 10%, rồi 100% người dùng và tắt ngay trong 1 giây nếu có lỗi. Lưu ý quan trọng: luôn dọn dẹp các feature flag cũ sau khi ra mắt xong để tránh tạo nợ kỹ thuật (technical debt).</li>
+</ul>
+<pre><code class="language-python"># Minh họa tách Deploy khỏi Release bằng Feature Flag
+def checkout(user_id, cart):
+    if feature_flags.is_enabled(&quot;new_payment_flow&quot;, user_id=user_id):
+        return run_v2_payment(cart)
+    return run_v1_payment(cart)
+</code></pre>
+<p>Đọc output: mã nguồn <code>run_v2_payment</code> đã nằm sẵn trên production nhưng chỉ kích hoạt với nhóm <code>user_id</code> được bật cờ <code>new_payment_flow</code>. Nếu tỷ lệ lỗi tăng, chỉ cần gạt cờ về <code>false</code> mà không cần chạy lại pipeline deploy.</p>
+<h3 id="semantic-versioning-semver">Semantic Versioning (SemVer)</h3>
+<p><strong>Semantic Versioning</strong> chuẩn hóa số phiên bản theo định dạng <strong><code>MAJOR.MINOR.PATCH</code></strong> (ví dụ <code>2.3.1</code>):</p>
+<ul>
+<li>Tăng <strong><code>PATCH</code></strong> (<code>2.3.1</code> -&gt; <code>2.3.2</code>): sửa lỗi nhỏ, <strong>tương thích ngược hoàn toàn</strong>, an toàn để nâng cấp ngay.</li>
+<li>Tăng <strong><code>MINOR</code></strong> (<code>2.3.1</code> -&gt; <code>2.4.0</code>): thêm tính năng mới nhưng vẫn <strong>tương thích ngược</strong> với phiên bản trước.</li>
+<li>Tăng <strong><code>MAJOR</code></strong> (<code>2.3.1</code> -&gt; <code>3.0.0</code>): có <strong>thay đổi phá vỡ (breaking change)</strong> không tương thích ngược (ví dụ đổi cấu trúc API hoặc xóa tham số cũ). Trước khi nâng cấp bản MAJOR cần đọc kỹ changelog và kiểm thử cẩn thận.</li>
+</ul>
+<h3 id="kho-luu-tru-artifact-artifact-repository">Kho lưu trữ Artifact (Artifact Repository)</h3>
+<p><strong>Artifact Repository</strong> (như Sonatype Nexus, JFrog Artifactory hoặc AWS ECR cho container image) là nơi lưu trữ <strong>kết quả build đã được đánh số phiên bản</strong> (tệp <code>.jar</code>, gói npm, wheel Python, Docker image).</p>
+<p>Nguyên tắc vàng của CI/CD là <strong>"Build once, deploy many"</strong> (Build một lần, triển khai nhiều nơi): pipeline CI chỉ biên dịch và đóng gói <strong>duy nhất một artifact</strong> rồi đẩy lên kho lưu trữ. Sau đó môi trường dev, staging và production lần lượt kéo <strong>chính xác cùng một artifact đó</strong> về chạy, chỉ thay đổi cấu hình bên ngoài. Ngoài ra, kho artifact còn làm proxy/cache cho các thư viện công cộng bên ngoài, giúp pipeline không bị chết nếu máy chủ gói công cộng gặp sự cố.</p>
+<h2 id="4-chien-luoc-trien-khai-deployment-strategies">4. Chiến lược triển khai (Deployment Strategies)</h2>
+<p>Việc đưa phiên bản mới (<code>v2</code>) thay thế phiên bản cũ (<code>v1</code>) có 4 chiến lược cốt lõi. Lựa chọn chiến lược nào phụ thuộc vào mức độ chịu đựng downtime, ngân sách hạ tầng và mức rủi ro chấp nhận được:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Chiến lược</th>
+<th style="text-align: left;">Cách hoạt động</th>
+<th style="text-align: left;">Downtime</th>
+<th style="text-align: left;">Tốn thêm hạ tầng</th>
+<th style="text-align: left;">Tốc độ Rollback</th>
+<th style="text-align: left;">Khi nào dùng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Recreate</strong></td>
+<td style="text-align: left;">Dừng <strong>toàn bộ</strong> <code>v1</code>, sau đó mới khởi chạy <code>v2</code>.</td>
+<td style="text-align: left;"><strong>Có downtime</strong></td>
+<td style="text-align: left;">Thấp nhất (<code>1x</code>)</td>
+<td style="text-align: left;">Chậm (phải recreate lại <code>v1</code>)</td>
+<td style="text-align: left;">Môi trường dev/test, hệ thống nội bộ chấp nhận ngắt dịch vụ, hoặc khi <code>v1</code> và <code>v2</code> tuyệt đối không thể chạy song song. Hiếm khi dùng cho dịch vụ có người dùng cuối.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Rolling Update</strong></td>
+<td style="text-align: left;">Thay dần từng nhóm nhỏ máy chủ/Pod <code>v1</code> bằng <code>v2</code>.</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Thấp (<code>1x</code> đến <code>1.25x</code>)</td>
+<td style="text-align: left;">Trung bình (roll ngược từng phần)</td>
+<td style="text-align: left;">Mặc định cho hầu hết ứng dụng stateless (như Kubernetes Deployment). Hai phiên bản chạy song song ngắn hạn.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Blue-Green</strong></td>
+<td style="text-align: left;">Dựng toàn bộ cụm <strong>Green (<code>v2</code>)</strong> song song với <strong>Blue (<code>v1</code>)</strong>, kiểm thử xong thì chuyển 100% traffic ở Load Balancer sang Green.</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Cao nhất (<strong><code>2x</code></strong> tạm thời)</td>
+<td style="text-align: left;"><strong>Tức thì</strong> (đổi lại router về Blue)</td>
+<td style="text-align: left;">Khi cần chuyển đổi dứt khoát và khả năng quay đầu trong vài giây.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Canary</strong></td>
+<td style="text-align: left;">Mở dần một tỷ lệ nhỏ lưu lượng thật sang <code>v2</code> (<code>1%</code> -&gt; <code>10%</code> -&gt; <code>50%</code> -&gt; <code>100%</code>), theo dõi chỉ số lỗi/độ trễ ở từng nấc.</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Thấp đến trung bình</td>
+<td style="text-align: left;">Rất nhanh (chuyển tỷ lệ về <code>0%</code>)</td>
+<td style="text-align: left;">Ứng dụng lớn muốn giới hạn phạm vi ảnh hưởng (blast radius) xuống mức thấp nhất trước khi mở rộng toàn bộ.</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-text">  Blue-Green:                          Canary:
+  [Load Balancer]                      [Load Balancer / Ingress]
+     |         \                          | (95%)          | (5%)
+     | (100%)   x (0% sau khi switch)     v                v
+     v           v                     [95% Pod v1]     [5% Pod v2]
+  [Green v2]  [Blue v1 (dự phòng)]     (Đo lỗi/latency --&gt; ổn thì tăng dần lên 100%)
+</code></pre>
+<p>Lưu ý khi dùng Rolling, Blue-Green hoặc Canary: vì <code>v1</code> và <code>v2</code> có thể cùng truy cập một database, mọi thay đổi lược đồ cơ sở dữ liệu (schema migration) cần theo mẫu <strong>expand-and-contract</strong> (thêm cột mới tương thích với cả <code>v1</code> và <code>v2</code> trước, sau khi xóa hẳn <code>v1</code> mới dọn cột cũ).</p>
+<h2 id="5-ha-tang-hien-ai-iac-immutable-infrastructure-va-gitops">5. Hạ tầng hiện đại: IaC, Immutable Infrastructure và GitOps</h2>
+<h3 id="infrastructure-as-code-iac">Infrastructure as Code (IaC)</h3>
+<p>Thay vì bấm chuột thủ công trên giao diện web của nhà cung cấp cloud (thường gọi là "ClickOps"), <strong>Infrastructure as Code</strong> (như HashiCorp Terraform, AWS CloudFormation) định nghĩa toàn bộ mạng VPC, máy chủ, database, quyền IAM bằng các tệp mã nguồn khai báo (<strong>declarative</strong>: mô tả trạng thái cuối cùng muốn có, công cụ tự tính bước cần làm).</p>
+<p>Vì sao IaC vượt trội hơn bấm tay trên console?
+- <strong>Quản lý phiên bản trong Git</strong>: biết chính xác ai đổi gì, lúc nào và vì sao.
+- <strong>Đánh giá qua Pull Request</strong>: đồng đội kiểm tra trước khi thay đổi chạm vào production (xem trước bằng <code>terraform plan</code>).
+- <strong>Tính lặp lại (Repeatability) và nhất quán</strong>: dùng cùng một module để dựng môi trường dev, staging và production giống hệt nhau, đồng thời tái tạo toàn bộ hạ tầng nhanh chóng khi gặp thảm họa.
+- <strong>Tính lũy đẳng (Idempotency)</strong>: chạy cùng một đoạn mã IaC 1 lần hay 10 lần đều cho ra đúng một trạng thái hạ tầng giống nhau, không tạo trùng tài nguyên. (Chú ý: IaC vẫn cần tài khoản cloud và quyền IAM đầy đủ, và giá tài nguyên cloud không thay đổi so với tạo bằng console.)</p>
+<h3 id="immutable-infrastructure-va-pets-vs-cattle">Immutable Infrastructure và "Pets vs Cattle"</h3>
+<ul>
+<li><strong>Immutable Infrastructure (Hạ tầng bất biến)</strong>: bạn <strong>không bao giờ SSH vào máy chủ đang chạy</strong> để cài gói hay sửa cấu hình tại chỗ (mutable). Khi có bản vá hay phiên bản mới, bạn build một image mới (ví dụ AMI bằng HashiCorp Packer, hoặc Docker image), khởi tạo máy chủ mới từ image đó rồi <strong>thay thế hẳn</strong> máy chủ cũ. Cách làm này triệt tiêu <strong>configuration drift</strong> (hiện tượng mỗi máy bị sửa tay một kiểu sau vài tháng), giúp rollback cực dễ (chạy lại image cũ). Dữ liệu bền vững luôn được tách ra ngoài máy chủ (database, volume, S3).</li>
+<li><strong>Pets vs Cattle (Thú cưng vs Gia súc)</strong>:</li>
+<li><strong>Pets</strong>: mỗi máy chủ có tên riêng, được chăm sóc, nâng niu và sửa bằng tay khi hỏng; mất một máy là cả đội lao đao.</li>
+<li><strong>Cattle</strong>: các máy chủ giống hệt nhau, đánh số tự động (như các máy trong Auto Scaling Group hoặc Pod trong Kubernetes). Máy nào gặp lỗi sẽ bị <strong>loại bỏ và thay thế tự động</strong> bằng một bản sao mới tinh. Hạ tầng cloud hiện đại luôn hướng tới mô hình <strong>cattle</strong>.</li>
+</ul>
+<h3 id="gitops">GitOps</h3>
+<p><strong>GitOps</strong> đưa ý tưởng của IaC đi xa hơn một bước bằng cách biến <strong>Git thành nguồn chân lý duy nhất (Single Source of Truth)</strong> cho cả hạ tầng lẫn cấu hình triển khai ứng dụng. Theo chuẩn <strong>OpenGitOps</strong>, hệ thống tuân theo 4 nguyên tắc:</p>
+<ol>
+<li><strong>Khai báo (Declarative)</strong>: toàn bộ hệ thống được mô tả dưới dạng trạng thái mong muốn (YAML, Helm, Kustomize).</li>
+<li><strong>Có phiên bản và bất biến (Versioned and Immutable)</strong>: trạng thái mong muốn lưu trong Git với đầy đủ lịch sử commit, có thể audit và <code>git revert</code> để rollback.</li>
+<li><strong>Tự động kéo về (Pulled Automatically)</strong>: thay vì CI bên ngoài đẩy (push) trực tiếp vào cluster (cần lưu quyền admin cluster trong CI), một <strong>agent chạy bên trong cluster</strong> (như <strong>Argo CD</strong> hoặc <strong>Flux</strong>) tự động kéo cấu hình mới từ Git.</li>
+<li><strong>Liên tục đối soát (Continuously Reconciled)</strong>: agent liên tục so sánh trạng thái thực tế trên cluster với Git. Nếu ai đó sửa tay trên cluster gây <strong>drift</strong>, agent lập tức cảnh báo hoặc tự đưa cluster về đúng trạng thái trong Git.</li>
+</ol>
+<pre><code class="language-text">  Push CI/CD truyền thống:
+  [Git] --&gt; [CI Runner (giữ quyền cluster)] --(kubectl apply)--&gt; [Cluster]
+
+  Pull GitOps (Argo CD / Flux):
+  [Git Repo cấu hình] &lt;---(tự động kéo &amp; đối soát)--- [GitOps Agent trong Cluster]
+                                                                |
+                                                                v
+                                                    [Trạng thái thực tế Cluster]
+</code></pre>
+<p>Đọc output: mô hình Pull GitOps an toàn hơn vì CI không cần giữ khóa quyền quản trị production, đồng thời tự động chữa lành mọi sai lệch cấu hình phát sinh theo thời gian.</p>
+<h2 id="6-kien-truc-cloud-native-twelve-factor-app-stateless-va-hang-oi">6. Kiến trúc Cloud-Native: Twelve-Factor App, Stateless và Hàng đợi</h2>
+<h3 id="twelve-factor-app">Twelve-Factor App</h3>
+<p><strong>Twelve-Factor App</strong> là bộ 12 nguyên tắc kinh điển để thiết kế ứng dụng web/SaaS chạy ổn định, dễ mở rộng trên cloud và container:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Nhóm</th>
+<th style="text-align: left;">Các nguyên tắc nổi bật</th>
+<th style="text-align: left;">Ý nghĩa cốt lõi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Mã nguồn &amp; Build</strong></td>
+<td style="text-align: left;">I. Codebase, II. Dependencies, V. Build/Release/Run</td>
+<td style="text-align: left;">Một repo duy nhất tạo ra nhiều lần triển khai; khai báo rõ ràng mọi thư viện phụ thuộc; tách bạch bước build (tạo artifact), release (gắn config) và run.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Cấu hình (Quan trọng)</strong></td>
+<td style="text-align: left;"><strong>III. Config</strong></td>
+<td style="text-align: left;">Mọi cấu hình <strong>thay đổi giữa các môi trường</strong> (URL database, khóa API, cờ tính năng) phải lưu ở <strong>biến môi trường bên ngoài mã nguồn</strong>, không bao giờ ghi cứng theo nhánh Git hay build image riêng cho từng môi trường.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Vận hành &amp; Co giãn</strong></td>
+<td style="text-align: left;">IV. Backing Services, <strong>VI. Processes (Stateless)</strong>, VII. Port Binding, VIII. Concurrency, IX. Disposability</td>
+<td style="text-align: left;">Dịch vụ phụ trợ (DB, Redis) là tài nguyên gắn vào qua URL; tiến trình ứng dụng phải <strong>stateless</strong>; khởi động nhanh và tắt êm ái khi nhận <code>SIGTERM</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Đồng nhất &amp; Log</strong></td>
+<td style="text-align: left;">X. Dev/Prod Parity, XI. Logs, XII. Admin Processes</td>
+<td style="text-align: left;">Giữ dev gần giống prod nhất có thể; ghi <strong>log ra <code>stdout</code>/<code>stderr</code></strong> dạng dòng sự kiện (không tự ghi xoay file trên đĩa); chạy tác vụ quản trị (migration) như tiến trình một lần.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="ung-dung-stateless-co-gian-ngang-vs-doc-va-monolith-vs-microservices">Ứng dụng Stateless, Co giãn Ngang vs Dọc và Monolith vs Microservices</h3>
+<ul>
+<li><strong>Vì sao web server nên là Stateless?</strong> Ứng dụng <strong>stateless</strong> không lưu dữ liệu phiên đăng nhập (session) hay tệp người dùng trên ổ đĩa hay RAM cục bộ của chính máy chủ ứng dụng. Session nằm trong Redis hoặc database, tệp tải lên nằm trong Object Storage (như S3). Nhờ đó <strong>bất kỳ máy chủ nào cũng xử lý được bất kỳ request nào</strong>: bạn có thể thêm bớt máy chủ tự do và thay thế máy lỗi ngay lập tức mà không mất dữ liệu người dùng. (Stateless vẫn dùng CPU/RAM và vẫn có database, chỉ là không giữ trạng thái trên chính tầng web server.)</li>
+<li><strong>Horizontal Scaling vs Vertical Scaling</strong>:</li>
+</ul>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">Horizontal Scaling (Scale Out)</th>
+<th style="text-align: left;">Vertical Scaling (Scale Up)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Cách làm</td>
+<td style="text-align: left;">Thêm nhiều máy chủ / Pod hơn sau Load Balancer (ví dụ từ 2 lên 10 máy).</td>
+<td style="text-align: left;">Nâng cấp CPU và RAM cho <strong>một</strong> máy chủ hiện có lớn hơn.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Giới hạn &amp; Chịu lỗi</td>
+<td style="text-align: left;">Gần như không giới hạn; chịu lỗi tốt khi 1 máy chết.</td>
+<td style="text-align: left;">Chạm trần phần cứng; thường phải khởi động lại; vẫn là điểm lỗi duy nhất (SPOF).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Yêu cầu</td>
+<td style="text-align: left;">Ứng dụng phải <strong>stateless</strong>.</td>
+<td style="text-align: left;">Đơn giản, không cần sửa kiến trúc ứng dụng.</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Monolith vs Microservices</strong>:</li>
+<li><strong>Monolith</strong> (nguyên khối): toàn bộ tính năng nằm trong một khối triển khai duy nhất. Rất đơn giản để phát triển, debug và triển khai lúc mới khởi đầu (và hoàn toàn dùng được CI/CD bình thường).</li>
+<li><strong>Microservices</strong>: chia hệ thống thành các dịch vụ nhỏ độc lập để từng nhóm có thể <strong>deploy và scale riêng biệt</strong>. Tuy nhiên cái giá phải trả là <strong>độ phức tạp vận hành tăng vọt</strong>: lời gọi hàm trong RAM biến thành lời gọi mạng dễ lỗi và có độ trễ, dữ liệu phân tán khó đảm bảo giao dịch, cần quản lý nhiều pipeline và bắt buộc phải đầu tư mạnh vào <strong>monitoring và distributed tracing</strong>. Không có kiến trúc nào luôn thắng; nhiều nhóm thành công bằng cách bắt đầu với Modular Monolith rồi chỉ tách microservice khi thực sự có nhu cầu về quy mô đội ngũ hoặc tải.</li>
+</ul>
+<h3 id="hang-oi-tin-nhan-message-queue-sqs-rabbitmq-kafka">Hàng đợi tin nhắn (Message Queue: SQS, RabbitMQ, Kafka)</h3>
+<p>Đặt một <strong>hàng đợi tin nhắn</strong> giữa dịch vụ gửi (<strong>producer</strong>) và dịch vụ xử lý (<strong>consumer</strong>) giúp <strong>tách rời (decouple)</strong> hai bên theo cơ chế <strong>bất đồng bộ (asynchronous)</strong>:</p>
+<pre><code class="language-text">[Order API (Producer)] --(đẩy message, trả 202 ngay)--&gt; [Message Queue] ---&gt; [Email/Invoice Worker (Consumer)]
+</code></pre>
+<p>Đọc output: nếu dịch vụ gửi email chậm hoặc tạm ngừng hoạt động, Order API vẫn nhận đơn hàng bình thường; các tin nhắn nằm chờ an toàn trong hàng đợi đóng vai trò bộ đệm khi tải tăng đột biến. Lưu ý quan trọng: nhiều hệ thống hàng đợi đảm bảo gửi "ít nhất một lần" (at-least-once), nên tin nhắn có thể tới hai lần; do đó consumer phải được thiết kế <strong>idempotent</strong> (xử lý cùng một tin nhắn hai lần không gây trừ tiền hay gửi email hai lần).</p>
+<h2 id="7-van-hoa-sre-quan-sat-he-thong-va-phuc-hoi-tham-hoa">7. Văn hóa SRE, Quan sát hệ thống và Phục hồi thảm họa</h2>
+<p><strong>SRE (Site Reliability Engineering)</strong> là cách tiếp cận do Google khởi xướng: coi công việc vận hành là một bài toán kỹ thuật phần mềm.</p>
+<h3 id="sli-slo-sla-error-budget-va-toil">SLI, SLO, SLA, Error Budget và Toil</h3>
+<ul>
+<li><strong>SLI (Service Level Indicator)</strong>: chỉ số đo chất lượng thực tế của dịch vụ (ví dụ: tỷ lệ request HTTP trả về không phải lỗi 5xx, hoặc độ trễ p99 dưới 300ms).</li>
+<li><strong>SLO (Service Level Objective)</strong>: mục tiêu nội bộ đặt cho SLI trong một cửa sổ thời gian (ví dụ: tỷ lệ thành công <code>&gt;= 99.9%</code> trong 30 ngày).</li>
+<li><strong>SLA (Service Level Agreement)</strong>: cam kết pháp lý với khách hàng kèm điều khoản bồi thường nếu vi phạm (luôn lỏng hơn SLO để có vùng đệm).</li>
+<li><strong>Error Budget (Ngân sách lỗi)</strong>: bằng <code>100% - SLO</code>. Đây là công cụ hóa giải xung đột giữa Dev và Ops: nếu còn dư Error Budget, nhóm được tự do đẩy nhanh tính năng và thử nghiệm; nếu Error Budget cạn sạch, nhóm tạm dừng ra mắt tính năng mới để tập trung sửa lỗi và gia cố độ tin cậy.</li>
+<li><strong>Toil</strong>: những công việc vận hành mang tính thủ công, lặp đi lặp lại, có thể tự động hóa và tăng tỷ lệ thuận theo quy mô dịch vụ (như cấp quyền tay, khởi động lại dịch vụ tay). Nguyên tắc SRE giới hạn toil dưới <strong>50%</strong> thời gian làm việc để kỹ sư dành nửa thời gian còn lại viết phần mềm tự động hóa và loại bỏ toil vĩnh viễn.</li>
+</ul>
+<h3 id="monitoring-vs-observability">Monitoring vs Observability</h3>
+<ul>
+<li><strong>Monitoring (Giám sát)</strong>: trả lời những câu hỏi <strong>đã biết trước</strong> ("known unknowns"): CPU có vượt 80% không? Ổ đĩa có sắp đầy không? API có còn trả HTTP 200 không?</li>
+<li><strong>Observability (Khả năng quan sát)</strong>: khả năng lý giải <strong>vì sao</strong> hệ thống có hành vi bất thường, kể cả với <strong>những sự cố hoàn toàn mới chưa từng gặp trước đây</strong> ("unknown unknowns"), mà không cần deploy thêm code để gắn log mới. Observability dựa trên dữ liệu giàu ngữ cảnh và liên kết chéo nhau giữa <strong>Metrics</strong> (chỉ số số học), <strong>Logs</strong> (nhật ký sự kiện có cấu trúc) và <strong>Traces</strong> (dấu vết một request đi xuyên nhiều microservice). Monitoring là một phần nằm trong Observability.</li>
+</ul>
+<h3 id="runbook-blameless-postmortem-va-chaos-engineering">Runbook, Blameless Postmortem và Chaos Engineering</h3>
+<ul>
+<li><strong>Runbook</strong>: tài liệu hướng dẫn <strong>từng bước cụ thể</strong> cách xử lý một tác vụ hoặc một cảnh báo đã biết (ví dụ: "Alert <code>DiskFull</code>: 1) chạy <code>df -h</code>, 2) kiểm tra thư mục log lớn nhất, 3) dọn log cũ hoặc mở rộng volume"). Mỗi cảnh báo nên gắn thẳng đường link tới runbook để người trực đêm xử lý chính xác mà không phải đoán mò. Bước nào lặp lại nhiều lần nên được chuyển thành script tự động hóa.</li>
+<li><strong>Blameless Postmortem (Đánh giá sự cố không đổ lỗi)</strong>: sau mỗi sự cố nghiêm trọng, đội ngũ viết báo cáo phân tích chuỗi sự kiện, nguyên nhân gốc và các hành động khắc phục (<strong>action items</strong>). Tinh thần <strong>blameless</strong> tin rằng mọi kỹ sư đều làm việc với thiện chí dựa trên thông tin họ có tại thời điểm đó; lỗi nằm ở <strong>quy trình, công cụ hoặc thiếu hàng rào bảo vệ</strong>, không nằm ở cá nhân. Khi không sợ bị trừng phạt hay xếp hạng lỗi, mọi người dám kể trung thực toàn bộ diễn biến. Việc <strong>chia sẻ rộng rãi</strong> báo cáo postmortem cho <strong>mọi nhóm khác trong công ty</strong> giúp các nhóm khác tránh giẫm lại cùng một vết xe đổ (đúng tinh thần trụ cột <strong>Sharing</strong> trong CALMS).</li>
+<li><strong>Chaos Engineering</strong>: chủ động <strong>gây lỗi có kiểm soát</strong> (như tắt ngẫu nhiên một máy chủ bằng công cụ kiểu Chaos Monkey, tiêm độ trễ mạng, mô phỏng sập một Availability Zone) để kiểm chứng xem hệ thống có tự phục hồi đúng thiết kế hay không. Khác hoàn toàn với sự liều lĩnh bỏ qua test: Chaos Engineering luôn bắt đầu ở phạm vi nhỏ (thường ở môi trường kiểm thử trước), đặt <strong>giả thuyết rõ ràng</strong> và luôn có <strong>nút dừng khẩn cấp</strong> để tìm ra điểm yếu trước khi khách hàng gặp phải.</li>
+</ul>
+<h3 id="phuc-hoi-tham-hoa-dr-rto-rpo-va-quy-tac-backup-3-2-1">Phục hồi thảm họa (DR): RTO, RPO và Quy tắc Backup 3-2-1</h3>
+<ul>
+<li><strong>RTO (Recovery Time Objective)</strong>: thời gian tối đa cho phép để <strong>khôi phục dịch vụ chạy lại</strong> sau sự cố (ví dụ RTO = 1 giờ nghĩa là downtime không được vượt quá 1 giờ).</li>
+<li><strong>RPO (Recovery Point Objective)</strong>: lượng <strong>dữ liệu tối đa chấp nhận bị mất</strong>, tính bằng khoảng thời gian (ví dụ RPO = 15 phút nghĩa là bạn phải sao lưu hoặc nhân bản dữ liệu ít nhất mỗi 15 phút). RTO và RPO càng tiến gần về 0 thì kiến trúc càng phức tạp và chi phí càng cao.</li>
+<li><strong>Quy tắc sao lưu 3-2-1</strong>:</li>
+<li><strong>3</strong> bản dữ liệu (1 bản chính đang chạy + 2 bản sao lưu).</li>
+<li>Trên <strong>2</strong> loại phương tiện/hệ thống lưu trữ khác nhau.</li>
+<li>Ít nhất <strong>1</strong> bản lưu ở <strong>nơi khác (off-site)</strong> (như một cloud region khác hoặc một tài khoản AWS tách biệt).</li>
+<li>Bổ sung hai thực hành sống còn: <strong>thử khôi phục (restore drill) định kỳ</strong> vì bản sao lưu chưa từng thử khôi phục thì chưa chắc dùng được, và giữ ít nhất một bản <strong>không thể chỉnh sửa/xóa (immutable / Object Lock)</strong> để chống mã độc tống tiền (ransomware).</li>
+</ul>
+<h2 id="8-con-so-va-cong-thuc-can-nho">8. Con số và Công thức cần nhớ</h2>
+<h3 id="bang-error-budget-theo-muc-slo-tinh-tren-30-ngay-43200-phut">Bảng Error Budget theo mức SLO (tính trên 30 ngày = <code>43.200</code> phút)</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mức SLO ("số 9")</th>
+<th style="text-align: left;">Ngân sách lỗi (Error Budget)</th>
+<th style="text-align: left;">Downtime tối đa trong 30 ngày</th>
+<th style="text-align: left;">Downtime tối đa trong 1 năm</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>99%</code></strong> (2 số 9)</td>
+<td style="text-align: left;"><code>1%</code></td>
+<td style="text-align: left;"><strong>7 giờ 12 phút</strong></td>
+<td style="text-align: left;">3,65 ngày</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>99.9%</code></strong> (3 số 9)</td>
+<td style="text-align: left;"><code>0.1%</code></td>
+<td style="text-align: left;"><strong>43,2 phút</strong></td>
+<td style="text-align: left;">8 giờ 46 phút</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>99.95%</code></strong></td>
+<td style="text-align: left;"><code>0.05%</code></td>
+<td style="text-align: left;"><strong>21,6 phút</strong></td>
+<td style="text-align: left;">4 giờ 23 phút</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>99.99%</code></strong> (4 số 9)</td>
+<td style="text-align: left;"><code>0.01%</code></td>
+<td style="text-align: left;"><strong>4,32 phút</strong></td>
+<td style="text-align: left;">52,6 phút</td>
+</tr>
+</tbody>
+</table></div>
+<p>Ví dụ tính nhanh Error Budget cho <code>99.9%</code> trong 30 ngày:</p>
+<pre><code class="language-text">30 ngày * 24 giờ * 60 phút = 43.200 phút
+Error Budget (0.1%) = 43.200 * 0.001 = 43,2 phút
+</code></pre>
+<p>Đọc output: nếu hệ thống đặt SLO <code>99.99%</code> mà một sự cố khiến dịch vụ sập 10 phút, bạn đã tiêu hết hơn gấp đôi ngân sách lỗi của cả tháng. Đừng đặt SLO cao hơn mức sản phẩm thực sự cần vì mỗi "số 9" tăng thêm có thể làm chi phí hạ tầng tăng gấp nhiều lần.</p>
+<h3 id="tom-tat-nhanh-cac-quy-tac-nho-gon">Tóm tắt nhanh các quy tắc nhớ gọn</h3>
+<ul>
+<li><strong>CALMS</strong>: <strong>C</strong>ulture, <strong>A</strong>utomation, <strong>L</strong>ean, <strong>M</strong>easurement, <strong>S</strong>haring.</li>
+<li><strong>SemVer</strong>: <code>MAJOR</code> (breaking change) . <code>MINOR</code> (tính năng mới tương thích) . <code>PATCH</code> (sửa lỗi tương thích).</li>
+<li><strong>Backup 3-2-1</strong>: <code>3</code> bản, <code>2</code> loại lưu trữ, <code>1</code> bản off-site (+ test restore + bản immutable).</li>
+<li><strong>RTO vs RPO</strong>: <strong>T</strong>ime = thời gian phục hồi; <strong>P</strong>oint = mốc mất dữ liệu tối đa.</li>
+</ul>
+<h2 id="9-loi-hay-gap-trong-thuc-hanh-devops-va-cach-khac-phuc">9. Lỗi hay gặp trong thực hành DevOps và cách khắc phục</h2>
+<ol>
+<li><strong>Lập một "Team DevOps" riêng ôm hết việc triển khai (DevOps Silo Anti-pattern)</strong>:
+   - <strong>Triệu chứng</strong>: developer phải mở ticket chờ đội DevOps deploy từng bản vá; thời gian Lead Time kéo dài nhiều ngày.
+   - <strong>Cách sửa</strong>: chuyển đội DevOps sang vai trò <strong>Platform Engineering</strong> xây dựng công cụ tự phục vụ (IDP, pipeline mẫu) để đội sản phẩm tự deploy và vận hành dịch vụ của mình.</li>
+<li><strong>Duy trì nhánh Git kéo dài nhiều tuần dẫn tới "merge hell"</strong>:
+   - <strong>Triệu chứng</strong>: mỗi cuối sprint mất cả ngày giải quyết conflict, dễ sinh lỗi sau khi gộp nhánh.
+   - <strong>Cách sửa</strong>: áp dụng <strong>trunk-based development</strong> (PR nhỏ gộp hằng ngày vào <code>main</code>) kết hợp <strong>feature flags</strong> để giấu tính năng chưa hoàn thiện.</li>
+<li><strong>Click tay sửa nhanh trên cloud console gây lệch cấu hình (Configuration Drift)</strong>:
+   - <strong>Triệu chứng</strong>: môi trường staging chạy tốt nhưng production lỗi vì thiếu một luật Security Group từng bấm tay; chạy lại Terraform báo xóa mất tài nguyên ai đó vừa tạo.
+   - <strong>Cách sửa</strong>: quản lý toàn bộ thay đổi qua <strong>IaC</strong> hoặc <strong>GitOps</strong>, khóa quyền ghi thủ công trên console production (chỉ cấp quyền đọc hoặc break-glass khi khẩn cấp).</li>
+<li><strong>Build image riêng cho từng môi trường và lưu phiên đăng nhập trên ổ đĩa máy chủ</strong>:
+   - <strong>Triệu chứng</strong>: bản chạy tốt trên staging nhưng lên production lại gặp lỗi khác biệt; không thể bật Auto Scaling vì người dùng bị văng đăng nhập khi chuyển máy chủ.
+   - <strong>Cách sửa</strong>: tuân thủ <strong>Twelve-Factor App</strong>: build đúng một artifact đẩy lên artifact repository, truyền cấu hình qua biến môi trường, và đưa session ra Redis/DB để ứng dụng hoàn toàn <strong>stateless</strong>.</li>
+<li><strong>Sao lưu hằng đêm nhưng chưa bao giờ chạy thử khôi phục</strong>:
+   - <strong>Triệu chứng</strong>: khi database hỏng thật, phát hiện bản backup bị hỏng tệp, sai quyền mã hóa hoặc mất 8 tiếng mới restore xong (vượt xa RTO 1 giờ).
+   - <strong>Cách sửa</strong>: lên lịch <strong>restore drill</strong> định kỳ vào môi trường thử nghiệm và đo chính xác thời gian khôi phục thực tế so với RTO.</li>
+<li><strong>Cảnh báo nổ liên tục giữa đêm nhưng không có Runbook (Alert Fatigue)</strong>:
+   - <strong>Triệu chứng</strong>: người trực đêm bỏ qua cảnh báo hoặc mất hàng giờ đoán nguyên nhân.
+   - <strong>Cách sửa</strong>: chỉ bật cảnh báo cho triệu chứng ảnh hưởng người dùng (dựa trên SLO/Error Budget), gắn link <strong>runbook</strong> vào từng cảnh báo và tự động hóa các bước xử lý lặp lại.</li>
+</ol>
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-what-is-devops-and-what-does-the-calms-framework-stand-for">Q: What is DevOps, and what does the CALMS framework stand for?</h3>
+<p>DevOps là văn hóa phá bỏ rào cản giữa Dev và Ops để hai bên cùng chịu trách nhiệm giao phần mềm nhanh và an toàn nhờ tự động hóa và phản hồi nhanh. <strong>CALMS</strong> viết tắt cho <strong>C</strong>ulture (Văn hóa), <strong>A</strong>utomation (Tự động hóa), <strong>L</strong>ean (Tinh gọn), <strong>M</strong>easurement (Đo lường) và <strong>S</strong>haring (Chia sẻ).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> DevOps is a culture where development and operations teams share ownership to deliver software quickly and safely through automation and fast feedback. The CALMS framework stands for Culture, Automation, Lean, Measurement, and Sharing, which serve as the five pillars for evaluating DevOps maturity.</p>
+</blockquote>
+<h3 id="q-what-are-the-four-dora-metrics-and-why-do-they-matter">Q: What are the four DORA metrics and why do they matter?</h3>
+<p>4 chỉ số DORA gồm hai chỉ số đo tốc độ (<strong>Deployment Frequency</strong> và <strong>Lead Time for Changes</strong>) và hai chỉ số đo độ ổn định (<strong>Change Failure Rate</strong> và <strong>Failed Deployment Recovery Time / MTTR</strong>). Chúng giúp đội ngũ đo lường khách quan hiệu quả giao hàng mà không đánh đổi tốc độ lấy sự ổn định.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The four DORA metrics measure both delivery speed and stability: Deployment Frequency, Lead Time for Changes, Change Failure Rate, and Failed Deployment Recovery Time, often called MTTR. Tracking all four together ensures teams ship faster without sacrificing reliability.</p>
+</blockquote>
+<h3 id="q-explain-you-build-it-you-run-it-and-how-it-relates-to-platform-engineering">Q: Explain "You build it, you run it" and how it relates to Platform Engineering.</h3>
+<p>"You build it, you run it" nghĩa là nhóm viết ra dịch vụ cũng chịu trách nhiệm vận hành và trực sự cố cho dịch vụ đó trên production, tạo động lực viết code ổn định và dễ quan sát ngay từ đầu. Platform Engineering hỗ trợ mô hình này bằng cách xây nền tảng tự phục vụ (IDP) để developer không phải mở ticket chờ đội vận hành làm tay.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> "You build it, you run it" means the team that develops a service also operates and supports it in production, which encourages better reliability and observability from day one. Platform engineering supports this by building self-service golden paths and internal developer platforms so teams can ship without manual tickets.</p>
+</blockquote>
+<h3 id="q-compare-rolling-update-blue-green-canary-and-recreate-deployment-strategies">Q: Compare Rolling Update, Blue-Green, Canary, and Recreate deployment strategies.</h3>
+<p><strong>Recreate</strong> tắt hết bản cũ rồi bật bản mới nên có downtime, hiếm khi dùng cho dịch vụ có người dùng cuối. <strong>Rolling Update</strong> thay dần từng phần không downtime. <strong>Blue-Green</strong> dựng hẳn môi trường mới song song để chuyển traffic tức thì và rollback ngay nhưng tốn gấp đôi tài nguyên tạm thời. <strong>Canary</strong> đưa tỷ lệ nhỏ người dùng thật sang bản mới trước để giảm thiểu rủi ro.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Recreate stops all old instances before starting new ones, causing downtime, so it is rarely used for user-facing apps. Rolling updates replace instances gradually with zero downtime, Blue-Green switches all traffic between two identical environments for instant rollback at higher compute cost, and Canary routes a small percentage of traffic first to limit blast radius.</p>
+</blockquote>
+<h3 id="q-what-is-trunk-based-development-and-how-do-feature-flags-help">Q: What is trunk-based development, and how do feature flags help?</h3>
+<p>Trunk-based development là mô hình mọi người gộp thay đổi nhỏ vào nhánh <code>main</code> rất thường xuyên (ít nhất hằng ngày) để tránh xung đột lớn từ nhánh sống dài. <strong>Feature flag</strong> cho phép bật tắt tính năng lúc runtime mà không cần deploy lại, giúp tách deploy khỏi release và giữ tính năng làm dở ẩn an toàn trên production.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Trunk-based development means developers merge small changes into the <code>main</code> branch frequently, at least daily, to avoid long-lived branches and merge conflicts. Feature flags complement this by letting teams deploy incomplete features safely turned off, then enable or disable them at runtime without a new deployment.</p>
+</blockquote>
+<h3 id="q-what-is-immutable-infrastructure-and-what-does-pets-vs-cattle-mean">Q: What is immutable infrastructure, and what does "pets vs cattle" mean?</h3>
+<p>Immutable infrastructure nghĩa là không bao giờ SSH sửa máy chủ đang chạy, mà build image mới và thay hẳn máy cũ để tránh configuration drift. Trong phép ví von "pets vs cattle", pets là máy chủ có tên riêng được sửa tay khi lỗi, còn cattle là các máy giống hệt nhau được tự động thay thế khi hỏng.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Immutable infrastructure means you never patch or modify running servers in place; instead, you build a new image and replace the old servers to eliminate configuration drift. Similarly, treating servers as cattle rather than pets means they are identical, automated, and replaceable when one fails instead of being nursed back to health by hand.</p>
+</blockquote>
+<h3 id="q-how-does-gitops-differ-from-traditional-push-based-cicd">Q: How does GitOps differ from traditional push-based CI/CD?</h3>
+<p>Trong CI/CD kiểu push truyền thống, máy chủ CI giữ quyền truy cập cluster và tự đẩy thay đổi vào. Trong GitOps kiểu pull (như Argo CD hay Flux), Git là nguồn chân lý duy nhất và một agent nằm bên trong cluster tự kéo cấu hình về rồi liên tục đối soát để tự động sửa mọi sai lệch (drift).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> In traditional push-based CI/CD, the CI pipeline holds cluster credentials and pushes changes out. In pull-based GitOps, Git is the single source of truth, and an agent inside the cluster automatically pulls the desired state and continuously reconciles any configuration drift.</p>
+</blockquote>
+<h3 id="q-according-to-the-twelve-factor-app-how-should-environment-configuration-be-managed-and-why-must-web-servers-be-stateless">Q: According to the Twelve-Factor App, how should environment configuration be managed, and why must web servers be stateless?</h3>
+<p>Cấu hình thay đổi theo môi trường (như URL database, API key) phải đặt trong biến môi trường bên ngoài mã nguồn để cùng một artifact chạy được ở mọi môi trường. Web server phải stateless (lưu session vào Redis/DB, tệp vào S3) để bất kỳ máy nào cũng phục vụ được mọi request, giúp co giãn ngang và thay thế tự do.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The Twelve-Factor App states that environment-specific configuration should live in environment variables outside the codebase so you can build once and deploy the same artifact everywhere. Keeping web servers stateless means storing sessions and files externally, allowing any instance to serve any request so you can scale horizontally and replace failed instances freely.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-monitoring-and-observability">Q: What is the difference between monitoring and observability?</h3>
+<p>Monitoring kiểm tra những kịch bản lỗi đã biết trước dựa trên ngưỡng cảnh báo cố định (như CPU quá 80% hay dịch vụ sập). Observability rộng hơn: nó cho phép đặt câu hỏi mới để giải thích nguyên nhân gốc của những sự cố chưa từng gặp nhờ sự kết hợp giàu ngữ cảnh của metrics, logs và traces.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Monitoring tracks known failure modes using predefined checks and alerts, such as high CPU or downtime. Observability goes further by giving you rich, correlated metrics, logs, and traces so you can investigate and explain brand-new, unexpected issues.</p>
+</blockquote>
+<h3 id="q-why-put-a-message-queue-between-two-microservices-and-what-requirement-does-it-place-on-the-consumer">Q: Why put a message queue between two microservices, and what requirement does it place on the consumer?</h3>
+<p>Hàng đợi (SQS, RabbitMQ, Kafka) tách rời producer và consumer theo cơ chế bất đồng bộ, giúp producer tiếp tục hoạt động ngay cả khi consumer chậm hoặc sập, đồng thời làm bộ đệm khi tải tăng đột biến. Vì tin nhắn có thể được giao lặp lại, consumer cần xử lý <strong>idempotent</strong> để tránh trùng lặp tác dụng phụ.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A message queue decouples the producer from the consumer asynchronously, buffering traffic spikes and letting the producer keep working even if the consumer is slow or down. Because queues can deliver a message more than once, consumers should be designed to be idempotent.</p>
+</blockquote>
+<h3 id="q-explain-rto-rpo-and-the-3-2-1-backup-rule">Q: Explain RTO, RPO, and the 3-2-1 backup rule.</h3>
+<p><strong>RTO</strong> là thời gian tối đa được phép để khôi phục dịch vụ chạy lại; <strong>RPO</strong> là lượng dữ liệu tối đa chấp nhận mất tính theo thời gian. Quy tắc <strong>3-2-1</strong> yêu cầu giữ 3 bản dữ liệu trên 2 loại lưu trữ khác nhau, trong đó ít nhất 1 bản ở vị trí tách biệt (off-site), kết hợp kiểm thử khôi phục định kỳ và bản sao bất biến chống ransomware.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> RTO is the maximum acceptable time to restore a service after an outage, while RPO is the maximum amount of data loss you can tolerate measured in time. The 3-2-1 backup rule means keeping 3 copies of data on 2 different storage types with at least 1 copy off-site, along with regular restore drills and an immutable copy against ransomware.</p>
+</blockquote>
+<h3 id="q-why-should-a-blameless-postmortem-be-shared-widely-across-the-whole-organization">Q: Why should a blameless postmortem be shared widely across the whole organization?</h3>
+<p>Tinh thần không đổ lỗi tập trung vào việc sửa lỗi hệ thống và quy trình thay vì phạt cá nhân, nhờ đó mọi người dám chia sẻ trung thực. Việc phổ biến báo cáo cho các nhóm khác giúp toàn tổ chức học hỏi và phòng tránh lỗi tương tự (trụ cột Sharing trong CALMS).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A blameless postmortem focuses on fixing system and process gaps rather than punishing individuals, which builds psychological safety and honest reporting. Sharing it widely across the organization allows other teams to learn from the incident and avoid repeating the same mistake.</p>
+</blockquote>
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://12factor.net/" target="_blank" rel="noopener">The Twelve-Factor App (12factor.net)</a>: Tài liệu gốc ngắn gọn và súc tích về 12 nguyên tắc xây dựng ứng dụng cloud-native.</li>
+<li><a href="https://sre.google/sre-book/table-of-contents/" target="_blank" rel="noopener">Google Site Reliability Engineering (SRE) Book (sre.google)</a>: Sách miễn phí kinh điển về SLO, Error Budget, giảm Toil, giám sát và văn hóa postmortem không đổ lỗi.</li>
+<li><a href="https://dora.dev/" target="_blank" rel="noopener">DORA Research Program (dora.dev)</a>: Nguồn nghiên cứu chính thức về 4 chỉ số DORA, trunk-based development và năng lực tổ chức DevOps.</li>
+<li><a href="https://opengitops.dev/" target="_blank" rel="noopener">OpenGitOps Principles (opengitops.dev)</a>: Chuẩn mở của CNCF định nghĩa 4 nguyên tắc cốt lõi của GitOps.</li>
+<li><a href="https://semver.org/" target="_blank" rel="noopener">Semantic Versioning 2.0.0 (semver.org)</a>: Đặc tả chuẩn về quy tắc đánh số phiên bản <code>MAJOR.MINOR.PATCH</code>.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="scripting.html">&larr; Scripting (Bash &amp; Python)</a><a class="fx-nav-next" href="ai.html">AI &amp; LLM Fundamentals for Infrastructure Engineers &rarr;</a></nav>
+  </div>
+</body>
+</html>

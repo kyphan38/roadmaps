@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Observability &amp; Site Reliability Engineering (SRE) | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Observability &amp; Site Reliability Engineering (SRE)" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">Observability &amp; Site Reliability Engineering (SRE)</h1>
+    <p class="ed-lead">Nền tảng Observability và SRE: ba trụ cột metrics, logs, traces; Prometheus và OpenTelemetry; Four Golden Signals, RED và USE; SLI/SLO/SLA, error budget, cảnh báo burn-rate và xử lý sự cố blameless.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-ba-tru-cot-cua-observability-va-opentelemetry">2. Ba trụ cột của Observability và OpenTelemetry</a></li><li><a href="#3-prometheus-co-che-pull-loai-metric-va-cardinality-explosion">3. Prometheus: Cơ chế Pull, Loại Metric và Cardinality Explosion</a></li><li><a href="#4-ba-phuong-phap-chon-chi-so-four-golden-signals-red-va-use">4. Ba phương pháp chọn chỉ số: Four Golden Signals, RED và USE</a></li><li><a href="#5-sli-slo-sla-error-budget-va-bang-tinh-so-chin">5. SLI, SLO, SLA, Error Budget và Bảng tính &quot;Số chín&quot;</a></li><li><a href="#6-canh-bao-thong-minh-burn-rate-chong-alert-fatigue-toil-va-su-co">6. Cảnh báo thông minh (Burn-Rate), Chống Alert Fatigue, Toil và Sự cố</a></li><li><a href="#7-con-so-va-cong-thuc-can-nho">7. Con số và công thức cần nhớ</a></li><li><a href="#8-loi-hay-gap-va-cach-debug">8. Lỗi hay gặp và cách debug</a></li><li><a href="#9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#10-oc-them">10. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Giám sát truyền thống (<strong>Monitoring</strong>) trả lời những câu hỏi bạn <strong>đã biết trước</strong> cần hỏi: "CPU có trên 80% không?", "Ổ đĩa có đầy không?". Nhưng trong hệ thống microservice hiện đại có hàng chục dịch vụ gọi qua lại, sự cố thường xảy ra theo những cách chưa từng thấy trước đây.</p>
+<p><strong>Observability (Khả năng quan sát)</strong> là khả năng hiểu được <strong>trạng thái bên trong</strong> của hệ thống chỉ bằng cách nhìn vào các tín hiệu phát ra bên ngoài (<strong>Metrics, Logs, Traces</strong>), giúp bạn điều tra cả những lỗi hoàn toàn mới. Đi cùng với nó là <strong>SRE (Site Reliability Engineering)</strong>, bộ kỷ luật kỹ thuật (khởi nguồn từ Google) dùng toán học và tự động hóa để cân bằng giữa <strong>tốc độ ra mắt tính năng mới</strong> và <strong>độ ổn định của dịch vụ</strong>.</p>
+<p>Hãy hình dung <strong>buồng lái máy bay</strong>:
+- <strong>Metrics</strong> là các đồng hồ đo tốc độ, độ cao và nhiệt độ động cơ (nhẹ, vẽ thành biểu đồ theo thời gian).
+- <strong>Logs</strong> là hộp đen ghi chi tiết từng sự kiện xảy ra theo từng dòng thời gian.
+- <strong>Traces</strong> là bản đồ hành trình theo dõi trọn vẹn một chuyến bay qua từng trạm kiểm soát không lưu.
+- <strong>SLO và Error Budget</strong> là quy định an toàn bay: khi có sự cố nhỏ vẫn còn trong ngưỡng cho phép, hãng tiếp tục khai thác bình thường; khi sắp chạm giới hạn an toàn, mọi chuyến bay thử nghiệm mới phải dừng lại để bảo dưỡng.</p>
+<pre><code class="language-text">   User Request ---&gt; [API Gateway] ---&gt; [Auth Service] ---&gt; [Order Service] ---&gt; [Payment DB]
+                          |                   |                   |                   |
+                          +-------------------+-------------------+-------------------+
+                                              | (OpenTelemetry SDK / Collector)
+                         +--------------------+--------------------+
+                         |                    |                    |
+                         v                    v                    v
+                    [Metrics]              [Logs]              [Traces]
+                  (Prometheus)       (Loki / ELK / CW)     (Tempo / Jaeger)
+                         |
+                         v
+               [SLI / SLO / Error Budget] ---&gt; [Multi-Burn-Rate Alerts] ---&gt; [On-Call + Runbook]
+</code></pre>
+<h2 id="2-ba-tru-cot-cua-observability-va-opentelemetry">2. Ba trụ cột của Observability và OpenTelemetry</h2>
+<h3 id="metrics-logs-va-distributed-tracing">Metrics, Logs và Distributed Tracing</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Trụ cột</th>
+<th style="text-align: left;">Bản chất dữ liệu</th>
+<th style="text-align: left;">Điểm mạnh</th>
+<th style="text-align: left;">Câu hỏi trả lời tốt nhất</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Metrics</strong></td>
+<td style="text-align: left;">Các con số gom nhóm theo thời gian (time-series)</td>
+<td style="text-align: left;">Rất nhẹ, lưu lâu dài rẻ, vẽ biểu đồ và đặt cảnh báo nhanh</td>
+<td style="text-align: left;">"Hệ thống có đang chậm hay tăng lỗi 5xx ở lúc 14:05 không?"</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Logs</strong></td>
+<td style="text-align: left;">Bản ghi sự kiện chi tiết (tốt nhất là JSON)</td>
+<td style="text-align: left;">Giàu ngữ cảnh (error stack, ID người dùng, tham số lỗi)</td>
+<td style="text-align: left;">"Chính xác ngoại lệ (exception) nào đã xảy ra trong pod <code>order-7b</code>?"</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Traces</strong></td>
+<td style="text-align: left;">Hành trình của <strong>một request duy nhất</strong> xuyên qua nhiều service nhờ chung <strong><code>trace_id</code></strong> và từng <strong><code>span</code></strong> (chặng)</td>
+<td style="text-align: left;">Đo chính xác thời gian từng chặng (hop) và truy vấn DB</td>
+<td style="text-align: left;">"Một request checkout mất 4 giây qua Gateway -&gt; Auth -&gt; Order -&gt; Payment: dịch vụ nào chiếm 3.6 giây?"</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="structured-logging-ghi-log-co-cau-truc">Structured Logging (Ghi log có cấu trúc)</h3>
+<p>Ở quy mô lớn, log dạng văn bản tự do (plain text) rất khó tìm kiếm vì bạn phải viết các biểu thức chính quy (<strong>regex</strong>) phức tạp và dễ vỡ mỗi khi lập trình viên đổi câu chữ.</p>
+<p><strong>Structured logging</strong> ghi mỗi dòng log thành một đối tượng <strong>JSON</strong> chuẩn hóa với các trường cố định như <code>timestamp</code>, <code>level</code>, <code>service</code>, <code>trace_id</code>, <code>duration_ms</code>. Nhờ đó các nền tảng log (Loki, ELK/Elasticsearch, Splunk, CloudWatch Logs Insights) tự lập chỉ mục (index) và lọc trực tiếp theo từng trường qua hàng trăm microservice mà không cần regex. Lưu ý: JSON không nén nhỏ hơn plain text (thực tế thường dài hơn một chút) và bạn vẫn phải thiết lập chính sách lưu giữ/xóa log (<strong>retention policy</strong>) để kiểm soát chi phí.</p>
+<pre><code class="language-json">{
+  &quot;timestamp&quot;: &quot;2026-12-16T14:05:12.418Z&quot;,
+  &quot;level&quot;: &quot;error&quot;,
+  &quot;service&quot;: &quot;payment-api&quot;,
+  &quot;trace_id&quot;: &quot;4bf92f3577b34da6a3ce929d0e0e4736&quot;,
+  &quot;span_id&quot;: &quot;00f067aa0ba902b7&quot;,
+  &quot;order_id&quot;: &quot;ord_98412&quot;,
+  &quot;http_status&quot;: 504,
+  &quot;duration_ms&quot;: 3842,
+  &quot;msg&quot;: &quot;upstream bank gateway timeout&quot;
+}
+</code></pre>
+<p>Đọc output: khi phát hiện một request checkout mất 4 giây trong hệ thống Tracing với <code>trace_id: 4bf92f35...</code>, kỹ sư chỉ cần lọc đúng <code>trace_id</code> đó trong hệ thống log là thấy ngay dòng lỗi JSON của <code>payment-api</code> chỉ rõ nguyên nhân <code>upstream bank gateway timeout</code> mất <code>3842ms</code>.</p>
+<h3 id="opentelemetry-otel">OpenTelemetry (OTel)</h3>
+<p>Trước đây, mỗi hãng giám sát (Datadog, New Relic, Splunk...) có bộ thư viện (SDK) riêng. Nếu bạn muốn đổi nhà cung cấp, bạn phải sửa lại mã nguồn của hàng chục ứng dụng.</p>
+<p><strong>OpenTelemetry (OTel)</strong> giải quyết triệt để vấn đề <strong>khóa nhà cung cấp (vendor lock-in)</strong> bằng một <strong>chuẩn mở trung lập (vendor-neutral standard)</strong> thống nhất cho cả <strong>metrics, logs và traces</strong>. Ứng dụng chỉ cần gắn OTel SDK một lần duy nhất và gửi dữ liệu theo chuẩn OTLP về <strong>OTel Collector</strong>; từ Collector bạn có thể cấu hình chuyển tiếp sang Prometheus/Grafana, Datadog hay Splunk mà không cần đụng vào code ứng dụng.</p>
+<h2 id="3-prometheus-co-che-pull-loai-metric-va-cardinality-explosion">3. Prometheus: Cơ chế Pull, Loại Metric và Cardinality Explosion</h2>
+<h3 id="co-che-hoat-ong-pull-vs-push">Cơ chế hoạt động (Pull vs Push)</h3>
+<p><strong>Prometheus</strong> là hệ thống lưu trữ cơ sở dữ liệu chuỗi thời gian (TSDB) chuẩn mực trong thế giới cloud-native và Kubernetes:
+- <strong>Mô hình Pull (mặc định)</strong>: đối với các dịch vụ chạy dài hạn (như Kubernetes Pods, API server, Node Exporter), Prometheus <strong>chủ động đi lấy (scrape)</strong> dữ liệu định kỳ (ví dụ mỗi 15 giây) bằng cách gửi HTTP GET tới endpoint <strong><code>/metrics</code></strong> của từng target. Cơ chế Pull giúp Prometheus biết ngay khi nào một target chết (không scrape được -&gt; metric <code>up == 0</code>) và không bị ứng dụng dội ngược làm quá tải.
+- <strong>Pushgateway (ngoại lệ)</strong>: chỉ dùng cho các <strong>batch job / CronJob chạy ngắn hạn</strong> rồi tắt trước khi Prometheus kịp scrape.</p>
+<h3 id="4-loai-metric-va-cach-tinh-percentile-trong-prometheus">4 loại Metric và cách tính Percentile trong Prometheus</h3>
+<ol>
+<li><strong>Counter</strong>: chỉ tăng (hoặc reset về 0 khi restart), ví dụ <code>http_requests_total</code>. Luôn dùng kèm hàm <code>rate()</code> hoặc <code>increase()</code> trong PromQL.</li>
+<li><strong>Gauge</strong>: giá trị có thể tăng hoặc giảm tại thời điểm đo, ví dụ <code>node_memory_MemAvailable_bytes</code> hay số kết nối DB đang mở.</li>
+<li><strong>Histogram</strong>: phân bổ giá trị vào các khoảng định sẵn (<strong>buckets</strong>, ví dụ <code>&lt; 0.1s</code>, <code>&lt; 0.25s</code>, <code>&lt; 1s</code>). Điểm mạnh nhất của Histogram là <strong>có thể cộng gộp qua nhiều Pod</strong> để tính độ trễ <code>p95</code>, <code>p99</code> toàn dịch vụ bằng <code>histogram_quantile()</code>.</li>
+<li><strong>Summary</strong>: tính sẵn phân vị ngay tại phía client, <strong>không thể cộng gộp</strong> chính xác qua nhiều instance.</li>
+</ol>
+<pre><code class="language-promql"># Tỷ lệ lỗi HTTP 5xx trong 5 phút gần nhất
+sum(rate(http_requests_total{service=&quot;checkout&quot;, status=~&quot;5..&quot;}[5m]))
+/
+sum(rate(http_requests_total{service=&quot;checkout&quot;}[5m]))
+
+# Độ trễ p99 toàn dịch vụ checkout trong 5 phút gần nhất
+histogram_quantile(
+  0.99,
+  sum by (le) (rate(http_request_duration_seconds_bucket{service=&quot;checkout&quot;}[5m]))
+)
+</code></pre>
+<p>Đọc output: truy vấn đầu trả về tỷ lệ lỗi (ví dụ <code>0.004</code>, tức 0.4%); truy vấn thứ hai gộp bucket của mọi Pod chạy <code>checkout</code> rồi tính ra ngưỡng thời gian mà 99% request hoàn thành nhanh hơn ngưỡng đó.</p>
+<h3 id="bay-chi-mang-high-cardinality-labels-cardinality-explosion">Bẫy chí mạng: High-Cardinality Labels (Cardinality Explosion)</h3>
+<p>Trong Prometheus, mỗi <strong>tổ hợp duy nhất</strong> giữa tên metric và các cặp <code>label="value"</code> tạo thành <strong>một chuỗi thời gian (time series) riêng</strong> chiếm RAM và bộ nhớ chỉ mục của TSDB.</p>
+<ul>
+<li><strong>Label tốt (low cardinality)</strong>: <code>method</code> (4 giá trị), <code>status_class</code> (<code>2xx</code>/<code>4xx</code>/<code>5xx</code>), <code>env</code> (<code>dev</code>/<code>prod</code>). Tổng số tổ hợp chỉ vài chục đến vài trăm.</li>
+<li><strong>Label cực kỳ nguy hiểm (unbounded / high cardinality)</strong>: <strong><code>user_id</code></strong>, <strong><code>request_id</code></strong>, địa chỉ IP client, email, hoặc URL chưa chuẩn hóa chứa ID (<code>/users/918273</code>). Nếu hệ thống có 1 triệu <code>user_id</code> hoặc hàng chục triệu <code>request_id</code>, mỗi giá trị mới sinh ra một time series mới, làm <strong>bùng nổ bộ nhớ (cardinality explosion)</strong> và làm sập Prometheus (OOM).</li>
+<li><strong>Nguyên tắc vàng</strong>: giữ label trong Metrics ở mức thấp; đưa <code>user_id</code>, <code>request_id</code>, <code>trace_id</code> vào <strong>Structured Logs</strong> và <strong>Traces</strong>.</li>
+</ul>
+<h2 id="4-ba-phuong-phap-chon-chi-so-four-golden-signals-red-va-use">4. Ba phương pháp chọn chỉ số: Four Golden Signals, RED và USE</h2>
+<p>Khi đứng trước một hệ thống mới, kỹ sư rất dễ bị ngợp vì có hàng nghìn chỉ số. Ba khung tư duy chuẩn giúp bạn biết chính xác cần vẽ gì lên dashboard:</p>
+<h3 id="1-four-golden-signals-sach-google-sre">1. Four Golden Signals (Sách Google SRE)</h3>
+<p>Áp dụng cho mọi dịch vụ hướng người dùng:
+1. <strong>Latency (Độ trễ)</strong>: thời gian xử lý một request (cần đo tách biệt giữa request thành công và request lỗi, vì lỗi 500 thường trả về rất nhanh nhưng không phải là tín hiệu tốt).
+2. <strong>Traffic (Lưu lượng)</strong>: nhu cầu đặt lên hệ thống, ví dụ số HTTP requests/giây (RPS) tại ingress hoặc số message/giây trong hàng đợi.
+3. <strong>Errors (Lỗi)</strong>: tỷ lệ request thất bại (ví dụ % HTTP 5xx, timeout, hoặc lỗi logic nghiệp vụ).
+4. <strong>Saturation (Độ bão hòa)</strong>: mức độ "đầy" của tài nguyên nút cổ chai <strong>trước khi lỗi bùng phát</strong>, ví dụ <strong>database connection pool đang dùng 95% giới hạn</strong>, hàng đợi CPU (run queue) dài, hoặc I/O đĩa chạm trần.</p>
+<h3 id="2-phuong-phap-red-va-phuong-phap-use">2. Phương pháp RED và Phương pháp USE</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Phương pháp</th>
+<th style="text-align: left;">Viết tắt của</th>
+<th style="text-align: left;">Đối tượng áp dụng</th>
+<th style="text-align: left;">Ví dụ chỉ số</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>RED</strong></td>
+<td style="text-align: left;"><strong>R</strong>ate, <strong>E</strong>rrors, <strong>D</strong>uration</td>
+<td style="text-align: left;"><strong>Dịch vụ theo luồng request</strong> (microservices, REST/gRPC API)</td>
+<td style="text-align: left;">RPS, tỷ lệ 5xx, độ trễ <code>p95</code>/<code>p99</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>USE</strong> (Brendan Gregg)</td>
+<td style="text-align: left;"><strong>U</strong>tilization, <strong>S</strong>aturation, <strong>E</strong>rrors</td>
+<td style="text-align: left;"><strong>Tài nguyên hạ tầng</strong> (CPU, RAM, Disk, Network)</td>
+<td style="text-align: left;">% CPU sử dụng, chiều dài hàng đợi CPU/Disk, lỗi gói tin mạng drop</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="vi-sao-phai-theo-doi-p95-p99-thay-vi-chi-xem-trung-binh-averagemean">Vì sao phải theo dõi <code>p95</code> / <code>p99</code> thay vì chỉ xem Trung bình (Average/Mean)?</h3>
+<p>Giá trị trung bình (mean) <strong>che giấu hoàn toàn phần đuôi chậm (tail latency)</strong>. Giả sử 99 request phản hồi trong <code>20ms</code> và 1 request bị treo <code>5,000ms</code> (5 giây):
+- Trung bình (Mean) = <code>(99 * 20 + 5000) / 100 = 69.8ms</code> -&gt; nhìn biểu đồ tưởng hệ thống cực nhanh!
+- <strong><code>p99</code></strong> = <code>5,000ms</code> -&gt; phơi bày đúng trải nghiệm tệ hại của 1% request chậm nhất (và trên thực tế, 1% người dùng bị chậm thường lại là nhóm khách hàng có giỏ hàng lớn nhất hoặc gọi nhiều API nhất).</p>
+<h2 id="5-sli-slo-sla-error-budget-va-bang-tinh-so-chin">5. SLI, SLO, SLA, Error Budget và Bảng tính "Số chín"</h2>
+<h3 id="phan-biet-sli-slo-va-sla">Phân biệt SLI, SLO và SLA</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Khái niệm</th>
+<th style="text-align: left;">Định nghĩa ngắn gọn</th>
+<th style="text-align: left;">Ví dụ cụ thể</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>SLI</strong> (Service Level Indicator)</td>
+<td style="text-align: left;"><strong>Số đo thực tế</strong> chất lượng dịch vụ từ góc nhìn người dùng</td>
+<td style="text-align: left;">Tỷ lệ request HTTP hợp lệ trả về <code>2xx</code>/<code>3xx</code> với thời gian <code>&lt; 200ms</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>SLO</strong> (Service Level Objective)</td>
+<td style="text-align: left;"><strong>Mục tiêu độ tin cậy nội bộ</strong> của đội ngũ (thường <strong>chặt hơn SLA</strong> để có khoảng đệm kịp xử lý)</td>
+<td style="text-align: left;">SLI đạt ít nhất <strong><code>99.9%</code></strong> trong cửa sổ 30 ngày gần nhất</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>SLA</strong> (Service Level Agreement)</td>
+<td style="text-align: left;"><strong>Cam kết hợp đồng với khách hàng</strong> đi kèm <strong>chế tài bồi thường</strong> (hoàn tiền, service credit) nếu vi phạm</td>
+<td style="text-align: left;">Cam kết uptime <code>99.5%</code> mỗi tháng; thấp hơn sẽ hoàn 10% phí tháng</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="error-budget-ngan-sach-loi">Error Budget (Ngân sách lỗi)</h3>
+<p><strong>Error Budget = <code>100% - SLO</code></strong>. Với SLO khả dụng là <code>99.9%</code> mỗi tháng, ngân sách lỗi của bạn là <strong><code>0.1%</code></strong> (tương đương ~43 phút downtime hoặc 1,000 request lỗi trên mỗi 1 triệu request).</p>
+<p>Error Budget giải quyết xung đột kinh điển giữa team Product (muốn ra tính năng nhanh) và team Ops (muốn ổn định, không muốn thay đổi):
+- <strong>Khi vẫn còn Error Budget</strong>: đội ngũ thoải mái phát hành tính năng mới, thử nghiệm, chấp nhận rủi ro có kiểm soát.
+- <strong>Khi Error Budget chạm mức 0</strong>: tạm dừng hoặc giảm tốc các đợt phát hành tính năng rủi ro, dồn toàn bộ năng lực kỹ thuật sang cải thiện độ tin cậy (sửa lỗi gốc, thêm test, cải thiện failover) cho đến khi ngân sách hồi phục.</p>
+<h3 id="bang-tinh-thoi-gian-downtime-cho-phep-nines-table">Bảng tính thời gian Downtime cho phép ("Nines" Table)</h3>
+<p>Một tháng 30 ngày có <code>30 * 24 * 60 = 43,200 phút</code> (<code>2,592,000 giây</code>). Một năm 365 ngày có <code>525,600 phút</code>.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mục tiêu khả dụng (SLO)</th>
+<th style="text-align: left;">Tên gọi</th>
+<th style="text-align: left;">Ngân sách lỗi</th>
+<th style="text-align: left;">Downtime tối đa / 30 ngày</th>
+<th style="text-align: left;">Downtime tối đa / năm</th>
+<th style="text-align: left;">Ý nghĩa vận hành</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>99%</code></strong></td>
+<td style="text-align: left;">Two nines</td>
+<td style="text-align: left;"><code>1%</code></td>
+<td style="text-align: left;"><strong>~7.2 giờ</strong></td>
+<td style="text-align: left;">~3.65 ngày</td>
+<td style="text-align: left;">Bảo trì có downtime ngắn vẫn đạt</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>99.9%</code></strong></td>
+<td style="text-align: left;">Three nines</td>
+<td style="text-align: left;"><code>0.1%</code></td>
+<td style="text-align: left;"><strong>~43.2 phút</strong></td>
+<td style="text-align: left;">~8.76 giờ</td>
+<td style="text-align: left;">Chuẩn phổ biến cho dịch vụ web production</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>99.95%</code></strong></td>
+<td style="text-align: left;">Three and a half</td>
+<td style="text-align: left;"><code>0.05%</code></td>
+<td style="text-align: left;"><strong>~21.6 phút</strong></td>
+<td style="text-align: left;">~4.38 giờ</td>
+<td style="text-align: left;">Cần deploy không downtime và cảnh báo tốt</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>99.99%</code></strong></td>
+<td style="text-align: left;">Four nines</td>
+<td style="text-align: left;"><code>0.01%</code></td>
+<td style="text-align: left;"><strong>~4.32 phút</strong></td>
+<td style="text-align: left;">~52.6 phút</td>
+<td style="text-align: left;"><strong>Bắt buộc failover tự động</strong> (con người không kịp dậy xử lý tay)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>99.995%</code></strong></td>
+<td style="text-align: left;">Four and a half</td>
+<td style="text-align: left;"><code>0.005%</code></td>
+<td style="text-align: left;"><strong>~2.16 phút</strong></td>
+<td style="text-align: left;">~26.3 phút</td>
+<td style="text-align: left;">Kiến trúc đa vùng chặt chẽ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>99.999%</code></strong></td>
+<td style="text-align: left;">Five nines</td>
+<td style="text-align: left;"><code>0.001%</code></td>
+<td style="text-align: left;"><strong>~26 giây</strong></td>
+<td style="text-align: left;">~5.26 phút</td>
+<td style="text-align: left;">Cực kỳ tốn kém (active-active đa region, hạ tầng đặc thù)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="6-canh-bao-thong-minh-burn-rate-chong-alert-fatigue-toil-va-su-co">6. Cảnh báo thông minh (Burn-Rate), Chống Alert Fatigue, Toil và Sự cố</h2>
+<h3 id="multi-window-multi-burn-rate-alerting">Multi-Window, Multi-Burn-Rate Alerting</h3>
+<p>Nếu bạn đặt cảnh báo đánh thức kỹ sư trực (page) mỗi khi tỷ lệ lỗi nhảy lên trong 1 phút, kỹ sư sẽ bị gọi dậy liên tục giữa đêm vì các đợt nhiễu thoáng qua (một pod restart, một cú giật mạng ngắn).</p>
+<p>Giải pháp của SRE là <strong>Multi-Window, Multi-Burn-Rate Alerting</strong>:
+- <strong>Burn rate (tốc độ đốt ngân sách lỗi)</strong>: burn rate = <code>1</code> nghĩa là bạn đang tiêu hết đúng 100% error budget trong 30 ngày. Burn rate = <code>14.4</code> nghĩa là ở tốc độ lỗi hiện tại, bạn sẽ đốt cháy <strong>2% ngân sách tháng chỉ trong 1 giờ</strong> (hết sạch cả tháng trong ~2 ngày).
+- <strong>Kết hợp cửa sổ dài và cửa sổ ngắn</strong> (ví dụ cửa sổ dài <strong>1 giờ</strong> và cửa sổ ngắn <strong>5 phút</strong> cùng vượt ngưỡng burn rate <code>14.4</code>):
+  - Cửa sổ dài đảm bảo lỗi đủ lớn để thực sự đe dọa SLO (bỏ qua nhiễu 1 phút).
+  - Cửa sổ ngắn đảm bảo sự cố <strong>vẫn đang tiếp diễn ngay lúc này</strong> (tránh gửi cảnh báo khi sự cố đã tự hết từ 30 phút trước).</p>
+<h3 id="chong-kiet-suc-canh-bao-alert-fatigue">Chống kiệt sức cảnh báo (Alert Fatigue)</h3>
+<p>Để kỹ sư on-call không bị chai lì và bỏ sót sự cố thật, hãy tuân thủ 4 nguyên tắc:
+1. <strong>Chỉ page cho triệu chứng ảnh hưởng người dùng / đe dọa SLO</strong> và <strong>có thể hành động được (actionable)</strong> (thay vì page vì một máy chủ có CPU chạm 75% nhưng độ trễ API vẫn bình thường).
+2. <strong>Định kỳ dọn dẹp hoặc chuyển các cảnh báo nhiễu sang ticket</strong> xử lý trong giờ hành chính (tuyệt đối không tắt kênh cảnh báo vào ban đêm).
+3. <strong>Mọi cảnh báo page đều phải đính kèm Runbook</strong> (tài liệu hướng dẫn từng bước kiểm tra, giảm nhẹ và leo thang sự cố).
+4. Đo lường số lần page mỗi ca trực (mục tiêu lý tưởng dưới 2 lần/ca) để liên tục tối ưu.</p>
+<h3 id="quan-ly-su-co-mttd-mttr-toil-va-blameless-postmortem">Quản lý sự cố: MTTD, MTTR, Toil và Blameless Postmortem</h3>
+<ul>
+<li><strong>MTTD (Mean Time to Detect)</strong>: thời gian trung bình từ lúc sự cố bắt đầu xảy ra đến khi đội ngũ phát hiện ra. Giảm MTTD bằng cảnh báo theo triệu chứng/SLO và giám sát tốt.</li>
+<li><strong>MTTR (Mean Time to Restore / Recover)</strong>: thời gian trung bình từ lúc phát hiện sự cố đến khi khôi phục dịch vụ cho người dùng. Giảm MTTR bằng <strong>structured logs + distributed tracing</strong>, runbook rõ ràng và cơ chế <strong>rollback tự động/nhanh</strong>.</li>
+<li><strong>Toil (Việc tay chân lặp lại)</strong>: công việc vận hành thủ công, lặp đi lặp lại, có thể tự động hóa được, không tạo ra giá trị kỹ thuật lâu dài và tăng tuyến tính theo quy mô hệ thống (ví dụ <strong>mỗi tuần phải SSH bằng tay vào máy chủ để xóa log cũ và restart dịch vụ bị treo</strong>). Ngược lại, viết Terraform module tự phục vụ, thiết kế kiến trúc mới hay chạy diễn tập khôi phục thảm họa (DR game day) là <strong>công việc kỹ thuật (engineering work)</strong>, không phải toil. SRE thường đặt trần toil dưới 50% thời gian làm việc để có thời gian tự động hóa.</li>
+<li><strong>Blameless Postmortem (Tổng kết sự cố không đổ lỗi)</strong>: xuất phát từ niềm tin rằng <strong>con người đã hành động hợp lý dựa trên thông tin và công cụ họ có lúc đó</strong>. Nếu một kỹ sư gõ nhầm lệnh làm sập production, lỗi nằm ở <strong>hệ thống thiếu rào chắn bảo vệ</strong> (không có bước duyệt, không có <code>prevent_destroy</code>, không có cảnh báo). Blameless postmortem tập trung phân tích dòng thời gian, nguyên nhân gốc rễ, tạo các <strong>action items</strong> cụ thể để ngăn lỗi lặp lại và <strong>chia sẻ công khai trong toàn tổ chức</strong> để mọi đội ngũ cùng học hỏi.</li>
+</ul>
+<h2 id="7-con-so-va-cong-thuc-can-nho">7. Con số và công thức cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Con số / Công thức</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Error Budget</td>
+<td style="text-align: left;"><code>100% - SLO</code></td>
+<td style="text-align: left;">Hết ngân sách -&gt; dừng/giảm tốc feature mới, tập trung ổn định</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>99%</code> / <code>99.9%</code> / <code>99.95%</code></td>
+<td style="text-align: left;">~7.2 giờ / ~43.2 phút / ~21.6 phút mỗi tháng</td>
+<td style="text-align: left;">Tính trên tháng 30 ngày (43,200 phút)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>99.99%</code> / <code>99.999%</code></td>
+<td style="text-align: left;">~4.32 phút / ~26 giây mỗi tháng</td>
+<td style="text-align: left;">~52.6 phút / ~5.26 phút mỗi năm</td>
+</tr>
+<tr>
+<td style="text-align: left;">Four Golden Signals</td>
+<td style="text-align: left;">Latency, Traffic, Errors, Saturation</td>
+<td style="text-align: left;">Khung giám sát dịch vụ chuẩn từ sách Google SRE</td>
+</tr>
+<tr>
+<td style="text-align: left;">RED vs USE</td>
+<td style="text-align: left;">RED cho Services; USE cho Infrastructure Resources</td>
+<td style="text-align: left;">Rate-Errors-Duration vs Utilization-Saturation-Errors</td>
+</tr>
+<tr>
+<td style="text-align: left;">Ngưỡng Toil khuyến nghị (Google SRE)</td>
+<td style="text-align: left;"><strong>&lt; 50%</strong> thời gian của kỹ sư SRE</td>
+<td style="text-align: left;">Phần còn lại dành cho kỹ thuật và tự động hóa</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="8-loi-hay-gap-va-cach-debug">8. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong>Prometheus liên tục bị OOMKilled (hết RAM) sau khi thêm một metric mới</strong>:
+   - <strong>Nguyên nhân</strong>: một label có tập giá trị không giới hạn (<code>user_id</code>, <code>request_id</code>, <code>path</code> chứa ID động) vừa được gắn vào metric gây <strong>cardinality explosion</strong>.
+   - <strong>Kiểm tra &amp; sửa</strong>: mở trang <strong>Status -&gt; TSDB Status</strong> trên Prometheus UI (xem mục <em>Top 10 label names with value count</em> và <em>Top 10 series count by metric names</em>), hoặc chạy truy vấn <code>topk(10, count by (__name__) ({__name__=~".+"}))</code>. Xóa ngay label đó khỏi metric (hoặc drop tạm bằng <code>metric_relabel_configs</code>) và đưa ID chi tiết sang logs/traces.</li>
+<li><strong>Dashboard báo độ trễ trung bình 40ms nhưng khách hàng liên tục phàn nàn web cực chậm</strong>:
+   - <strong>Nguyên nhân</strong>: chỉ vẽ biểu đồ <code>mean</code> (trung bình) đã che giấu phần đuôi <code>p95</code>/<code>p99</code>.
+   - <strong>Kiểm tra &amp; sửa</strong>: đổi sang thu thập bằng <strong>Histogram</strong> và vẽ biểu đồ <code>p50</code>, <code>p95</code>, <code>p99</code> bằng <code>histogram_quantile()</code>; kết hợp Distributed Tracing lọc các trace có <code>duration &gt; 1s</code> để tìm dịch vụ nút cổ chai.</li>
+<li><strong>Kỹ sư on-call bị gọi dậy 15 lần mỗi tuần vì cảnh báo CPU tăng vọt rồi tự hết sau 30 giây</strong>:
+   - <strong>Nguyên nhân</strong>: đặt cảnh báo page trực tiếp trên nguyên nhân hạ tầng (CPU) với ngưỡng thấp và cửa sổ quá ngắn, gây alert fatigue.
+   - <strong>Kiểm tra &amp; sửa</strong>: chuyển sang cảnh báo theo <strong>triệu chứng hướng người dùng</strong> bằng <strong>multi-window, multi-burn-rate SLO alerts</strong>; giữ biểu đồ CPU trên dashboard để hỗ trợ điều tra khi có sự cố thật.</li>
+<li><strong>Một CronJob chạy trong 10 giây không bao giờ xuất hiện metric trong Prometheus</strong>:
+   - <strong>Nguyên nhân</strong>: Prometheus scrape theo mô hình Pull mỗi 15-30 giây, nên job kết thúc trước khi kịp bị scrape.
+   - <strong>Kiểm tra &amp; sửa</strong>: đẩy metric của batch job ngắn hạn đó qua <strong>Prometheus Pushgateway</strong> (nhớ dọn nhóm metric cũ nếu cần) hoặc theo dõi qua log/trace.</li>
+</ol>
+<h2 id="9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-how-do-sli-slo-sla-and-error-budget-relate-to-each-other">Q: How do SLI, SLO, SLA, and Error Budget relate to each other?</h3>
+<p><strong>SLI</strong> là chỉ số đo thực tế chất lượng dịch vụ (ví dụ % request thành công &lt; 200ms). <strong>SLO</strong> là mục tiêu nội bộ đội ngũ đặt ra (thường chặt hơn SLA). <strong>SLA</strong> là cam kết hợp đồng với khách hàng kèm chế tài bồi thường. <strong>Error Budget</strong> là <code>100% - SLO</code>: khi hết ngân sách lỗi, đội ngũ tạm dừng các thay đổi rủi ro để ưu tiên nâng cao độ tin cậy.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> An SLI is the actual quantitative measurement of service quality, an SLO is the internal reliability target we aim for, and an SLA is the external customer contract with penalties if breached. The error budget is 100% minus the SLO; when it drops to zero, we slow down risky feature releases and prioritize reliability work.</p>
+</blockquote>
+<h3 id="q-how-much-monthly-downtime-is-allowed-for-999-9999-and-99999-availability">Q: How much monthly downtime is allowed for 99.9%, 99.99%, and 99.999% availability?</h3>
+<p>Tính trên tháng 30 ngày (~43,200 phút): <code>99.9%</code> (three nines) cho phép <strong>~43 phút/tháng</strong> (~8.76 giờ/năm); <code>99.99%</code> (four nines) cho phép <strong>~4.3 phút/tháng</strong> (~52.6 phút/năm, đòi hỏi failover tự động); <code>99.999%</code> (five nines) chỉ cho phép <strong>~26 giây/tháng</strong> (~5.26 phút/năm).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Over a 30-day month, 99.9% allows roughly 43 minutes of downtime, 99.99% allows about 4.3 minutes which requires automated failover, and 99.999% allows only about 26 seconds per month.</p>
+</blockquote>
+<h3 id="q-what-are-the-four-golden-signals-and-how-do-red-and-use-differ">Q: What are the Four Golden Signals, and how do RED and USE differ?</h3>
+<p>Four Golden Signals gồm <strong>Latency, Traffic, Errors và Saturation</strong> (ví dụ connection pool chạm 95%). <strong>RED</strong> (Rate, Errors, Duration) tập trung vào các dịch vụ/API theo request, còn <strong>USE</strong> (Utilization, Saturation, Errors) tập trung vào tài nguyên hạ tầng như CPU, RAM, ổ đĩa và mạng.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The Four Golden Signals are Latency, Traffic, Errors, and Saturation, such as a database connection pool running at 95% capacity. The RED method (Rate, Errors, and Duration) targets request-driven APIs and microservices, whereas the USE method (Utilization, Saturation, and Errors) targets infrastructure resources like CPU, memory, disk, and network.</p>
+</blockquote>
+<h3 id="q-why-should-we-monitor-p95-and-p99-latency-instead-of-just-average-latency">Q: Why should we monitor <code>p95</code> and <code>p99</code> latency instead of just average latency?</h3>
+<p>Giá trị trung bình che giấu những request siêu chậm ở phần đuôi (tail latency). Theo dõi <code>p95</code> và <code>p99</code> phản ánh trung thực trải nghiệm tệ nhất mà nhóm 1-5% request đang gặp phải.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Average latency hides slow outliers in the tail, so a service can look fast on average while a significant group of users experiences multi-second delays. Tracking p95 and p99 exposes tail latency and reflects the worst-case experience of our users.</p>
+</blockquote>
+<h3 id="q-a-checkout-request-passes-through-four-microservices-and-takes-4-seconds-which-observability-pillar-helps-most-and-why-is-structured-logging-useful-alongside-it">Q: A checkout request passes through four microservices and takes 4 seconds. Which observability pillar helps most, and why is structured logging useful alongside it?</h3>
+<p><strong>Distributed Tracing</strong> là công cụ hiệu quả nhất vì nó gắn một <code>trace_id</code> xuyên suốt request và chia thành các <code>span</code> theo từng dịch vụ, chỉ rõ hop nào gây chậm. Kết hợp với <strong>Structured Logging (JSON kèm <code>trace_id</code>)</strong>, ta lọc được ngay các dòng log lỗi chi tiết của đúng request đó qua mọi dịch vụ mà không cần viết regex.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Distributed tracing is the best fit because a shared trace ID and per-hop spans immediately pinpoint which microservice or database call caused the 4-second delay. Pairing that trace ID with structured JSON logs lets us filter exact error details across all services without brittle regex parsing.</p>
+</blockquote>
+<h3 id="q-how-does-prometheus-collect-metrics-and-why-is-putting-user_id-or-request_id-as-a-label-dangerous">Q: How does Prometheus collect metrics, and why is putting <code>user_id</code> or <code>request_id</code> as a label dangerous?</h3>
+<p>Prometheus dùng mô hình <strong>Pull</strong>, định kỳ scrape HTTP <code>/metrics</code> của các target (chỉ dùng Pushgateway cho batch job ngắn). Đặt label không giới hạn như <code>user_id</code> hay <code>request_id</code> tạo ra hàng triệu chuỗi thời gian riêng biệt (<strong>cardinality explosion</strong>), nhanh chóng làm cạn RAM và sập Prometheus.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Prometheus uses a pull model that scrapes each target's HTTP <code>/metrics</code> endpoint on a schedule, reserving Pushgateway for short-lived batch jobs. Adding unbounded labels like <code>user_id</code> or <code>request_id</code> creates a new time series for every unique value, causing a cardinality explosion that can exhaust Prometheus memory.</p>
+</blockquote>
+<h3 id="q-why-use-multi-window-multi-burn-rate-alerting-and-how-do-you-reduce-alert-fatigue">Q: Why use multi-window, multi-burn-rate alerting, and how do you reduce alert fatigue?</h3>
+<p>Burn-rate alerting kết hợp cửa sổ ngắn và dài để chỉ đánh thức on-call khi lỗi đốt error budget đủ nhanh để đe dọa SLO, bỏ qua nhiễu 1 phút thoáng qua. Để chống alert fatigue, ta chỉ page cho cảnh báo actionable ảnh hưởng người dùng, loại bỏ alert nhiễu và luôn đính kèm runbook.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Multi-window, multi-burn-rate alerting pages on-call engineers only when an ongoing error rate is burning through the error budget fast enough to threaten the SLO, filtering out brief spikes. To combat alert fatigue, we page only on actionable, user-facing symptoms, delete or tune noisy alerts, and attach clear runbooks.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-mttd-and-mttr-and-what-is-toil-in-sre">Q: What is the difference between MTTD and MTTR, and what is "toil" in SRE?</h3>
+<p><strong>MTTD</strong> là thời gian trung bình để phát hiện sự cố, còn <strong>MTTR</strong> là thời gian trung bình để khôi phục dịch vụ. <strong>Toil</strong> là công việc vận hành thủ công, lặp đi lặp lại, tự động hóa được, không mang lại giá trị lâu dài và tăng theo quy mô hệ thống (như hằng tuần SSH vào xóa log bằng tay).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> MTTD is the mean time to detect an incident, while MTTR is the mean time to restore service to users. Toil is manual, repetitive, automatable operational work with no enduring value that scales linearly with system growth, such as logging in every week to clear logs and restart a stuck service.</p>
+</blockquote>
+<h3 id="q-what-is-a-blameless-postmortem-and-why-do-teams-adopt-opentelemetry">Q: What is a blameless postmortem, and why do teams adopt OpenTelemetry?</h3>
+<p><strong>Blameless postmortem</strong> giả định con người đã làm điều hợp lý với thông tin họ có, nên tập trung sửa lỗ hổng hệ thống, quy trình và công cụ kèm action items công khai thay vì trừng phạt cá nhân. <strong>OpenTelemetry (OTel)</strong> là chuẩn mở trung lập thu thập metrics, logs và traces, giúp tránh vendor lock-in khi cần đổi nền tảng giám sát.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A blameless postmortem assumes engineers acted reasonably with the context they had and focuses on fixing system, tooling, and process gaps rather than blaming individuals, sharing lessons and action items openly. Teams adopt OpenTelemetry because it provides a vendor-neutral standard for metrics, logs, and traces, avoiding vendor lock-in.</p>
+</blockquote>
+<h2 id="10-oc-them">10. Đọc thêm</h2>
+<ul>
+<li><a href="https://sre.google/sre-book/table-of-contents/" target="_blank" rel="noopener">Google SRE Book (Free Online)</a>: Cuốn sách kinh điển của Google về Four Golden Signals, SLI/SLO/SLA, Error Budget, Toil và Blameless Postmortems.</li>
+<li><a href="https://sre.google/workbook/alerting-on-slos/" target="_blank" rel="noopener">Google SRE Workbook - Alerting on SLOs</a>: Hướng dẫn chi tiết toán học và công thức PromQL cho Multi-Window, Multi-Burn-Rate Alerting.</li>
+<li><a href="https://prometheus.io/docs/practices/naming/" target="_blank" rel="noopener">Prometheus Official Documentation - Metric and Label Naming</a>: Nguyên tắc đặt tên metric, phân biệt Counter/Gauge/Histogram và tránh cardinality explosion.</li>
+<li><a href="https://opentelemetry.io/docs/" target="_blank" rel="noopener">OpenTelemetry Official Documentation</a>: Kiến trúc OTel SDK, OTLP và Collector để chuẩn hóa metrics, logs và traces không phụ thuộc nhà cung cấp.</li>
+<li><a href="https://www.brendangregg.com/usemethod.html" target="_blank" rel="noopener">Brendan Gregg - The USE Method</a>: Bài viết gốc của Brendan Gregg về phương pháp Utilization, Saturation, Errors cho hiệu năng tài nguyên Linux.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="cicd-git.html">&larr; CI/CD &amp; Git Fundamentals</a><a class="fx-nav-next" href="security.html">Security &rarr;</a></nav>
+  </div>
+</body>
+</html>

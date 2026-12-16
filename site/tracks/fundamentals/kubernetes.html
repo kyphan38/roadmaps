@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kubernetes | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Kubernetes" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">Kubernetes</h1>
+    <p class="ed-lead">Nền tảng Kubernetes từ con số 0: vì sao cần orchestrator, kiến trúc control plane và node, workload, mạng, lưu trữ, lập lịch, probe, RBAC và debug sự cố thực tế.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-kien-truc-kubernetes-control-plane-va-worker-node">2. Kiến trúc Kubernetes: Control Plane và Worker Node</a></li><li><a href="#3-cac-oi-tuong-workload-cot-loi">3. Các đối tượng Workload cốt lõi</a></li><li><a href="#4-cau-hinh-bi-mat-va-quan-ly-goi-voi-helm">4. Cấu hình, Bí mật và Quản lý gói với Helm</a></li><li><a href="#5-mang-trong-kubernetes-service-ingress-va-networkpolicy">5. Mạng trong Kubernetes: Service, Ingress và NetworkPolicy</a></li><li><a href="#6-luu-tru-storage-pv-pvc-va-storageclass">6. Lưu trữ (Storage): PV, PVC và StorageClass</a></li><li><a href="#7-lap-lich-tai-nguyen-co-gian-va-bao-tri-node">7. Lập lịch, Tài nguyên, Co giãn và Bảo trì Node</a></li><li><a href="#8-health-probes-livenessprobe-readinessprobe-va-startupprobe">8. Health Probes: livenessProbe, readinessProbe và startupProbe</a></li><li><a href="#9-bao-mat-va-phan-quyen-rbac-serviceaccount-va-imdsv2">9. Bảo mật và Phân quyền: RBAC, ServiceAccount và IMDSv2</a></li><li><a href="#10-con-so-cong-va-lenh-thao-tac-can-nho">10. Con số, Cổng và Lệnh thao tác cần nhớ</a></li><li><a href="#11-loi-hay-gap-va-cach-debug">11. Lỗi hay gặp và cách debug</a></li><li><a href="#12-cau-hoi-phong-van-hay-gap">12. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#13-oc-them">13. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Chạy 2 hay 3 container bằng <code>docker run</code> trên một máy chủ rất dễ. Nhưng khi hệ thống thực tế cần chạy hàng trăm container trên hàng chục máy chủ, hàng loạt vấn đề xuất hiện ngay lập tức:</p>
+<ul>
+<li>Một máy chủ sập lúc 3 giờ sáng: ai khởi động lại các container đó trên máy khác?</li>
+<li>Tải tăng gấp 5 lần: ai tự thêm bản sao mới và chia lưu lượng đều cho chúng?</li>
+<li>Cần cập nhật phiên bản mới: làm sao thay từng container một mà người dùng không bị gián đoạn (zero downtime)?</li>
+<li>Một container bị tạo lại sẽ nhận địa chỉ IP mới: làm sao các dịch vụ khác luôn tìm đúng địa chỉ mà không phải sửa file cấu hình bằng tay?</li>
+<li>Khi có 50 máy chủ với lượng CPU và RAM trống khác nhau: đặt container mới lên máy nào cho hợp lý?</li>
+</ul>
+<p><strong>Kubernetes</strong> (viết tắt là <strong>K8s</strong>) là hệ thống <strong>container orchestrator</strong> (trình điều phối container) giải quyết toàn bộ những bài toán trên. Thay vì bạn tự SSH vào từng máy để gõ lệnh chạy container (cách làm mệnh lệnh, imperative), bạn chỉ cần mô tả <strong>trạng thái mong muốn</strong> (desired state) bằng file YAML, ví dụ: "luôn chạy 3 bản sao của ứng dụng <code>web</code> ở phiên bản <code>v2</code>". Kubernetes liên tục so sánh trạng thái thực tế với trạng thái mong muốn và tự động sửa sai nếu có lệch.</p>
+<p>Hãy hình dung một <strong>hãng điều phối cảng tàu container</strong>: bạn chỉ nộp đơn hàng nói "cần 3 thùng hàng loại A sẵn sàng xuất xưởng". Ban điều phối tự chọn tàu còn chỗ trống để xếp hàng, tự chuyển hàng sang tàu khác nếu một tàu gặp sự cố, và luôn cung cấp một quầy giao dịch cố định để khách hàng không cần biết thùng hàng đang nằm trên con tàu nào.</p>
+<pre><code class="language-text">           [Ban điều phối: Control Plane]
+   Người dùng gửi YAML --&gt; kube-apiserver &lt;---&gt; etcd (lưu trạng thái)
+                            ^          ^
+                            |          |
+                  kube-scheduler    kube-controller-manager
+                            |
+         +------------------+------------------+
+         v                                     v
+  [Worker Node 1]                       [Worker Node 2]
+  kubelet + kube-proxy + containerd     kubelet + kube-proxy + containerd
+  +-----------+  +-----------+          +-----------+  +-----------+
+  | Pod: web  |  | Pod: api  |          | Pod: web  |  | Pod: db   |
+  +-----------+  +-----------+          +-----------+  +-----------+
+</code></pre>
+<h2 id="2-kien-truc-kubernetes-control-plane-va-worker-node">2. Kiến trúc Kubernetes: Control Plane và Worker Node</h2>
+<p>Một cụm Kubernetes (<strong>cluster</strong>) gồm hai phần rõ rệt: <strong>Control Plane</strong> (bộ não điều phối) và các <strong>Worker Node</strong> (máy chủ thật hoặc máy ảo chạy ứng dụng).</p>
+<h3 id="cac-thanh-phan-cua-control-plane">Các thành phần của Control Plane</h3>
+<ul>
+<li><strong><code>kube-apiserver</code></strong>: cửa chính duy nhất của cả cluster, mặc định lắng nghe trên cổng <strong>TCP 6443</strong> (HTTPS). Mọi lệnh <code>kubectl</code> và mọi thành phần nội bộ đều giao tiếp qua API server. Nó làm nhiệm vụ xác thực (authentication), phân quyền (authorization), kiểm tra tính hợp lệ (admission control) rồi ghi dữ liệu vào <code>etcd</code>.</li>
+<li><strong><code>etcd</code></strong>: cơ sở dữ liệu key-value phân tán, lưu <strong>toàn bộ trạng thái của cluster</strong> (Pod, Deployment, Secret, ConfigMap...). <strong>Chỉ duy nhất <code>kube-apiserver</code> nói chuyện trực tiếp với <code>etcd</code></strong>. Mất <code>etcd</code> đồng nghĩa với mất cấu hình cả cluster, nên backup <code>etcd</code> định kỳ là bắt buộc (cổng client <code>2379</code>, cổng peer <code>2380</code>).</li>
+<li><strong><code>kube-scheduler</code></strong>: chuyên theo dõi các Pod mới tạo chưa có máy chạy, kiểm tra yêu cầu tài nguyên (<code>requests</code>), quy tắc chọn node (<code>nodeSelector</code>, affinity, taint/toleration) rồi chọn Worker Node phù hợp nhất. Nó không tự khởi chạy container.</li>
+<li><strong><code>kube-controller-manager</code></strong>: chạy các vòng lặp điều khiển (control loop) giữ trạng thái thực tế khớp trạng thái mong muốn. Ví dụ: Deployment yêu cầu 3 Pod mà 1 Pod vừa chết, ReplicaSet controller lập tức tạo Pod thứ 3.</li>
+<li><strong><code>cloud-controller-manager</code></strong>: kết nối Kubernetes với API của nhà cung cấp cloud (như AWS, Google Cloud) để tạo Load Balancer, gắn ổ đĩa cloud hay đồng bộ trạng thái node.</li>
+</ul>
+<h3 id="cac-thanh-phan-tren-moi-worker-node">Các thành phần trên mỗi Worker Node</h3>
+<ul>
+<li><strong><code>kubelet</code></strong>: tiến trình quản lý (agent) chạy trên từng Worker Node (lắng nghe cổng <strong>TCP 10250</strong>). Nó nhận danh sách Pod được giao cho node từ API server, yêu cầu <strong>container runtime</strong> (như <strong><code>containerd</code></strong> hoặc <code>CRI-O</code>) tải image và khởi chạy container, chạy các health probe định kỳ, khởi động lại container hỏng theo <code>restartPolicy</code>, và báo cáo trạng thái node lẫn Pod về API server.</li>
+<li><strong><code>kube-proxy</code></strong>: duy trì các luật định tuyến mạng trên node (bằng <code>iptables</code> hoặc <code>IPVS</code>) để chuyển lưu lượng từ địa chỉ ảo của <strong>Service</strong> đến đúng IP của các Pod phía sau. Một số plugin mạng hiện đại như Cilium có thể thay thế hoàn toàn <code>kube-proxy</code> bằng eBPF.</li>
+<li><strong>Container runtime</strong> (<code>containerd</code>): thành phần trực tiếp kéo image từ registry, giải nén layer và tạo container thông qua nhân Linux.</li>
+<li><strong>CoreDNS</strong> (add-on chuẩn chạy dưới dạng Pod trong cluster): máy chủ DNS nội bộ giúp các Pod gọi nhau bằng tên Service (ví dụ <code>db.prod.svc.cluster.local</code>) thay vì nhớ địa chỉ IP.</li>
+</ul>
+<pre><code class="language-bash">$ kubectl get nodes -o wide
+NAME         STATUS   ROLES           AGE   VERSION   INTERNAL-IP   CONTAINER-RUNTIME
+node-cp-01   Ready    control-plane   45d   v1.31.2   10.0.1.10     containerd://1.7.22
+node-wk-01   Ready    &lt;none&gt;          45d   v1.31.2   10.0.2.11     containerd://1.7.22
+node-wk-02   Ready    &lt;none&gt;          45d   v1.31.2   10.0.2.12     containerd://1.7.22
+
+$ kubectl get pods -n kube-system
+NAME                                 READY   STATUS    RESTARTS   AGE
+coredns-6f6b679f8f-7x9k2             1/1     Running   0          45d
+etcd-node-cp-01                      1/1     Running   0          45d
+kube-apiserver-node-cp-01            1/1     Running   0          45d
+kube-controller-manager-node-cp-01   1/1     Running   0          45d
+kube-proxy-9b4ql                     1/1     Running   0          45d
+kube-scheduler-node-cp-01            1/1     Running   0          45d
+</code></pre>
+<p>Đọc output: cụm có 1 control-plane và 2 worker node đều ở trạng thái <code>Ready</code>, dùng <code>containerd</code>. Các thành phần lõi của Control Plane và <code>kube-proxy</code>, <code>coredns</code> nằm trong namespace <code>kube-system</code>. Lưu ý: trên các dịch vụ managed như EKS hay GKE, bạn không thấy Pod của Control Plane vì nhà cung cấp cloud tự vận hành chúng.</p>
+<h2 id="3-cac-oi-tuong-workload-cot-loi">3. Các đối tượng Workload cốt lõi</h2>
+<h3 id="pod-sidecar-va-initcontainer">Pod, Sidecar và <code>initContainer</code></h3>
+<p><strong>Pod</strong> là <strong>đơn vị triển khai nhỏ nhất</strong> bạn có thể tạo và quản lý trong Kubernetes. Bạn không bao giờ tạo một container trần đứng riêng lẻ trong Kubernetes mà luôn bọc nó trong một Pod.</p>
+<p>Một Pod thường chứa 1 container chính, nhưng có thể chứa thêm các container phụ chạy cùng nó (mô hình <strong>sidecar</strong>, ví dụ một proxy mạng hoặc agent thu thập log). Mọi container trong cùng một Pod <strong>dùng chung một địa chỉ IP</strong> (gọi nhau qua <code>localhost</code> với port khác nhau) và có thể <strong>dùng chung volume</strong>.</p>
+<p>Ngoài container chính, Pod hỗ trợ <strong><code>initContainer</code></strong> (container khởi tạo). Các <code>initContainer</code> chạy <strong>tuần tự từng cái một</strong> và <strong>bắt buộc phải chạy xong thành công (exit code 0)</strong> trước khi các container chính được khởi động. Nếu một <code>initContainer</code> thất bại, Kubernetes sẽ chạy lại nó và giữ container chính chưa bật. Chúng vẫn chạy trong namespace và cgroup của Pod như container thường, rất phù hợp để chờ database sẵn sàng, tải tệp cấu hình ban đầu hoặc chạy migration nhỏ. (Khác với sidecar chạy song song suốt vòng đời Pod.)</p>
+<pre><code class="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: web-app
+  labels:
+    app: web
+spec:
+  initContainers:
+    - name: wait-for-db
+      image: busybox:1.36
+      command: [&quot;sh&quot;, &quot;-c&quot;, &quot;until nc -z db.prod.svc 5432; do sleep 2; done&quot;]
+  containers:
+    - name: web
+      image: nginx:1.27
+      ports:
+        - containerPort: 80
+</code></pre>
+<p>Đọc output: khi Pod <code>web-app</code> được tạo, <code>wait-for-db</code> sẽ kiểm tra cổng <code>5432</code> của Service <code>db</code> cho đến khi kết nối được và thoát với mã <code>0</code>. Chỉ sau đó container <code>web</code> mới khởi chạy.</p>
+<h3 id="deployment-replicaset-va-rolling-update">Deployment, ReplicaSet và Rolling Update</h3>
+<p>Pod là đối tượng ngắn hạn: nếu Pod chết hoặc node sập, một Pod đứng một mình sẽ không tự sống lại. Vì vậy ta hầu như không tạo Pod trực tiếp, mà dùng <strong>controller</strong>.</p>
+<ul>
+<li><strong>ReplicaSet</strong>: bảo đảm luôn có đúng <code>N</code> bản sao Pod chạy cùng lúc theo label selector.</li>
+<li><strong>Deployment</strong>: quản lý các <strong>ReplicaSet</strong> để cung cấp cơ chế cập nhật từng phần không gián đoạn (<strong>rolling update</strong>) và quay lại phiên bản cũ (<strong>rollback</strong>) cho ứng dụng <strong>stateless</strong> (không lưu trạng thái riêng trên từng Pod).</li>
+</ul>
+<p>Khi bạn cập nhật image của Deployment từ <code>v1</code> lên <code>v2</code>, Deployment tạo một <strong>ReplicaSet mới</strong> cho <code>v2</code>, tăng dần số Pod của bản mới và giảm dần số Pod của bản cũ. Hai thông số quan trọng nhất của chiến lược <code>RollingUpdate</code> là:</p>
+<ul>
+<li><strong><code>maxUnavailable</code></strong>: số Pod (hoặc phần trăm) tối đa được phép ngừng hoạt động trong lúc cập nhật. Với <code>replicas: 4</code> và <code>maxUnavailable: 1</code>, luôn có ít nhất <code>3</code> Pod phục vụ người dùng.</li>
+<li><strong><code>maxSurge</code></strong>: số Pod (hoặc phần trăm) tối đa được phép tạo thêm vượt quá <code>replicas</code>. Với <code>replicas: 4</code> và <code>maxSurge: 1</code>, tổng số Pod tạm thời tối đa là <code>5</code>. Tăng <code>maxSurge</code> giúp cập nhật nhanh hơn nhưng tốn thêm CPU/RAM; tăng <code>maxUnavailable</code> giúp cập nhật nhanh hơn nhưng giảm năng lực chịu tải trong lúc triển khai.</li>
+</ul>
+<pre><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: prod
+spec:
+  replicas: 4
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: api
+          image: registry.example.com/api:1.2.0
+</code></pre>
+<pre><code class="language-bash">$ kubectl rollout status deployment/api -n prod
+deployment &quot;api&quot; successfully rolled out
+
+$ kubectl rollout history deployment/api -n prod
+REVISION  CHANGE-CAUSE
+1         &lt;none&gt;
+2         &lt;none&gt;
+
+$ kubectl rollout undo deployment/api -n prod
+deployment.apps/api rolled back
+</code></pre>
+<p>Đọc output: mỗi lần cập nhật template của Deployment tạo ra một <strong>revision</strong>. <code>kubectl rollout undo deployment/api</code> lập tức đưa Deployment quay lại revision ngay trước đó bằng cách kéo ReplicaSet cũ lên và hạ ReplicaSet lỗi xuống. Chú ý phân biệt: <code>kubectl rollout restart deployment/api</code> chỉ tạo lại toàn bộ Pod với <strong>cùng phiên bản hiện tại</strong>, không phải rollback.</p>
+<h3 id="statefulset-daemonset-job-va-cronjob">StatefulSet, DaemonSet, Job và CronJob</h3>
+<p>Mỗi loại ứng dụng cần một controller khác nhau:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Controller</th>
+<th style="text-align: left;">Mục đích sử dụng</th>
+<th style="text-align: left;">Đặc điểm nổi bật</th>
+<th style="text-align: left;">Ví dụ thực tế</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Deployment</strong></td>
+<td style="text-align: left;">Ứng dụng <strong>stateless</strong> chạy liên tục</td>
+<td style="text-align: left;">Quản lý ReplicaSet, tên Pod ngẫu nhiên, thay thế lẫn nhau được, hỗ trợ rolling update và rollback.</td>
+<td style="text-align: left;">REST API, frontend web, worker xử lý hàng đợi</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>StatefulSet</strong></td>
+<td style="text-align: left;">Ứng dụng <strong>stateful</strong> cần danh tính và dữ liệu riêng</td>
+<td style="text-align: left;">Tên Pod cố định có số thứ tự (<code>db-0</code>, <code>db-1</code>), khởi động và dừng theo thứ tự, mỗi Pod có <strong>PVC riêng</strong> đi kèm kể cả khi tạo lại.</td>
+<td style="text-align: left;">PostgreSQL cluster, Kafka, Elasticsearch, Redis cluster</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>DaemonSet</strong></td>
+<td style="text-align: left;">Chạy đúng <strong>một bản sao Pod trên mọi node</strong> (hoặc nhóm node chọn lọc)</td>
+<td style="text-align: left;">Thêm node mới vào cluster thì Pod tự xuất hiện trên node đó.</td>
+<td style="text-align: left;">Agent gom log (Fluent Bit), agent giám sát (<code>node-exporter</code>), plugin mạng CNI</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Job</strong></td>
+<td style="text-align: left;">Tác vụ chạy một lần đến khi hoàn thành</td>
+<td style="text-align: left;">Chạy Pod cho tới khi thoát với exit code <code>0</code> rồi dừng; tự thử lại nếu lỗi.</td>
+<td style="text-align: left;">Migration database, xử lý dữ liệu theo lô (batch)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>CronJob</strong></td>
+<td style="text-align: left;">Tác vụ chạy định kỳ theo lịch</td>
+<td style="text-align: left;">Tự động tạo ra các đối tượng <strong>Job</strong> theo biểu thức cron (ví dụ <code>0 2 * * *</code> là 2 giờ sáng hằng ngày).</td>
+<td style="text-align: left;">Sao lưu database hằng đêm, dọn tệp rác định kỳ</td>
+</tr>
+</tbody>
+</table></div>
+<p>Cả <strong>Job</strong> và <strong>CronJob</strong> đều chạy Pod trên Worker Node như mọi workload khác và không cần Service hay Ingress vì chúng không nhận lưu lượng truy cập từ ngoài.</p>
+<h2 id="4-cau-hinh-bi-mat-va-quan-ly-goi-voi-helm">4. Cấu hình, Bí mật và Quản lý gói với Helm</h2>
+<h3 id="configmap-va-secret">ConfigMap và Secret</h3>
+<p>Để không phải build lại container image mỗi khi đổi cấu hình, Kubernetes tách dữ liệu cấu hình ra khỏi Pod bằng hai đối tượng đều thuộc phạm vi <strong>namespace</strong>:</p>
+<ul>
+<li><strong>ConfigMap</strong>: lưu dữ liệu cấu hình <strong>không nhạy cảm</strong> dạng <code>key: value</code> (URL dịch vụ, cờ tính năng, tệp cấu hình văn bản hoặc cả <code>binaryData</code>).</li>
+<li><strong>Secret</strong>: lưu dữ liệu <strong>nhạy cảm</strong> (mật khẩu DB, API token, chứng chỉ TLS). Việc tách riêng cho phép bạn siết chặt quyền RBAC với Secret (chỉ một số ít người hoặc Pod được đọc) và bật thêm các lớp bảo vệ riêng.</li>
+</ul>
+<p>Cả hai đều có thể đưa vào Pod bằng biến môi trường (<code>env</code>, <code>envFrom</code>) hoặc gắn thành tệp trong thư mục (<code>volumes</code> / <code>volumeMounts</code>). Lưu ý hành vi khi cập nhật:
+- Nếu mount dưới dạng <strong>volume (tệp tin)</strong>, kubelet sẽ tự đồng bộ nội dung mới vào trong Pod sau một khoảng ngắn (trừ khi dùng <code>subPath</code>).
+- Nếu truyền qua <strong>biến môi trường (<code>env</code>)</strong>, Pod đang chạy sẽ <strong>không thấy giá trị mới</strong> cho tới khi bị khởi động lại. Không có đối tượng nào tự động restart Pod khi giá trị bị sửa.</p>
+<p>Một hiểu nhầm cực kỳ nguy hiểm về <strong>Secret</strong>: mặc định, Secret trong Kubernetes <strong>chỉ được mã hóa dạng <code>base64</code></strong>, <strong>KHÔNG phải mã hóa bảo mật (encryption)</strong>. Bất kỳ ai đọc được Secret đều giải ngược lại trong một giây:</p>
+<pre><code class="language-bash">$ kubectl get secret db-creds -n prod -o jsonpath='{.data.password}' | base64 -d
+s3cr3t-pass
+</code></pre>
+<p>Đọc output: <code>base64</code> chỉ là cách biểu diễn dữ liệu sang chuỗi ký tự an toàn cho JSON/YAML. Secret vẫn được lưu trong <code>etcd</code> (và kubelet mount vào Pod bằng RAM <code>tmpfs</code>). Để bảo vệ Secret thực sự trong môi trường production, bạn phải:
+1. Bật <strong>Encryption at Rest</strong> trên API server (dùng khóa từ cloud KMS như AWS KMS).
+2. Hạn chế quyền <code>get</code>/<code>list</code> trên tài nguyên <code>secrets</code> bằng RBAC.
+3. Hoặc quản lý bí mật ở kho ngoài như HashiCorp Vault, AWS Secrets Manager và đồng bộ vào cluster bằng External Secrets Operator.</p>
+<h3 id="helm-trinh-quan-ly-goi-cho-kubernetes">Helm: Trình quản lý gói cho Kubernetes</h3>
+<p>Một ứng dụng thực tế thường cần hàng chục file YAML (Deployment, Service, Ingress, ConfigMap, HPA, PDB). <strong>Helm</strong> gom chúng lại thành một gói gọi là <strong>Chart</strong>:</p>
+<ul>
+<li><code>Chart.yaml</code>: thông tin mô tả chart (tên, phiên bản chart, <code>kubeVersion</code> yêu cầu của cluster, danh sách dependency).</li>
+<li><code>Chart.lock</code>: tệp khóa chính xác phiên bản các chart phụ thuộc để build lặp lại giống nhau.</li>
+<li><code>templates/</code>: chứa các file YAML mẫu có chỗ trống dạng <code>{{ .Values.replicaCount }}</code>.</li>
+<li><strong><code>values.yaml</code></strong>: chứa <strong>các giá trị mặc định</strong> điền vào chỗ trống trong <code>templates/</code> (số replica, tag image, giới hạn CPU/RAM). Khi triển khai cho từng môi trường, bạn ghi đè bằng cờ <code>-f</code> (file riêng) hoặc <code>--set</code>.</li>
+</ul>
+<pre><code class="language-bash">$ helm upgrade --install shop-api ./charts/api \
+  -n prod \
+  -f values-prod.yaml \
+  --set image.tag=v2.4.1
+Release &quot;shop-api&quot; has been upgraded. Happy Helming!
+NAME: shop-api
+LAST DEPLOYED: Wed Dec 16 14:20:05 2026
+NAMESPACE: prod
+STATUS: deployed
+REVISION: 5
+</code></pre>
+<p>Đọc output: Helm kết hợp <code>values.yaml</code> gốc, ghi đè bởi <code>values-prod.yaml</code> rồi tới <code>--set image.tag=v2.4.1</code>, render thành YAML hoàn chỉnh và áp dụng vào namespace <code>prod</code>. Lịch sử release đã render được Helm lưu trong cluster dưới dạng đối tượng Secret (không lưu vào <code>values.yaml</code>).</p>
+<h2 id="5-mang-trong-kubernetes-service-ingress-va-networkpolicy">5. Mạng trong Kubernetes: Service, Ingress và NetworkPolicy</h2>
+<h3 id="service-va-endpoints">Service và Endpoints</h3>
+<p>Mỗi Pod có một địa chỉ IP riêng, nhưng IP đó thay đổi mỗi khi Pod bị xóa và tạo mới. <strong>Service</strong> cung cấp một <strong>địa chỉ IP ảo ổn định</strong> và <strong>tên DNS nội bộ cố định</strong> đứng trước một nhóm Pod.</p>
+<p>Service biết phải gửi traffic tới những Pod nào hoàn toàn nhờ <strong>label selector</strong> (<code>spec.selector</code>): mọi Pod <strong>trong cùng namespace</strong> có label khớp với selector <strong>và đang ở trạng thái Ready</strong> sẽ tự động được Kubernetes đưa vào danh sách <strong>Endpoints</strong> (và đối tượng hiện đại hơn là <strong>EndpointSlice</strong>). Service không dựa vào tên Pod, không đọc lệnh <code>EXPOSE</code> trong Dockerfile và không gắn trực tiếp vào Deployment.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Loại Service</th>
+<th style="text-align: left;">Địa chỉ và phạm vi truy cập</th>
+<th style="text-align: left;">Cách hoạt động và khi nào dùng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>ClusterIP</code></strong> (mặc định)</td>
+<td style="text-align: left;">IP ảo chỉ truy cập được <strong>bên trong cluster</strong></td>
+<td style="text-align: left;">Giao tiếp nội bộ giữa các microservice, ví dụ app gọi database qua <code>db.prod.svc</code> (hoặc <code>db.prod.svc.cluster.local</code>).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>NodePort</code></strong></td>
+<td style="text-align: left;">Mở cùng một cổng trên <strong>mọi Worker Node</strong> (dải mặc định <strong><code>30000-32767</code></strong>)</td>
+<td style="text-align: left;">Truy cập từ ngoài qua <code>&lt;NodeIP&gt;:&lt;NodePort&gt;</code>. Ít dùng trực tiếp ở production, nhưng làm nền cho LoadBalancer.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>LoadBalancer</code></strong></td>
+<td style="text-align: left;">Tự tạo Load Balancer trên cloud (NLB/CLB) có IP riêng</td>
+<td style="text-align: left;">Mở dịch vụ TCP/UDP hoặc HTTP ra ngoài cluster trên môi trường cloud.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>ExternalName</code></strong></td>
+<td style="text-align: left;">Không cấp IP ảo; trả về bản ghi <strong>DNS CNAME</strong></td>
+<td style="text-align: left;">Trỏ tên Service nội bộ tới một tên miền bên ngoài cluster (ví dụ một RDS database).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Headless (<code>clusterIP: None</code>)</strong></td>
+<td style="text-align: left;"><strong>Không có IP ảo</strong>; DNS trả về <strong>danh sách IP của từng Pod</strong></td>
+<td style="text-align: left;">Dùng với <strong>StatefulSet</strong> khi client cần kết nối trực tiếp tới từng Pod cụ thể, ví dụ <code>db-0.db.prod.svc</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-bash">$ kubectl get svc,endpoints api -n prod
+NAME          TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)   AGE
+service/api   ClusterIP   10.96.45.120   &lt;none&gt;        80/TCP    10d
+
+NAME            ENDPOINTS                                         AGE
+endpoints/api   10.244.1.15:8080,10.244.2.22:8080,10.244.2.31:8080   10d
+</code></pre>
+<p>Đọc output: Service <code>api</code> có ClusterIP <code>10.96.45.120</code>, ánh xạ cổng <code>80</code> sang cổng <code>8080</code> của 3 Pod sẵn sàng. Nếu cột <code>ENDPOINTS</code> hiện <code>&lt;none&gt;</code>, mọi request tới Service sẽ lỗi dù Pod đang <code>Running</code>.</p>
+<h3 id="ingress-va-gateway-api">Ingress và Gateway API</h3>
+<p>Nếu có 20 dịch vụ web và mỗi dịch vụ tạo một <code>type: LoadBalancer</code>, bạn sẽ tốn chi phí cho 20 Load Balancer của cloud. <strong>Ingress</strong> giải quyết việc này bằng cách đứng ở <strong>tầng L7 (HTTP/HTTPS)</strong>, nhận traffic từ một điểm vào duy nhất rồi định tuyến theo <strong>tên miền (host)</strong> hoặc <strong>đường dẫn (path)</strong> tới các Service nội bộ, đồng thời xử lý chứng chỉ TLS.</p>
+<p>Bản thân đối tượng <code>Ingress</code> chỉ là file quy tắc cấu hình. Cluster bắt buộc phải cài một <strong>Ingress Controller</strong> (như <code>ingress-nginx</code> hoặc AWS Load Balancer Controller) thì các quy tắc đó mới được thực thi. Ngoài ra, <strong>Gateway API</strong> là chuẩn thế hệ mới của Kubernetes đang dần thay thế Ingress với khả năng phân tách vai trò rõ ràng và hỗ trợ định tuyến nâng cao tốt hơn.</p>
+<pre><code class="language-yaml">apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop-ingress
+  namespace: prod
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+</code></pre>
+<p>Đọc output: yêu cầu tới <code>shop.example.com/api/...</code> đi vào Service <code>api</code>, còn các đường dẫn khác đi vào Service <code>web</code>, cùng chia sẻ một điểm vào duy nhất.</p>
+<h3 id="networkpolicy-va-yeu-cau-ve-cni">NetworkPolicy và yêu cầu về CNI</h3>
+<p><strong>NetworkPolicy</strong> là tường lửa ảo kiểm soát lưu lượng ra/vào (ingress và egress) giữa các Pod (lưu lượng east-west ở tầng L3/L4).</p>
+<p>Hai quy tắc cực kỳ quan trọng về NetworkPolicy:
+1. <strong>Mặc định cho phép tất cả</strong>: nếu <strong>không có NetworkPolicy nào chọn một Pod</strong>, Kubernetes cho phép <strong>mọi lưu lượng đi vào và đi ra</strong> từ Pod đó, kể cả giữa các namespace khác nhau. Ngay khi có ít nhất một NetworkPolicy chọn Pod cho chiều <code>Ingress</code> (hoặc <code>Egress</code>), chiều đó chuyển sang chỉ cho phép những gì khớp luật. Thực hành tốt là tạo luật <strong>default deny-all</strong> trước, sau đó mở riêng từng luồng cần thiết (đừng quên mở cổng UDP/TCP <code>53</code> cho CoreDNS nếu chặn egress).
+2. <strong>Phụ thuộc vào CNI plugin</strong>: API server chỉ lưu file NetworkPolicy. <strong>CNI</strong> (Container Network Interface, thành phần cấp IP và nối mạng cho Pod) mới là bên thực thi luật. Nếu cluster dùng CNI không hỗ trợ (như Flannel cơ bản), tạo NetworkPolicy sẽ không chặn được gói tin nào. Cần dùng CNI có hỗ trợ như <strong>Calico</strong>, <strong>Cilium</strong>, hoặc AWS VPC CNI đã bật tính năng network policy.</p>
+<pre><code class="language-yaml">apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-to-db
+  namespace: prod
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api
+      ports:
+        - protocol: TCP
+          port: 5432
+</code></pre>
+<p>Đọc output: mọi Pod có nhãn <code>app: postgres</code> trong namespace <code>prod</code> giờ chỉ nhận kết nối tới cổng <code>5432</code> từ các Pod mang nhãn <code>app: api</code> cùng namespace; mọi kết nối ingress khác đều bị chặn.</p>
+<h2 id="6-luu-tru-storage-pv-pvc-va-storageclass">6. Lưu trữ (Storage): PV, PVC và StorageClass</h2>
+<p>Hệ thống tệp mặc định của container sẽ biến mất khi container bị tạo lại. Để lưu dữ liệu bền vững (như database), Kubernetes tách việc quản trị đĩa và việc sử dụng đĩa thành 3 khái niệm:</p>
+<ul>
+<li><strong>PV (PersistentVolume)</strong>: một ổ đĩa thực tế trong cluster (ví dụ một AWS EBS volume hoặc thư mục NFS), là tài nguyên cấp cluster.</li>
+<li><strong>PVC (PersistentVolumeClaim)</strong>: "đơn xin ổ đĩa" của ứng dụng trong một namespace (ví dụ: "tôi cần 20Gi, chế độ đọc ghi một node"). Pod gắn PVC vào như một thư mục.</li>
+<li><strong>StorageClass</strong>: "công thức" tự động tạo PV ngay khi có PVC mới (gọi là <strong>dynamic provisioning</strong>). StorageClass chỉ định <strong>provisioner</strong> (như <code>ebs.csi.aws.com</code>), loại đĩa (<code>gp3</code>), tùy chọn cho phép mở rộng dung lượng (<code>allowVolumeExpansion: true</code>) và chính sách thu hồi. Nhờ StorageClass, quản trị viên không phải tạo sẵn từng PV bằng tay.</li>
+</ul>
+<h3 id="accessmodes-che-o-truy-cap">AccessModes (Chế độ truy cập)</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">AccessMode</th>
+<th style="text-align: left;">Viết tắt</th>
+<th style="text-align: left;">Ý nghĩa</th>
+<th style="text-align: left;">Hạ tầng điển hình</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>ReadWriteOnce</code></strong></td>
+<td style="text-align: left;"><code>RWO</code></td>
+<td style="text-align: left;">Chỉ <strong>1 node</strong> gắn đọc/ghi tại một thời điểm (nhiều Pod trên cùng node đó có thể truy cập).</td>
+<td style="text-align: left;">Block storage: AWS EBS, GCE Persistent Disk</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>ReadWriteMany</code></strong></td>
+<td style="text-align: left;"><code>RWX</code></td>
+<td style="text-align: left;"><strong>Nhiều node khác nhau</strong> cùng gắn đọc và ghi đồng thời.</td>
+<td style="text-align: left;">Network file system: AWS EFS, NFS, CephFS</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>ReadOnlyMany</code></strong></td>
+<td style="text-align: left;"><code>ROX</code></td>
+<td style="text-align: left;">Nhiều node cùng gắn nhưng <strong>chỉ đọc</strong>.</td>
+<td style="text-align: left;">Dữ liệu tĩnh chia sẻ, NFS read-only</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>ReadWriteOncePod</code></strong></td>
+<td style="text-align: left;"><code>RWOP</code></td>
+<td style="text-align: left;">Chặt hơn RWO: chỉ duy nhất <strong>1 Pod</strong> trong toàn cluster được gắn đọc/ghi.</td>
+<td style="text-align: left;">CSI driver hiện đại khi cần khóa tuyệt đối</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="reclaimpolicy-chinh-sach-khi-xoa-pvc">ReclaimPolicy (Chính sách khi xóa PVC)</h3>
+<p>Khi bạn xóa một PVC, <code>reclaimPolicy</code> của PV quyết định số phận ổ đĩa thật phía sau:</p>
+<ul>
+<li><strong><code>Retain</code></strong>: <strong>giữ lại</strong> PV (chuyển trạng thái <code>Released</code>) và giữ nguyên dữ liệu trên ổ đĩa thật. Quản trị viên tự kiểm tra, sao lưu hoặc dọn tay. <strong>Bắt buộc nên dùng cho database</strong> để tránh mất sạch dữ liệu nếu ai đó xóa nhầm PVC.</li>
+<li><strong><code>Delete</code></strong>: <strong>xóa luôn</strong> PV lẫn ổ đĩa vật lý trên cloud. Đây là mặc định của nhiều StorageClass tự động cấp phát.</li>
+<li><strong><code>Recycle</code></strong>: xóa sạch tệp tin rồi cho dùng lại (đã bị loại bỏ, deprecated). Lưu ý: sao lưu nhanh là tính năng riêng gọi là <code>VolumeSnapshot</code>, không phải một giá trị của <code>reclaimPolicy</code>.</li>
+</ul>
+<pre><code class="language-yaml">apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3-retain
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: &quot;true&quot;
+</code></pre>
+<p>Đọc output: bất kỳ PVC nào trỏ tới <code>storageClassName: gp3-retain</code> sẽ tự động được cấp một ổ EBS <code>gp3</code> đã mã hóa. Nhờ <code>WaitForFirstConsumer</code>, ổ đĩa chỉ được tạo tại đúng Availability Zone nơi Pod được xếp lịch. Nếu PVC bị xóa, <code>reclaimPolicy: Retain</code> bảo vệ ổ đĩa thật không bị xóa theo.</p>
+<h2 id="7-lap-lich-tai-nguyen-co-gian-va-bao-tri-node">7. Lập lịch, Tài nguyên, Co giãn và Bảo trì Node</h2>
+<h3 id="requests-limits-va-qos-classes"><code>requests</code>, <code>limits</code> và QoS Classes</h3>
+<p>Mỗi container nên khai báo hai mức tài nguyên:
+- <strong><code>requests</code></strong>: mức tối thiểu đảm bảo cho container. <strong><code>kube-scheduler</code> dùng <code>requests</code></strong> để tìm node còn đủ chỗ trống; <strong>HPA</strong> cũng dựa vào <code>requests</code> để tính phần trăm sử dụng.
+- <strong><code>limits</code></strong>: mức trần cứng khi container đang chạy.</p>
+<p>Kubernetes xử lý vượt trần CPU và vượt trần RAM hoàn toàn khác nhau:
+- <strong>CPU là tài nguyên nén được (compressible)</strong>: vượt CPU limit, container chỉ bị nhân Linux <strong>bóp chậm lại (CPU throttling)</strong> chứ <strong>không bị giết</strong>.
+- <strong>Memory là tài nguyên không nén được (incompressible)</strong>: vượt memory limit, nhân Linux kích hoạt <strong>OOM Killer</strong> và <strong>giết ngay container</strong> bằng tín hiệu <code>SIGKILL</code>, hiện lý do <strong><code>OOMKilled</code></strong> với <strong>Exit Code <code>137</code></strong> (<code>128 + 9</code>, trong đó <code>9</code> là số hiệu của <code>SIGKILL</code>).</p>
+<p>Dựa trên cách bạn khai báo <code>requests</code> và <code>limits</code>, Kubernetes tự động gán một trong 3 hạng chất lượng dịch vụ (<strong>QoS Class</strong>). Khi node cạn RAM, kubelet đuổi Pod từ hạng thấp nhất lên cao nhất:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">QoS Class</th>
+<th style="text-align: left;">Điều kiện</th>
+<th style="text-align: left;">Thứ tự bị đuổi (Evict) khi node thiếu RAM</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>Guaranteed</code></strong></td>
+<td style="text-align: left;">Mọi container trong Pod đều đặt <code>requests == limits</code> cho cả CPU lẫn memory.</td>
+<td style="text-align: left;"><strong>Ít bị đuổi nhất</strong> (bảo vệ cao nhất).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>Burstable</code></strong></td>
+<td style="text-align: left;">Có đặt ít nhất một <code>requests</code> hoặc <code>limits</code>, nhưng không đạt tiêu chuẩn Guaranteed.</td>
+<td style="text-align: left;">Bị đuổi sau BestEffort (ưu tiên đuổi Pod dùng vượt requests nhiều nhất).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>BestEffort</code></strong></td>
+<td style="text-align: left;">Không đặt bất kỳ <code>requests</code> hay <code>limits</code> nào trên mọi container.</td>
+<td style="text-align: left;"><strong>Bị đuổi đầu tiên</strong>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>(Lưu ý: thứ tự ưu tiên lập lịch là một khái niệm riêng gọi là <code>PriorityClass</code>, không phải QoS Class.)</p>
+<h3 id="ieu-khien-lap-lich-nodeselector-taints-va-tolerations">Điều khiển lập lịch: <code>nodeSelector</code>, Taints và Tolerations</h3>
+<ul>
+<li><strong><code>nodeSelector</code></strong>: cách đơn giản nhất để buộc Pod chỉ chạy trên node có nhãn khớp (ví dụ <code>disktype: ssd</code>). Nếu không có node nào mang nhãn đó, Pod kẹt ở trạng thái <code>Pending</code>.</li>
+<li><strong>Taint và Toleration</strong>: taint là biển "cấm vào" gắn lên node (ví dụ node có GPU được gắn taint <code>gpu=true:NoSchedule</code>). Chỉ những Pod khai báo <strong>toleration</strong> khớp mới được phép đặt lên node đó, tránh việc ứng dụng web thường chiếm mất node GPU đắt tiền.</li>
+</ul>
+<h3 id="tu-ong-co-gian-hpa-vpa-va-cluster-autoscaler-karpenter">Tự động co giãn: HPA, VPA và Cluster Autoscaler / Karpenter</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Công cụ</th>
+<th style="text-align: left;">Co giãn cái gì?</th>
+<th style="text-align: left;">Cách hoạt động</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>HPA</strong> (HorizontalPodAutoscaler)</td>
+<td style="text-align: left;"><strong>Số lượng Pod</strong> (scale ngang)</td>
+<td style="text-align: left;">Đọc chỉ số CPU/RAM từ add-on <strong><code>metrics-server</code></strong> (hoặc custom metrics). Bắt buộc container phải khai báo <code>requests</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>VPA</strong> (VerticalPodAutoscaler)</td>
+<td style="text-align: left;"><strong><code>requests</code>/<code>limits</code> của từng Pod</strong> (scale dọc)</td>
+<td style="text-align: left;">Đề xuất hoặc tự điều chỉnh kích thước CPU/RAM cho Pod dựa trên mức dùng thực tế.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Cluster Autoscaler / Karpenter</strong></td>
+<td style="text-align: left;"><strong>Số lượng Worker Node</strong></td>
+<td style="text-align: left;">Khi Pod bị <code>Pending</code> vì cluster hết chỗ, tự gọi API cloud thêm node mới; khi node dư thừa, tự dồn Pod và tắt node.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Trong thực tế, <strong>HPA</strong> thường đi cặp với <strong>Cluster Autoscaler</strong> hoặc <strong>Karpenter</strong>: khi tải tăng, HPA tạo thêm Pod; nếu các node hiện có hết chỗ, Karpenter lập tức mở thêm node mới vừa khít với nhu cầu.</p>
+<h3 id="bao-tri-node-an-toan-pdb-cordon-va-drain">Bảo trì Node an toàn: PDB, <code>cordon</code> và <code>drain</code></h3>
+<p>Khi cần nâng cấp hệ điều hành hoặc thay node, ta di chuyển Pod khỏi node cũ bằng hai lệnh:
+- <strong><code>kubectl cordon &lt;node&gt;</code></strong>: đánh dấu node ở trạng thái <code>SchedulingDisabled</code> ("không nhận Pod mới"), các Pod đang chạy vẫn ở nguyên đó.
+- <strong><code>kubectl drain &lt;node&gt;</code></strong>: thực hiện <code>cordon</code> <strong>và đuổi (evict) êm ái</strong> toàn bộ Pod đang chạy sang các node khác (tôn trọng grace period và PDB). Sau khi bảo trì xong, chạy <strong><code>kubectl uncordon &lt;node&gt;</code></strong> để node nhận lại Pod mới.</p>
+<p>Khi chạy <code>drain</code>, ta gần như luôn phải thêm cờ <strong><code>--ignore-daemonsets</code></strong> vì các Pod thuộc <strong>DaemonSet</strong> (như CNI, agent log) sinh ra để chạy trên từng node và không thể chuyển sang node khác. Nếu không bỏ qua, <code>drain</code> sẽ từ chối thực hiện.</p>
+<p>Để việc <code>drain</code> hay nâng cấp cluster (gọi là <strong>voluntary disruption</strong>, gián đoạn có chủ đích) không làm sập toàn bộ dịch vụ cùng lúc, ta khai báo <strong>PodDisruptionBudget (PDB)</strong> (ví dụ <code>minAvailable: 2</code> hoặc <code>maxUnavailable: 1</code>). Kubernetes sẽ chờ Pod mới chạy ổn trên node khác rồi mới đuổi tiếp Pod tiếp theo. Lưu ý: PDB <strong>không thể</strong> ngăn các sự cố bất ngờ (involuntary disruption) như node mất điện hay container bị <code>OOMKilled</code>.</p>
+<pre><code class="language-bash">$ kubectl drain node-wk-01 --ignore-daemonsets --delete-emptydir-data
+node/node-wk-01 cordoned
+evicting pod prod/api-7d9f8c6b4-x2k9p
+pod/api-7d9f8c6b4-x2k9p evicted
+node/node-wk-01 drained
+</code></pre>
+<p>Đọc output: <code>node-wk-01</code> bị khóa nhận Pod mới (<code>cordoned</code>), các Pod thường bị đuổi theo đúng giới hạn PDB để chuyển sang node khác, còn Pod của DaemonSet được bỏ qua an toàn.</p>
+<h2 id="8-health-probes-livenessprobe-readinessprobe-va-startupprobe">8. Health Probes: <code>livenessProbe</code>, <code>readinessProbe</code> và <code>startupProbe</code></h2>
+<p>Một container ở trạng thái <code>Running</code> chỉ có nghĩa là tiến trình chính chưa thoát, chứ không bảo đảm ứng dụng bên trong đang hoạt động tốt (có thể nó bị deadlock hoặc đang tải dữ liệu mất 40 giây). <strong>Probe</strong> là các kiểm tra định kỳ do <strong>kubelet</strong> thực hiện (qua HTTP GET, TCP socket hoặc lệnh exec) để biết tình trạng thật của ứng dụng:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Loại Probe</th>
+<th style="text-align: left;">Câu hỏi kiểm tra</th>
+<th style="text-align: left;">Hành động khi thất bại</th>
+<th style="text-align: left;">Khi nào dùng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>livenessProbe</code></strong></td>
+<td style="text-align: left;">"Ứng dụng còn sống hay đã treo?"</td>
+<td style="text-align: left;">Kubelet <strong>khởi động lại container</strong>.</td>
+<td style="text-align: left;">Phát hiện ứng dụng bị treo cứng (deadlock) mà tiến trình không tự thoát.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>readinessProbe</code></strong></td>
+<td style="text-align: left;">"Ứng dụng đã sẵn sàng nhận request chưa?"</td>
+<td style="text-align: left;">Gỡ IP Pod khỏi <strong>Service Endpoints</strong> (ngừng gửi traffic), <strong>KHÔNG restart</strong>.</td>
+<td style="text-align: left;">Khi ứng dụng đang khởi động, đang quá tải tạm thời hoặc mất kết nối tạm tới database.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>startupProbe</code></strong></td>
+<td style="text-align: left;">"Ứng dụng đã khởi động xong lần đầu chưa?"</td>
+<td style="text-align: left;">Tạm <strong>tắt liveness và readiness</strong> cho tới khi startup thành công; nếu thất bại quá giới hạn thì restart.</td>
+<td style="text-align: left;">Ứng dụng khởi động chậm (như Java lớn, nạp cache nặng), tránh bị <code>livenessProbe</code> giết nhầm trước khi kịp chạy xong.</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-yaml">containers:
+  - name: java-api
+    image: registry.example.com/java-api:2.1.0
+    startupProbe:
+      httpGet:
+        path: /healthz/startup
+        port: 8080
+      failureThreshold: 30
+      periodSeconds: 5
+    readinessProbe:
+      httpGet:
+        path: /healthz/ready
+        port: 8080
+      periodSeconds: 10
+    livenessProbe:
+      httpGet:
+        path: /healthz/live
+        port: 8080
+      periodSeconds: 15
+</code></pre>
+<p>Đọc output: <code>java-api</code> có tối đa <code>30 * 5 = 150</code> giây để khởi động nhờ <code>startupProbe</code>. Chỉ khi <code>/healthz/startup</code> trả HTTP 200, kubelet mới bắt đầu chạy <code>readinessProbe</code> (mỗi 10 giây) và <code>livenessProbe</code> (mỗi 15 giây) xuyên suốt vòng đời container.</p>
+<h2 id="9-bao-mat-va-phan-quyen-rbac-serviceaccount-va-imdsv2">9. Bảo mật và Phân quyền: RBAC, ServiceAccount và IMDSv2</h2>
+<h3 id="rbac-role-based-access-control">RBAC (Role-Based Access Control)</h3>
+<p><strong>RBAC</strong> quyết định ai (User, Group hoặc ServiceAccount) được làm hành động gì (<code>verbs</code>: <code>get</code>, <code>list</code>, <code>watch</code>, <code>create</code>, <code>delete</code>...) trên tài nguyên nào (<code>pods</code>, <code>secrets</code>, <code>nodes</code>...):</p>
+<ul>
+<li><strong><code>Role</code></strong>: định nghĩa tập quyền <strong>trong đúng một namespace</strong>. Gắn cho đối tượng bằng <strong><code>RoleBinding</code></strong>.</li>
+<li><strong><code>ClusterRole</code></strong>: định nghĩa tập quyền ở cấp <strong>toàn cluster</strong> (cho tài nguyên không thuộc namespace như <code>nodes</code>, <code>PersistentVolumes</code>, hoặc làm bộ quyền mẫu dùng lại ở nhiều namespace). Gắn toàn cluster bằng <strong><code>ClusterRoleBinding</code></strong> (hoặc gắn giới hạn trong 1 namespace nếu đi kèm <code>RoleBinding</code>).</li>
+</ul>
+<p>Cả <code>Role</code> và <code>ClusterRole</code> đều có thể gắn cho người thật lẫn <code>ServiceAccount</code>, và đều cấp được cả quyền đọc lẫn quyền ghi.</p>
+<p>Để kiểm tra nhanh một danh tính có quyền làm việc gì đó hay không mà không cần thử thao tác thật, hãy dùng <strong><code>kubectl auth can-i</code></strong> cùng cờ <code>--as</code> (tên đầy đủ của ServiceAccount luôn có định dạng <code>system:serviceaccount:&lt;namespace&gt;:&lt;tên&gt;</code>):</p>
+<pre><code class="language-bash">$ kubectl auth can-i create pods -n prod --as=system:serviceaccount:prod:app-sa
+no
+
+$ kubectl auth whoami
+ATTRIBUTE   VALUE
+Username    kubernetes-admin
+</code></pre>
+<p>Đọc output: <code>kubectl auth can-i</code> trả về <code>no</code>, xác nhận ServiceAccount <code>app-sa</code> trong namespace <code>prod</code> không có quyền tạo Pod. Lệnh <code>kubectl auth whoami</code> chỉ dùng để xem danh tính hiện tại của chính bạn.</p>
+<h3 id="serviceaccount-irsa-pod-identity-va-ec2-imdsv2-hop-limit">ServiceAccount, IRSA / Pod Identity và EC2 IMDSv2 Hop Limit</h3>
+<p>Nếu người vận hành dùng tài khoản User để gọi API server, thì ứng dụng chạy bên trong Pod dùng <strong>ServiceAccount</strong> làm danh tính. Khi một Pod gọi Kubernetes API (ví dụ một controller nội bộ), API server kiểm tra quyền RBAC của ServiceAccount gắn với Pod đó.</p>
+<p>Trên các cụm Kubernetes quản lý trên cloud như <strong>AWS EKS</strong>, <strong>IRSA</strong> (IAM Roles for Service Accounts) hoặc <strong>EKS Pod Identity</strong> ánh xạ trực tiếp một <code>ServiceAccount</code> sang một <strong>AWS IAM Role</strong>. Nhờ đó Pod có thể đọc S3 hay DynamoDB bằng chứng thực ngắn hạn tự xoay vòng, hoàn toàn không cần lưu khóa truy cập tĩnh (static access key).</p>
+<p>Tuy nhiên, có một lỗ hổng kinh điển trên EC2 Worker Node: mỗi máy chủ EC2 có địa chỉ metadata nội bộ <strong><code>169.254.169.254</code> (IMDS)</strong> chứa thông tin và <strong>quyền IAM của chính Worker Node</strong>. Nếu không chặn, một Pod bị xâm nhập có thể gọi <code>169.254.169.254</code> và đánh cắp toàn bộ quyền IAM của node.</p>
+<p>Giải pháp bắt buộc là bật <strong>IMDSv2</strong> và đặt <strong><code>http_put_response_hop_limit = 1</code></strong>. Vì gói tin đi từ network namespace của Pod ra ngoài Worker Node phải đi qua thêm 1 chặng định tuyến (hop), giới hạn <code>hop limit = 1</code> khiến gói phản hồi từ IMDS bị hủy trước khi quay vào được Pod. Chỉ tiến trình chạy trực tiếp trên host (như <code>kubelet</code>) mới đọc được IMDS, còn các Pod buộc phải dùng quyền tối thiểu riêng qua IRSA hoặc Pod Identity.</p>
+<h2 id="10-con-so-cong-va-lenh-thao-tac-can-nho">10. Con số, Cổng và Lệnh thao tác cần nhớ</h2>
+<h3 id="cac-cong-va-gioi-han-mac-inh">Các cổng và giới hạn mặc định</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thành phần / Khái niệm</th>
+<th style="text-align: left;">Giá trị mặc định</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>kube-apiserver</code></strong></td>
+<td style="text-align: left;">TCP <strong><code>6443</code></strong></td>
+<td style="text-align: left;">Cổng HTTPS chuẩn (cổng 8080 không bảo mật đã bị xóa).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>etcd</code></strong></td>
+<td style="text-align: left;">TCP <strong><code>2379</code></strong> (client), <strong><code>2380</code></strong> (peer)</td>
+<td style="text-align: left;">Chỉ API server kết nối tới <code>2379</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>kubelet</code></strong></td>
+<td style="text-align: left;">TCP <strong><code>10250</code></strong></td>
+<td style="text-align: left;">API của kubelet trên từng Worker Node.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>NodePort Service</strong></td>
+<td style="text-align: left;"><strong><code>30000-32767</code></strong></td>
+<td style="text-align: left;">Khác dải registered port IANA (<code>1024-49151</code>) và ephemeral port (<code>49152-65535</code>).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Termination Grace Period</strong></td>
+<td style="text-align: left;"><strong><code>30</code> giây</strong></td>
+<td style="text-align: left;">Gửi <code>SIGTERM</code> trước, chờ 30s rồi mới gửi <code>SIGKILL</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Exit Code <code>137</code></strong></td>
+<td style="text-align: left;"><code>128 + 9</code> (<code>SIGKILL</code>)</td>
+<td style="text-align: left;">Dấu hiệu kinh điển của <code>OOMKilled</code> (vượt memory limit).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>EC2 IMDSv2 Hop Limit</strong></td>
+<td style="text-align: left;"><strong><code>1</code></strong> (khuyến nghị trên EKS)</td>
+<td style="text-align: left;">Chặn Pod truy cập <code>169.254.169.254</code> lấy IAM role của node.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="ba-lenh-tien-ich-rat-hay-dung-khi-lam-viec-hang-ngay">Ba lệnh tiện ích rất hay dùng khi làm việc hằng ngày</h3>
+<pre><code class="language-bash"># 1. Kiểm thử manifest trên API server (kiểm tra schema, webhook, admission, quota) mà KHÔNG lưu vào cluster
+$ kubectl apply -f app.yaml --dry-run=server
+deployment.apps/api configured (server dry run)
+
+# 2. Mở đường hầm tạm từ cổng 8080 trên laptop tới cổng 80 của ClusterIP Service để debug
+$ kubectl port-forward svc/web 8080:80 -n prod
+Forwarding from 127.0.0.1:8080 -&gt; 8080
+
+# 3. Xem danh sách sự kiện sắp xếp theo thời gian (mới nhất nằm cuối cùng)
+$ kubectl get events -n prod --sort-by=.lastTimestamp
+</code></pre>
+<p>Đọc output:
+- <code>--dry-run=server</code> chính xác hơn nhiều so với <code>--dry-run=client</code> (chỉ kiểm tra cú pháp cục bộ) vì nó chạy qua đầy đủ bộ lọc của API server nhưng không lưu dữ liệu.
+- <code>kubectl port-forward</code> tạo đường hầm tạm qua API server để kiểm tra Service nội bộ từ máy cá nhân mà không phải mở port ra internet (khác <code>kubectl proxy</code> trỏ tới API server, <code>kubectl attach</code> gắn vào stdout của container, hay <code>kubectl expose</code> tạo Service mới).
+- Với một số loại event đời mới có trường <code>.lastTimestamp</code> rỗng, bạn có thể sắp xếp bằng <code>--sort-by=.metadata.creationTimestamp</code>. Còn để xem mức tiêu thụ CPU/RAM hiện tại của Pod và node, dùng <code>kubectl top pods</code> và <code>kubectl top nodes</code> (cần <code>metrics-server</code>).</p>
+<h2 id="11-loi-hay-gap-va-cach-debug">11. Lỗi hay gặp và cách debug</h2>
+<p>Hầu hết sự cố trong Kubernetes đều có thể khoanh vùng trong vài phút nếu đi đúng quy trình: kiểm tra trạng thái Pod -&gt; đọc Events trong <code>kubectl describe</code> -&gt; xem log.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Trạng thái / Triệu chứng</th>
+<th style="text-align: left;">Nguyên nhân phổ biến nhất</th>
+<th style="text-align: left;">Lệnh kiểm tra đầu tiên</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>CrashLoopBackOff</code></strong></td>
+<td style="text-align: left;">Container khởi động rồi crash liên tục, Kubernetes tăng dần thời gian chờ (back-off). Có thể do lỗi code, sai cấu hình hoặc sai kiến trúc CPU (<code>exec format error</code>).</td>
+<td style="text-align: left;"><strong><code>kubectl logs &lt;pod&gt; --previous</code></strong> (xem log lần vừa chết; log lần hiện tại thường trống), sau đó <code>kubectl describe pod &lt;pod&gt;</code>. Không xóa Pod hay restart Deployment trước khi tìm lỗi.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>Pending</code></strong></td>
+<td style="text-align: left;">Pod chưa được <code>kube-scheduler</code> đặt lên node nào: thiếu CPU/RAM theo <code>requests</code>, node có taint không khớp toleration, sai <code>nodeSelector</code> hoặc PVC chưa được gắn (<code>Unbound</code>).</td>
+<td style="text-align: left;"><code>kubectl describe pod &lt;pod&gt;</code> (xem mục <code>Events</code> ở cuối).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>ImagePullBackOff</code> / <code>ErrImagePull</code></strong></td>
+<td style="text-align: left;">Pod đã lên node nhưng kubelet không tải được image: gõ sai tên/tag image, thiếu <code>imagePullSecret</code> cho registry riêng, hoặc node không có đường mạng/NAT ra registry.</td>
+<td style="text-align: left;"><code>kubectl describe pod &lt;pod&gt;</code> (xem dòng lỗi cụ thể từ registry).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>OOMKilled</code> (Exit Code <code>137</code>)</strong></td>
+<td style="text-align: left;">Container dùng quá <code>memory limit</code>, bị nhân Linux OOM Killer giết bằng <code>SIGKILL</code>.</td>
+<td style="text-align: left;"><code>kubectl describe pod &lt;pod&gt;</code> (mục <code>Last State</code>). Kiểm tra memory leak hoặc tăng memory limit hợp lý.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>CreateContainerConfigError</code></strong></td>
+<td style="text-align: left;">Xảy ra trước khi container chạy: Pod tham chiếu tới một <strong>ConfigMap</strong> hoặc <strong>Secret</strong> không tồn tại trong cùng namespace, hoặc thiếu một key bên trong.</td>
+<td style="text-align: left;"><code>kubectl describe pod &lt;pod&gt;</code> (Events báo rõ tên ConfigMap/Secret hoặc key bị thiếu).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>Evicted</code></strong></td>
+<td style="text-align: left;">Kubelet chủ động đuổi Pod để cứu node khi node gặp áp lực tài nguyên (<code>MemoryPressure</code>, <code>DiskPressure</code>, hết <code>ephemeral-storage</code>).</td>
+<td style="text-align: left;"><code>kubectl describe node &lt;node&gt;</code> (xem mục <code>Conditions</code>).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Kẹt ở <code>Terminating</code></strong></td>
+<td style="text-align: left;">Đối tượng còn <strong><code>metadata.finalizers</code></strong> chưa được controller gỡ bỏ, PersistentVolume chưa tháo (detach) xong khỏi node, hoặc node chứa Pod đã mất kết nối.</td>
+<td style="text-align: left;"><code>kubectl get pod &lt;pod&gt; -o yaml</code> (kiểm tra <code>finalizers</code>) và kiểm tra trạng thái node/volume.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Pod <code>Running</code>, gọi Service bị lỗi / timeout</strong></td>
+<td style="text-align: left;">Danh sách <strong>Endpoints</strong> của Service bị rỗng do <code>spec.selector</code> sai nhãn với Pod, hoặc <code>readinessProbe</code> của Pod đang thất bại.</td>
+<td style="text-align: left;"><strong><code>kubectl get endpoints &lt;svc&gt;</code></strong> (hoặc <code>kubectl get endpointslices -l kubernetes.io/service-name=&lt;svc&gt;</code>).</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-bash">$ kubectl logs api-6c8f9b7d4-k2m9p -n prod --previous
+FATAL: password authentication failed for user &quot;app&quot;
+
+$ kubectl describe pod api-6c8f9b7d4-k2m9p -n prod | tail -n 12
+    Last State:     Terminated
+      Reason:       OOMKilled
+      Exit Code:    137
+Events:
+  Type     Reason     Age                From     Message
+  ----     ------     ----               ----     -------
+  Warning  BackOff    12s (x5 over 90s)  kubelet  Back-off restarting failed container
+</code></pre>
+<p>Đọc output: <code>--previous</code> lập tức chỉ ra nguyên nhân ứng dụng thoát (hoặc trong ví dụ thứ hai, <code>Last State</code> cho thấy <code>Reason: OOMKilled</code> và <code>Exit Code: 137</code>). Dùng <code>kubectl exec</code> với Pod đang <code>CrashLoopBackOff</code> thường thất bại vì container chết quá nhanh trước khi bạn kịp mở shell.</p>
+<h2 id="12-cau-hoi-phong-van-hay-gap">12. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-why-do-we-need-kubernetes-if-we-already-have-docker">Q: Why do we need Kubernetes if we already have Docker?</h3>
+<p>Docker giải quyết việc đóng gói và chạy container trên một máy chủ, nhưng không tự điều phối hàng trăm container trên nhiều máy. Kubernetes bổ sung lập lịch (scheduling), tự phục hồi khi container hoặc node chết (self-healing), cập nhật không gián đoạn (rolling updates), tự động co giãn (autoscaling) và khám phá dịch vụ (service discovery).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Docker packages and runs containers on a single host, while Kubernetes orchestrates them across a cluster of machines. It handles scheduling, self-healing when a container or node fails, zero-downtime rolling updates, autoscaling, and built-in service discovery.</p>
+</blockquote>
+<h3 id="q-walk-me-through-what-happens-when-you-run-kubectl-apply-to-create-a-deployment">Q: Walk me through what happens when you run <code>kubectl apply</code> to create a Deployment.</h3>
+<p><code>kubectl</code> gửi yêu cầu HTTPS tới <code>kube-apiserver</code> (cổng 6443). API server xác thực, kiểm tra RBAC và admission control rồi lưu Deployment vào <code>etcd</code>. Deployment controller tạo ReplicaSet, ReplicaSet controller tạo các Pod chưa gán node. <code>kube-scheduler</code> chọn node phù hợp cho từng Pod, sau đó <code>kubelet</code> trên node đó kéo image qua <code>containerd</code> và khởi chạy container.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>kubectl</code> sends the manifest to <code>kube-apiserver</code> on port 6443, which authenticates, authorizes, validates, and stores the Deployment in <code>etcd</code>. Next, the Deployment and ReplicaSet controllers create the Pod objects, and <code>kube-scheduler</code> assigns each Pod to a suitable worker node. Finally, the <code>kubelet</code> on that node instructs the container runtime to pull the image and start the containers.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-a-livenessprobe-a-readinessprobe-and-a-startupprobe">Q: What is the difference between a <code>livenessProbe</code>, a <code>readinessProbe</code>, and a <code>startupProbe</code>?</h3>
+<p><code>livenessProbe</code> kiểm tra ứng dụng còn sống không; nếu hỏng, kubelet restart container. <code>readinessProbe</code> kiểm tra ứng dụng có sẵn sàng nhận lưu lượng không; nếu hỏng, Pod bị gỡ khỏi Service endpoints mà không bị restart. <code>startupProbe</code> dùng cho ứng dụng khởi động chậm, tạm tắt liveness và readiness cho đến khi ứng dụng khởi động xong.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A <code>livenessProbe</code> checks if the container is healthy and restarts it when it fails. A <code>readinessProbe</code> checks if the Pod is ready to serve traffic and removes it from Service endpoints on failure without restarting it. A <code>startupProbe</code> delays liveness and readiness checks until a slow-starting app finishes booting.</p>
+</blockquote>
+<h3 id="q-a-pod-is-stuck-in-crashloopbackoff-how-do-you-troubleshoot-it">Q: A Pod is stuck in <code>CrashLoopBackOff</code>. How do you troubleshoot it?</h3>
+<p>Đầu tiên xem log của lần chạy vừa chết bằng <code>kubectl logs &lt;pod&gt; --previous</code> vì log lần hiện tại thường trống. Sau đó chạy <code>kubectl describe pod &lt;pod&gt;</code> để xem <code>Last State</code>, exit code (như <code>137</code> là <code>OOMKilled</code>) và mục <code>Events</code>. Không xóa Pod hay restart Deployment trước khi tìm được nguyên nhân gốc.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> First, I run <code>kubectl logs &lt;pod&gt; --previous</code> to read the logs from the container instance that just crashed. Then I run <code>kubectl describe pod &lt;pod&gt;</code> to check the termination reason, exit code such as 137 for OOMKilled, and recent events before making any fix.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-cpu-limits-and-memory-limits-in-kubernetes">Q: What is the difference between CPU limits and memory limits in Kubernetes?</h3>
+<p>CPU là tài nguyên nén được: khi vượt CPU limit, container chỉ bị bóp chậm lại (throttled) chứ không chết. Memory là tài nguyên không nén được: khi vượt memory limit, nhân Linux OOM Killer sẽ giết ngay container bằng <code>SIGKILL</code> (Exit Code 137). Còn <code>requests</code> là mức tài nguyên để scheduler xếp lịch.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> CPU is compressible, so exceeding a CPU limit only throttles the container and slows it down. Memory is incompressible, so exceeding a memory limit triggers the Linux OOM killer, terminating the container with <code>OOMKilled</code> and exit code 137.</p>
+</blockquote>
+<h3 id="q-a-pod-is-running-but-requests-to-its-service-fail-or-time-out-what-do-you-check-first">Q: A Pod is <code>Running</code>, but requests to its Service fail or time out. What do you check first?</h3>
+<p>Chạy <code>kubectl get endpoints &lt;service&gt;</code> trước tiên để xem có IP Pod nào phía sau Service không. Nếu rỗng, hai nguyên nhân phổ biến nhất là <code>spec.selector</code> của Service không khớp với label trên Pod, hoặc <code>readinessProbe</code> của Pod đang thất bại.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I first run <code>kubectl get endpoints &lt;service&gt;</code> to see whether any ready Pod IPs are registered behind the Service. An empty endpoint list usually means the Service label selector does not match the Pod labels, or the Pods are failing their readiness probes.</p>
+</blockquote>
+<h3 id="q-when-should-you-use-a-statefulset-instead-of-a-deployment">Q: When should you use a <code>StatefulSet</code> instead of a <code>Deployment</code>?</h3>
+<p>Dùng <code>Deployment</code> cho ứng dụng stateless nơi các Pod giống hệt và thay thế nhau được. Dùng <code>StatefulSet</code> cho ứng dụng có trạng thái như database hoặc Kafka, khi mỗi Pod cần tên mạng ổn định (<code>db-0</code>, <code>db-1</code>), thứ tự khởi động và tắt rõ ràng, và ổ đĩa PVC riêng biệt gắn theo từng Pod.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Use a <code>Deployment</code> for stateless workloads where Pods are interchangeable. Use a <code>StatefulSet</code> for stateful applications like databases or message brokers that require stable Pod identities, ordered startup and shutdown, and a dedicated PersistentVolumeClaim per Pod.</p>
+</blockquote>
+<h3 id="q-are-kubernetes-secrets-encrypted-by-default">Q: Are Kubernetes Secrets encrypted by default?</h3>
+<p>Không. Mặc định Secret chỉ được mã hóa dạng <code>base64</code> trong <code>etcd</code>, ai có quyền đọc cũng giải ngược được ngay. Để bảo mật thật sự cần bật Encryption at Rest (ví dụ tích hợp cloud KMS), phân quyền RBAC chặt chẽ, hoặc dùng kho lưu bí mật ngoài như Vault hay External Secrets.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> No, Kubernetes Secrets are only base64-encoded by default, not encrypted. To protect them in production, you must enable encryption at rest with a KMS provider, restrict access with RBAC, or integrate an external secret manager.</p>
+</blockquote>
+<h3 id="q-how-do-hpa-vpa-and-cluster-autoscaler-or-karpenter-work-together">Q: How do <code>HPA</code>, <code>VPA</code>, and Cluster Autoscaler (or Karpenter) work together?</h3>
+<p>HPA tự động tăng giảm số lượng Pod (scale ngang) dựa trên chỉ số từ <code>metrics-server</code>. VPA điều chỉnh mức <code>requests</code>/<code>limits</code> CPU và RAM của từng Pod (scale dọc). Cluster Autoscaler hoặc Karpenter thêm hoặc bớt Worker Node khi có Pod bị Pending vì thiếu chỗ hoặc khi node nhàn rỗi.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> HPA scales the number of Pod replicas horizontally using metrics from <code>metrics-server</code>, while VPA adjusts the CPU and memory requests of individual Pods vertically. Cluster Autoscaler or Karpenter scales the underlying worker nodes when Pods cannot be scheduled or nodes become underutilized.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-kubectl-cordon-and-kubectl-drain-and-why-do-we-pass-ignore-daemonsets">Q: What is the difference between <code>kubectl cordon</code> and <code>kubectl drain</code>, and why do we pass <code>--ignore-daemonsets</code>?</h3>
+<p><code>cordon</code> chỉ ngăn đặt thêm Pod mới lên node. <code>drain</code> vừa <code>cordon</code> vừa đuổi êm ái các Pod đang chạy sang node khác theo giới hạn của PDB. Ta cần <code>--ignore-daemonsets</code> vì Pod của DaemonSet phải tồn tại trên mỗi node và không thể di chuyển sang node khác, nên chúng sẽ chặn lệnh <code>drain</code> nếu không bỏ qua.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>kubectl cordon</code> stops new Pods from being scheduled onto a node, while <code>kubectl drain</code> also gracefully evicts the existing Pods while respecting PodDisruptionBudgets. You pass <code>--ignore-daemonsets</code> because DaemonSet Pods belong on every node and cannot be moved elsewhere, so they would otherwise block the drain.</p>
+</blockquote>
+<h3 id="q-what-happens-by-default-if-no-networkpolicy-applies-to-a-pod-and-what-is-required-for-a-networkpolicy-to-work">Q: What happens by default if no <code>NetworkPolicy</code> applies to a Pod, and what is required for a <code>NetworkPolicy</code> to work?</h3>
+<p>Mặc định mọi lưu lượng ingress và egress giữa các Pod đều được cho phép tự do, kể cả giữa các namespace khác nhau. Để <code>NetworkPolicy</code> thực sự có tác dụng, cluster bắt buộc phải cài một CNI plugin có hỗ trợ thực thi chính sách mạng như Calico hoặc Cilium.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> By default, with no NetworkPolicy selecting a Pod, all ingress and egress traffic is allowed freely across the cluster. Enforcing a NetworkPolicy requires a CNI plugin that supports it, such as Calico or Cilium; otherwise the policy objects are stored but have no effect.</p>
+</blockquote>
+<h3 id="q-why-should-you-set-the-ec2-imdsv2-hop-limit-to-1-on-managed-kubernetes-nodes-like-eks">Q: Why should you set the EC2 IMDSv2 hop limit to <code>1</code> on managed Kubernetes nodes like EKS?</h3>
+<p>Địa chỉ metadata <code>169.254.169.254</code> cấp thông tin xác thực IAM của Worker Node. Gói tin từ Pod phải đi qua thêm một hop mạng so với tiến trình trên host, nên đặt hop limit bằng <code>1</code> ngăn Pod truy cập IMDS và chiếm quyền IAM của node, buộc ứng dụng phải dùng quyền tối thiểu riêng qua IRSA hoặc Pod Identity.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The EC2 metadata endpoint at <code>169.254.169.254</code> exposes the worker node's IAM credentials. Setting the IMDSv2 hop limit to 1 blocks Pods from reaching that endpoint across the extra container network hop, ensuring workloads use least-privilege roles via IRSA or Pod Identity instead.</p>
+</blockquote>
+<h2 id="13-oc-them">13. Đọc thêm</h2>
+<ul>
+<li><a href="https://kubernetes.io/docs/concepts/" target="_blank" rel="noopener">Kubernetes Official Documentation - Concepts</a>: Tài liệu chuẩn và đầy đủ nhất về kiến trúc, workload, mạng, lưu trữ và bảo mật của Kubernetes.</li>
+<li><a href="https://learnk8s.io/production-best-practices" target="_blank" rel="noopener">Kubernetes Production Best Practices (Learnk8s)</a>: Danh sách kiểm tra thực tế về resource limits, probes, PDB, autoscaling và bảo mật khi đưa cụm lên production.</li>
+<li><a href="https://kubernetes.io/docs/tasks/debug/debug-application/" target="_blank" rel="noopener">Kubernetes Troubleshooting Application Guide</a>: Hướng dẫn chính thức cách chẩn đoán Pod lỗi, Service mất endpoints và sự cố DNS.</li>
+<li><a href="https://gateway-api.sigs.k8s.io/" target="_blank" rel="noopener">Kubernetes Networking &amp; Gateway API Docs</a>: Tài liệu về Gateway API, thế hệ kế nhiệm của Ingress trong định tuyến lưu lượng vào cluster.</li>
+<li><a href="https://helm.sh/docs/" target="_blank" rel="noopener">Helm Official Documentation</a>: Hướng dẫn cấu trúc Chart, cơ chế template với <code>values.yaml</code> và quản lý vòng đời release.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-next" href="linux.html">Linux &rarr;</a></nav>
+  </div>
+</body>
+</html>

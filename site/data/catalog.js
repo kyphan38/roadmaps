@@ -67,15 +67,15 @@ window.ROADMAP_CATALOG = [
     children: []
   },
   {
-    id: 'devops-quiz',
+    id: 'fundamentals',
     layer: 'Track 04',
     status: 'Active',
     accent: 'emerald',
-    title: 'DevOps Practice Quiz',
+    title: 'Fundamentals: Theory from Zero',
     summary:
-      '352 multiple-choice questions on Kubernetes, Linux, Networking, Docker, Terraform, AWS, CI/CD, SRE, Security, Scripting and DevOps culture. Every wrong option is explained. Weak-question review and a 20-question timed exam.',
-    entryHref: 'tracks/devops-quiz/index.html',
-    entryLabel: 'Start Practising ->',
+      '18 deep theory pages in Vietnamese: Kubernetes, Linux, Networking, Docker, Terraform, AWS, CI/CD, SRE, Security, Scripting, AI, plus Data Structures, Algorithms, Binary, Computer Architecture, Operating Systems and Networking Internals. Real commands, outputs, complexity and interview answers.',
+    entryHref: 'tracks/fundamentals/index.html',
+    entryLabel: 'Start Reading ->',
     children: []
   }
 ];

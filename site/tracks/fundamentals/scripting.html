@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scripting (Bash &amp; Python) | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Scripting (Bash &amp; Python)" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
+    <h1 class="ed-h1">Scripting (Bash &amp; Python)</h1>
+    <p class="ed-lead">Viết script Bash và Python an toàn, idempotent, dễ debug để tự động hóa vận hành, CI/CD và xử lý dữ liệu trên Linux.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-bash-an-toan-strict-mode-quoting-parameter-expansion-va-trap">2. Bash an toàn: Strict Mode, Quoting, Parameter Expansion và Trap</a></li><li><a href="#3-ieu-kien-chuyen-huong-io-va-bay-subshell-trong-bash">3. Điều kiện, Chuyển hướng I/O và Bẫy Subshell trong Bash</a></li><li><a href="#4-xu-ly-van-ban-json-va-danh-sach-file-trong-script">4. Xử lý văn bản, JSON và danh sách file trong Script</a></li><li><a href="#5-idempotency-thiet-ke-script-chay-lai-an-toan">5. Idempotency: Thiết kế Script chạy lại an toàn</a></li><li><a href="#6-python-312-cho-tu-ong-hoa-van-hanh">6. Python 3.12 cho tự động hóa vận hành</a></li><li><a href="#7-con-so-va-gioi-han-can-nho">7. Con số và giới hạn cần nhớ</a></li><li><a href="#8-loi-hay-gap-va-cach-debug">8. Lỗi hay gặp và cách debug</a></li><li><a href="#9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#10-oc-them">10. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Trong vận hành hệ thống (ops), bạn sẽ liên tục lặp lại các chuỗi công việc: kiểm tra health của dịch vụ, xoay log, gọi API cloud, deploy bản mới, hoặc gom dữ liệu từ hàng chục server. Làm tay vừa chậm vừa dễ gõ nhầm. <strong>Scripting</strong> biến quy trình thủ công đó thành một file chạy lại được, có thể lưu trong Git, review và chạy tự động trong CI/CD hoặc cron.</p>
+<p>Hai ngôn ngữ phổ biến nhất cho ops là <strong>Bash</strong> và <strong>Python</strong>. Hãy hình dung một xưởng sửa chữa:</p>
+<ul>
+<li><strong>Bash</strong> giống chiếc kìm đa năng: rút ra là nối ngay các công cụ dòng lệnh có sẵn (<code>find</code>, <code>grep</code>, <code>awk</code>, <code>kubectl</code>, <code>aws</code>) qua pipe. Rất nhanh cho việc "keo dán" (glue code) dưới 50-100 dòng.</li>
+<li><strong>Python</strong> giống bộ dụng cụ đo lường chuyên nghiệp: xử lý JSON/YAML phức tạp, gọi HTTP API có retry và timeout, xử lý lỗi rõ ràng và viết unit test được.</li>
+</ul>
+<pre><code class="language-text">Tác vụ vận hành
+   |
+   +--&gt; Gọi vài lệnh CLI, thao tác file ngắn (&lt; 80 dòng)  --&gt; Bash 5
+   |
+   +--&gt; Gọi HTTP API, parse JSON/YAML, logic rẽ nhánh     --&gt; Python 3.12
+        hoặc cần test &amp; bảo trì lâu dài
+</code></pre>
+<p>Một script ops tốt không chỉ "chạy được lúc suôn sẻ". Nó phải <strong>dừng sớm khi thiếu đầu vào</strong>, <strong>không phá hỏng dữ liệu khi có dấu cách hay lỗi giữa chừng</strong>, và <strong>chạy lại bao nhiêu lần cũng ra đúng một kết quả</strong>.</p>
+<h2 id="2-bash-an-toan-strict-mode-quoting-parameter-expansion-va-trap">2. Bash an toàn: Strict Mode, Quoting, Parameter Expansion và Trap</h2>
+<p>Phần lớn sự cố script Bash trên production xảy ra vì mặc định Bash quá "dễ tính": một lệnh thất bại thì nó vẫn chạy tiếp dòng sau, biến rỗng thì nó tự coi là chuỗi rỗng. Ví dụ <code>rm -rf "$BUILD_DIR/"</code> nếu <code>BUILD_DIR</code> rỗng và bạn quên kiểm tra, lệnh trở thành <code>rm -rf /</code>.</p>
+<h3 id="strict-mode-va-cac-cai-bay-cua-set-e">Strict mode và các "cái bẫy" của <code>set -e</code></h3>
+<p>Hầu hết script Bash sản xuất đều bắt đầu bằng hai dòng này:</p>
+<pre><code class="language-bash">#!/usr/bin/env bash
+set -euo pipefail
+</code></pre>
+<ul>
+<li><strong><code>-e</code> (<code>errexit</code>)</strong>: dừng script ngay khi một lệnh trả về exit code khác <code>0</code>.</li>
+<li><strong><code>-u</code> (<code>nounset</code>)</strong>: báo lỗi ngay khi dùng biến chưa được khai báo.</li>
+<li><strong><code>-o pipefail</code></strong>: trong pipeline <code>cmd1 | cmd2</code>, bình thường Bash chỉ lấy exit code của lệnh cuối (<code>cmd2</code>). Bật <code>pipefail</code> giúp cả pipeline bị tính là lỗi nếu <strong>bất kỳ</strong> lệnh nào trong đó thất bại.</li>
+</ul>
+<p>Tuy nhiên, <strong><code>set -e</code> có những ngoại lệ rất hay gây bẫy</strong>. Ngay cả khi bật <code>set -e</code>, một lệnh bị lỗi sẽ <strong>không</strong> làm script dừng trong ba tình huống sau:</p>
+<ol>
+<li>Lệnh nằm trong điều kiện của <code>if</code>, <code>while</code>, <code>until</code> (ví dụ <code>if cmd; then</code>).</li>
+<li>Lệnh nằm ở vế trái của <code>&amp;&amp;</code> hoặc <code>||</code> (ví dụ <code>cmd || echo "failed"</code>).</li>
+<li><strong>Bẫy kinh điển <code>local x=$(cmd)</code></strong>: trong hàm Bash, <code>local</code> là một lệnh riêng và <strong>luôn trả về 0</strong>, nên nó nuốt mất mã lỗi của <code>cmd</code>!</li>
+</ol>
+<pre><code class="language-bash">#!/usr/bin/env bash
+set -euo pipefail
+
+bad_func() {
+  local version=$(false)   # NGUY HIỂM: local trả về 0, script KHÔNG dừng!
+  echo &quot;Vẫn chạy tới đây&quot;
+}
+
+good_func() {
+  local version            # Tách khai báo và gán thành 2 dòng
+  version=$(false)         # Lỗi tại đây và script dừng ngay
+  echo &quot;$version&quot;
+}
+</code></pre>
+<p>Đọc code: tách <code>local version</code> ra một dòng riêng rồi mới gán <code>version=$(...)</code> giúp Bash giữ nguyên exit code của lệnh bên trong <code>$()</code>.</p>
+<h3 id="parameter-expansion-e-kiem-tra-bien-bat-buoc">Parameter Expansion để kiểm tra biến bắt buộc</h3>
+<p>Thay vì viết nhiều dòng <code>if</code> kiểm tra biến môi trường, Bash cung cấp cú pháp <strong>parameter expansion</strong> rất gọn:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Cú pháp</th>
+<th style="text-align: left;">Hành vi khi <code>VAR</code> chưa đặt hoặc rỗng</th>
+<th style="text-align: left;">Ví dụ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>${VAR:?msg}</code></td>
+<td style="text-align: left;"><strong>In <code>msg</code> ra stderr và dừng script ngay</strong>.</td>
+<td style="text-align: left;"><code>: "${ENVIRONMENT:?ENVIRONMENT must be set}"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>${VAR:-default}</code></td>
+<td style="text-align: left;">Dùng giá trị <code>default</code> tạm cho biểu thức đó (không đổi <code>VAR</code>).</td>
+<td style="text-align: left;"><code>PORT="${PORT:-8080}"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>${VAR:=default}</code></td>
+<td style="text-align: left;">Gán <code>default</code> cho <code>VAR</code> rồi trả về giá trị đó.</td>
+<td style="text-align: left;"><code>: "${LOG_LEVEL:=info}"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>${VAR:+alt}</code></td>
+<td style="text-align: left;">Chỉ trả về <code>alt</code> khi <code>VAR</code> <strong>đã có</strong> giá trị khác rỗng.</td>
+<td style="text-align: left;"><code>FLAGS="${DEBUG:+--verbose}"</code></td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-bash">$ unset ENVIRONMENT
+$ bash -c ': &quot;${ENVIRONMENT:?ENVIRONMENT must be set}&quot;; echo &quot;running&quot;'
+bash: line 1: ENVIRONMENT: ENVIRONMENT must be set
+$ echo $?
+1
+</code></pre>
+<p>Đọc output: dấu <code>:</code> ở đầu là lệnh rỗng (no-op builtin), chỉ có nhiệm vụ kích hoạt Bash đánh giá biểu thức bên trong. Vì <code>ENVIRONMENT</code> chưa đặt, Bash in đúng thông báo lỗi và thoát với exit code <code>1</code> mà không chạy dòng <code>echo "running"</code>.</p>
+<h3 id="luon-boc-bien-trong-dau-ngoac-kep-double-quoting">Luôn bọc biến trong dấu ngoặc kép (Double-Quoting)</h3>
+<p>Khi không bọc ngoặc kép (<code>rm $file_path</code>), Bash thực hiện hai bước ngầm lên giá trị của biến:</p>
+<ol>
+<li><strong>Word splitting</strong> (tách từ theo khoảng trắng): nếu <code>file_path="my report.txt"</code>, Bash biến <code>rm $file_path</code> thành <code>rm my report.txt</code> (xóa hai file khác nhau!).</li>
+<li><strong>Glob expansion</strong> (bung ký tự đại diện <code>*</code>, <code>?</code>): nếu biến chứa <code>*</code>, Bash tự bung thành mọi file khớp trong thư mục hiện tại.</li>
+</ol>
+<p>Luôn viết <code>rm "$file_path"</code>, <code>cp "$src" "$dst"</code>, và khi truyền toàn bộ tham số của script sang lệnh khác, luôn viết <code>"$@"</code> để giữ nguyên từng tham số có khoảng trắng.</p>
+<h3 id="don-dep-file-tam-chac-chan-bang-trap">Dọn dẹp file tạm chắc chắn bằng <code>trap</code></h3>
+<p>Nếu script tạo file tạm rồi chỉ xóa ở dòng cuối, file rác sẽ bị bỏ lại mỗi khi script lỗi giữa chừng hoặc user bấm <code>Ctrl+C</code>. Cách chuẩn là đăng ký hàm dọn dẹp bằng <strong><code>trap cleanup EXIT</code></strong>:</p>
+<pre><code class="language-bash">#!/usr/bin/env bash
+set -euo pipefail
+
+TMP_DIR=&quot;$(mktemp -d)&quot;
+
+cleanup() {
+  rm -rf &quot;$TMP_DIR&quot;
+}
+trap cleanup EXIT
+
+echo &quot;Working in $TMP_DIR&quot;
+# Dù script chạy xong, gặp lỗi (set -e), hay bị Ctrl+C, hàm cleanup luôn chạy.
+</code></pre>
+<p>Đọc code: <code>mktemp -d</code> tạo thư mục tạm duy nhất an toàn (không bao giờ dùng <code>rm -rf /tmp/*</code> vì sẽ xóa file của tiến trình và user khác). <code>trap cleanup EXIT</code> đảm bảo hàm <code>cleanup</code> luôn được kích hoạt khi shell thoát vì bất kỳ lý do nào.</p>
+<h2 id="3-ieu-kien-chuyen-huong-io-va-bay-subshell-trong-bash">3. Điều kiện, Chuyển hướng I/O và Bẫy Subshell trong Bash</h2>
+<h3 id="kiem-tra-file-va-chuoi-trong-if">Kiểm tra file và chuỗi trong <code>if</code></h3>
+<p>Các phép kiểm tra phổ biến nhất trong dấu ngoặc vuông <code>[ ... ]</code> (hoặc <code>[[ ... ]]</code> trong Bash):</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Cờ</th>
+<th style="text-align: left;">Ý nghĩa</th>
+<th style="text-align: left;">Cờ ngược / Liên quan</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>-f "$path"</code></td>
+<td style="text-align: left;">Tồn tại và là <strong>regular file</strong> (file thường).</td>
+<td style="text-align: left;"><code>-d "$path"</code> (thư mục), <code>-e "$path"</code> (bất kỳ loại file nào tồn tại).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>-x "$path"</code></td>
+<td style="text-align: left;">File có quyền chạy (executable).</td>
+<td style="text-align: left;"><code>-r</code> (đọc được), <code>-w</code> (ghi được).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>-n "$STR"</code></td>
+<td style="text-align: left;">Chuỗi <strong>không rỗng</strong> (độ dài &gt; 0).</td>
+<td style="text-align: left;"><code>-z "$STR"</code> (chuỗi rỗng, độ dài = 0).</td>
+</tr>
+</tbody>
+</table></div>
+<p>Ví dụ kiểm tra đồng thời file cấu hình tồn tại và biến <code>$TOKEN</code> không rỗng:</p>
+<pre><code class="language-bash">if [ -f &quot;$config_path&quot; ] &amp;&amp; [ -n &quot;$TOKEN&quot; ]; then
+  echo &quot;Ready to deploy&quot;
+else
+  echo &quot;Missing config file or TOKEN&quot; &gt;&amp;2
+  exit 1
+fi
+</code></pre>
+<p>Đọc code: <code>&amp;&amp;</code> yêu cầu cả hai điều kiện cùng đúng (khác với <code>||</code> là HOẶC). Dòng thông báo lỗi được đẩy ra stderr bằng <code>&gt;&amp;2</code> để không lẫn vào dữ liệu stdout.</p>
+<h3 id="thu-tu-chuyen-huong-file-21">Thứ tự chuyển hướng <code>&gt; file 2&gt;&amp;1</code></h3>
+<p>Mỗi tiến trình có fd <code>0</code> (<code>stdin</code>), <code>1</code> (<code>stdout</code>), <code>2</code> (<code>stderr</code>). Bash đọc các toán tử chuyển hướng <strong>từ trái sang phải</strong>, nên thứ tự đặt <code>2&gt;&amp;1</code> quyết định toàn bộ kết quả:</p>
+<pre><code class="language-bash"># ĐÚNG: 1) trỏ stdout -&gt; deploy.log, 2) trỏ stderr -&gt; nơi stdout đang trỏ (deploy.log)
+./deploy.sh &gt; deploy.log 2&gt;&amp;1
+
+# SAI: 1) trỏ stderr -&gt; terminal (nơi stdout đang trỏ lúc đó), 2) mới trỏ stdout -&gt; deploy.log
+./deploy.sh 2&gt;&amp;1 &gt; deploy.log
+</code></pre>
+<p>Đọc ví dụ: với cách viết sai ở dòng dưới, thông báo lỗi vẫn trôi ra màn hình thay vì vào <code>deploy.log</code>. (Trên Bash 4+, có thể viết tắt <code>&amp;&gt; deploy.log</code>, nhưng <code>&gt; deploy.log 2&gt;&amp;1</code> chạy được trên mọi POSIX shell.)</p>
+<h3 id="bay-subshell-khi-dung-pipe-voi-vong-lap-while">Bẫy Subshell khi dùng Pipe với vòng lặp <code>while</code></h3>
+<p>Đây là lỗi kinh điển khiến nhiều người mất hàng giờ debug:</p>
+<pre><code class="language-bash"># SAI: kết quả in ra 0!
+count=0
+cat hosts.txt | while read -r line; do
+  ((count++))
+done
+echo &quot;Total: $count&quot;
+# Output: Total: 0
+
+# ĐÚNG cách 1: đọc trực tiếp từ file bằng redirection
+count=0
+while read -r line; do
+  ((count++))
+done &lt; hosts.txt
+echo &quot;Total: $count&quot;
+
+# ĐÚNG cách 2: khi đầu vào đến từ một lệnh, dùng process substitution &lt; &lt;(cmd)
+count=0
+while read -r line; do
+  ((count++))
+done &lt; &lt;(grep -v '^#' hosts.txt)
+echo &quot;Total: $count&quot;
+</code></pre>
+<p>Đọc output: trong Bash, mọi lệnh nối qua dấu pipe <code>|</code> chạy trong một <strong>subshell</strong> (tiến trình con) riêng. Biến <code>count</code> tăng bên trong subshell đó, rồi khi vòng <code>while</code> kết thúc, subshell biến mất mang theo giá trị mới, còn <code>count</code> ở shell cha vẫn là <code>0</code>. Đổi sang <code>&lt; hosts.txt</code> hoặc <strong>process substitution</strong> <code>&lt; &lt;(cmd)</code> giúp vòng lặp <code>while</code> chạy ngay trong shell hiện tại. (Lưu ý: với <code>set -e</code>, biểu thức <code>((count++))</code> khi <code>count=0</code> trả về exit code <code>1</code> vì giá trị trước khi tăng là <code>0</code>; nên viết <code>((++count))</code> hoặc <code>count=$((count + 1))</code> để an toàn tuyệt đối!)</p>
+<h2 id="4-xu-ly-van-ban-json-va-danh-sach-file-trong-script">4. Xử lý văn bản, JSON và danh sách file trong Script</h2>
+<p>Các script vận hành dành phần lớn thời gian để lọc log, cắt cột dữ liệu và đọc output từ CLI như <code>kubectl</code> hay <code>aws</code>.</p>
+<h3 id="grep-q-awk-sed"><code>grep -q</code>, <code>awk</code>, <code>sed</code></h3>
+<pre><code class="language-bash"># 1. grep -q (quiet): không in ra màn hình, chỉ trả exit code 0 (thấy) hoặc 1 (không thấy)
+if grep -q &quot;ERROR&quot; /var/log/app.log; then
+  echo &quot;Alert: errors found&quot;
+fi
+
+# 2. awk -F: đặt dấu phân cách là ':', in cột đầu tiên (username) từ /etc/passwd
+$ awk -F: '{print $1}' /etc/passwd | head -n 3
+root
+daemon
+bin
+
+# 3. sed -n: tắt tự động in mọi dòng, chỉ in chính xác dòng 10 tới 20
+$ sed -n '10,20p' app.log
+</code></pre>
+<p>Đọc output:
+- <code>grep -q</code> rất sạch khi dùng trong <code>if</code> vì không làm rác stdout (khác với <code>-v</code> đảo kết quả, <code>-n</code> hiện số dòng, <code>-c</code> in số đếm).
+- Trong <code>awk</code>, <code>$1</code> là cột đầu, <code>$0</code> là <strong>toàn bộ dòng</strong>, <code>$NF</code> là cột cuối cùng, <code>-F:</code> đổi dấu phân cách sang <code>:</code> (mặc định là khoảng trắng), và <code>-v</code> dùng để truyền biến từ ngoài vào <code>awk</code>.
+- Trong <code>sed</code>, không có <code>-n</code> thì <code>sed</code> mặc định in mọi dòng; thêm <code>-n '10,20p'</code> chỉ in đúng đoạn 10 đến 20 (khác với <code>'10,20d'</code> là xóa đoạn đó và in phần còn lại, hay <code>-i</code> là sửa trực tiếp vào file).</p>
+<h3 id="xu-ly-json-chuan-bang-jq">Xử lý JSON chuẩn bằng <code>jq</code></h3>
+<p>Không bao giờ dùng <code>grep</code> hay <code>awk</code> để phân tích JSON vì JSON có thể xuống dòng, đổi thứ tự khóa hoặc chứa dấu ngoặc kép thoát ký tự. Hãy dùng <strong><code>jq</code></strong>, đặc biệt là cờ <strong><code>-r</code> (raw output)</strong> để bỏ dấu ngoặc kép bao quanh chuỗi khi đưa vào vòng lặp Bash:</p>
+<pre><code class="language-bash">$ kubectl get pods -o json | jq -r '.items[].metadata.name'
+api-7c9d4b8f-2xk9p
+api-7c9d4b8f-9lm4q
+worker-5b6a7c-k81tz
+</code></pre>
+<p>Đọc output: nếu bỏ <code>-r</code>, <code>jq</code> sẽ in <code>"api-7c9d4b8f-2xk9p"</code> (còn nguyên dấu <code>"</code>), khiến các lệnh phía sau như <code>kubectl logs "$pod"</code> bị lỗi tên Pod.</p>
+<h3 id="truyen-ten-file-co-khoang-trang-an-toan-voi-find-print0-xargs-0">Truyền tên file có khoảng trắng an toàn với <code>find -print0 | xargs -0</code></h3>
+<p>Mặc định <code>xargs</code> tách đầu vào bằng khoảng trắng và dấu xuống dòng. Nếu một file có tên <code>backup 2026.log</code>, lệnh <code>find . -type f | xargs rm -f</code> sẽ gọi <code>rm -f backup 2026.log</code> (sai tên file). Cặp cờ <strong><code>-print0</code></strong> và <strong><code>-0</code></strong> dùng ký tự null (<code>\0</code>) để phân tách, xử lý an toàn mọi ký tự đặc biệt kể cả dấu cách và xuống dòng:</p>
+<pre><code class="language-bash">find /var/tmp/builds -type f -name '*.log' -print0 | xargs -0 rm -f
+</code></pre>
+<p>Đọc lệnh: <code>find</code> kết thúc mỗi đường dẫn bằng byte <code>\0</code> thay vì <code>\n</code>, và <code>xargs -0</code> tách theo đúng byte <code>\0</code> đó.</p>
+<h2 id="5-idempotency-thiet-ke-script-chay-lai-an-toan">5. Idempotency: Thiết kế Script chạy lại an toàn</h2>
+<p><strong>Idempotency</strong> (tính lũy đẳng) nghĩa là bạn chạy một script <strong>1 lần hay chạy lại 10 lần</strong> (chẳng hạn sau khi mạng rớt giữa chừng và CI retry lại job), kết quả trạng thái cuối cùng trên hệ thống vẫn <strong>giống hệt nhau</strong>, không sinh lỗi giả và không tạo bản sao trùng lặp.</p>
+<p>Lưu ý: thêm <code>|| true</code> vào cuối mọi dòng <strong>không phải</strong> là idempotency; đó là che giấu lỗi thật.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thao tác không idempotent (dễ hỏng khi chạy lại)</th>
+<th style="text-align: left;">Phiên bản idempotent chuẩn</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>mkdir /opt/app/releases</code> (lần 2 báo <code>File exists</code>)</td>
+<td style="text-align: left;"><code>mkdir -p /opt/app/releases</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ln -s /opt/app/v2 /opt/app/current</code> (lần 2 lỗi đã tồn tại)</td>
+<td style="text-align: left;"><code>ln -sfn /opt/app/v2 /opt/app/current</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>echo "10.0.1.5 db.internal" &gt;&gt; /etc/hosts</code> (chạy 5 lần ra 5 dòng)</td>
+<td style="text-align: left;"><code>grep -qxF "10.0.1.5 db.internal" /etc/hosts \|\| echo "10.0.1.5 db.internal" &gt;&gt; /etc/hosts</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>useradd appuser</code> (lần 2 báo user đã có)</td>
+<td style="text-align: left;"><code>id -u appuser &gt;/dev/null 2&gt;&amp;1 \|\| useradd appuser</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Đọc bảng: mỗi lệnh ở cột phải kiểm tra trạng thái hiện tại hoặc dùng cờ sẵn có (<code>-p</code>, <code>-sfn</code>) để đưa hệ thống về đúng trạng thái mong muốn mà không phụ thuộc script đã từng chạy trước đó chưa.</p>
+<h2 id="6-python-312-cho-tu-ong-hoa-van-hanh">6. Python 3.12 cho tự động hóa vận hành</h2>
+<p>Khi script cần đọc API HTTP, xử lý JSON/YAML phức tạp, có nhiều nhánh điều kiện hoặc dài quá 100 dòng, hãy chuyển sang Python. Dưới đây là 4 quy tắc bắt buộc cho mọi script Python ops.</p>
+<h3 id="1-oc-bien-moi-truong-bat-buoc-fail-fast-voi-osenviron">1. Đọc biến môi trường bắt buộc: Fail Fast với <code>os.environ[...]</code></h3>
+<p>Khi biến như <code>DB_HOST</code> là bắt buộc, hãy dùng <code>os.environ["DB_HOST"]</code> thay vì <code>os.getenv("DB_HOST")</code> hoặc gán mặc định <code>"localhost"</code>:</p>
+<pre><code class="language-python">import os
+
+# ĐÚNG cho biến bắt buộc: thiếu là ném KeyError ngay từ dòng đầu tiên
+db_host = os.environ[&quot;DB_HOST&quot;]
+
+# CHỈ dùng .get() cho biến thật sự tùy chọn có giá trị mặc định an toàn
+log_level = os.environ.get(&quot;LOG_LEVEL&quot;, &quot;INFO&quot;)
+</code></pre>
+<p>Đọc code: <code>os.getenv("DB_HOST")</code> trả về <code>None</code> nếu thiếu biến, khiến script chạy tiếp rồi nổ ở một hàm sâu bên dưới với lỗi mơ hồ. Tệ hơn nữa, đặt mặc định <code>"localhost"</code> có thể khiến script deploy âm thầm ghi dữ liệu nhầm vào máy local.</p>
+<h3 id="2-goi-lenh-he-thong-an-toan-bang-subprocessrun">2. Gọi lệnh hệ thống an toàn bằng <code>subprocess.run</code></h3>
+<p>Không dùng <code>os.system()</code> hay <code>subprocess.run(f"aws s3 ls {bucket}", shell=True)</code>. Nếu <code>bucket</code> đến từ đầu vào chứa <code>; rm -rf /</code> hoặc <code>$(...)</code>, shell sẽ thực thi mã độc (<strong>command injection</strong>). Ngoài ra, mặc định <code>subprocess.run</code> không báo lỗi khi lệnh con trả về exit code khác <code>0</code>.</p>
+<pre><code class="language-python">import subprocess
+
+bucket = &quot;s3://prod-artifacts-2026&quot;
+
+# ĐÚNG: truyền list tham số (shell=False mặc định) + check=True
+result = subprocess.run(
+    [&quot;aws&quot;, &quot;s3&quot;, &quot;ls&quot;, bucket],
+    check=True,
+    capture_output=True,
+    text=True,
+    timeout=30,
+)
+print(result.stdout)
+</code></pre>
+<p>Đọc code: truyền danh sách <code>["aws", "s3", "ls", bucket]</code> gọi thẳng binary <code>aws</code> mà không qua <code>/bin/sh</code>, triệt tiêu hoàn toàn command injection. <code>check=True</code> ném <code>subprocess.CalledProcessError</code> ngay khi lệnh lỗi để không bị nuốt lỗi âm thầm, còn <code>timeout=30</code> ngăn lệnh treo vô hạn.</p>
+<h3 id="3-luon-at-timeout-khi-goi-http-bang-requests">3. Luôn đặt <code>timeout=</code> khi gọi HTTP bằng <code>requests</code></h3>
+<p>Một bẫy rất nổi tiếng của thư viện <code>requests</code>: <strong>mặc định không có timeout</strong> (chờ mãi mãi). Nếu server đích im lặng hoặc firewall drop gói tin, script hoặc job CI sẽ bị treo cứng cho tới khi hệ thống giết job. Ngoài ra <code>requests</code> không tự retry và không tự ném lỗi cho HTTP 4xx/5xx trừ khi bạn gọi <code>raise_for_status()</code>.</p>
+<pre><code class="language-python">import requests
+
+# timeout=(connect_timeout, read_timeout) tính bằng giây
+resp = requests.get(
+    &quot;https://api.internal/health&quot;,
+    timeout=(3, 15),
+)
+resp.raise_for_status()
+data = resp.json()
+print(data[&quot;status&quot;])
+</code></pre>
+<p>Đọc code: <code>timeout=(3, 15)</code> nghĩa là chờ tối đa 3 giây để bắt tay TCP/TLS và tối đa 15 giây để nhận dữ liệu trả về. Bọc lệnh này trong vòng lặp retry có <strong>exponential backoff</strong> (chờ 1s, 2s, 4s...) cho các lỗi tạm thời (timeout hoặc HTTP 502/503/429).</p>
+<h3 id="4-oc-file-cau-hinh-jsonyaml-an-toan-voi-with-open">4. Đọc file cấu hình JSON/YAML an toàn với <code>with open</code></h3>
+<p>Luôn mở file bằng context manager <code>with open(..., encoding="utf-8") as f:</code> để Python <strong>tự động đóng file descriptor</strong> ngay cả khi có exception xảy ra giữa chừng. Dùng bộ phân tích chuẩn <code>json.load(f)</code> (hoặc <code>yaml.safe_load(f)</code> cho YAML).</p>
+<pre><code class="language-python">import json
+from pathlib import Path
+
+config_path = Path(&quot;/etc/app/config.json&quot;)
+with config_path.open(encoding=&quot;utf-8&quot;) as f:
+    config = json.load(f)
+
+print(config[&quot;region&quot;])
+</code></pre>
+<p>Đọc code: tuyệt đối không dùng <code>eval()</code> hay <code>yaml.unsafe_load()</code>, vì cả hai có thể thực thi mã Python bất kỳ nhúng trong file cấu hình. Cũng không dùng regex để tách JSON vì không xử lý được cấu trúc lồng nhau.</p>
+<h3 id="khung-chuan-cho-mot-cli-python-ops-hoan-chinh">Khung chuẩn cho một CLI Python ops hoàn chỉnh</h3>
+<pre><code class="language-python">#!/usr/bin/env python3
+import argparse
+import logging
+import sys
+
+logging.basicConfig(
+    level=logging.INFO,
+    format=&quot;%(asctime)s %(levelname)s %(message)s&quot;,
+)
+log = logging.getLogger(__name__)
+
+
+def main() -&gt; int:
+    parser = argparse.ArgumentParser(description=&quot;Check service health&quot;)
+    parser.add_argument(&quot;--env&quot;, required=True, choices=[&quot;dev&quot;, &quot;staging&quot;, &quot;prod&quot;])
+    parser.add_argument(&quot;--dry-run&quot;, action=&quot;store_true&quot;)
+    args = parser.parse_args()
+
+    log.info(&quot;Starting check for env=%s dry_run=%s&quot;, args.env, args.dry_run)
+    return 0
+
+
+if __name__ == &quot;__main__&quot;:
+    sys.exit(main())
+</code></pre>
+<p>Đọc code: dùng <code>argparse</code> để kiểm tra tham số đầu vào tự động, <code>logging</code> thay cho <code>print</code> để có timestamp và mức log, và <code>sys.exit(main())</code> để trả exit code chuẩn cho CI/CD.</p>
+<h2 id="7-con-so-va-gioi-han-can-nho">7. Con số và giới hạn cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Quy tắc / Giá trị chuẩn</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Dòng đầu Bash</td>
+<td style="text-align: left;"><code>#!/usr/bin/env bash</code> + <code>set -euo pipefail</code></td>
+<td style="text-align: left;">Chuẩn portable, bật strict mode.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Timeout mặc định của <code>requests</code></td>
+<td style="text-align: left;"><code>None</code> (chờ <strong>vô hạn</strong>)</td>
+<td style="text-align: left;">Luôn đặt rõ <code>timeout=(3, 30)</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>subprocess.run</code> mặc định</td>
+<td style="text-align: left;"><code>shell=False</code>, <code>check=False</code></td>
+<td style="text-align: left;">Luôn giữ <code>shell=False</code> và bật <code>check=True</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Ngưỡng chuyển Bash -&gt; Python</td>
+<td style="text-align: left;">Khoảng <code>80-100</code> dòng hoặc cần parse JSON/HTTP</td>
+<td style="text-align: left;">Quá ngưỡng này Bash rất khó bảo trì và test.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Kiểm tra tĩnh cho Bash</td>
+<td style="text-align: left;"><code>shellcheck script.sh</code></td>
+<td style="text-align: left;">Phát hiện hầu hết lỗi thiếu ngoặc kép, <code>local x=$(cmd)</code> và bẫy subshell.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Exit code thành công / lỗi</td>
+<td style="text-align: left;"><code>0</code> = thành công, <code>1-255</code> = lỗi</td>
+<td style="text-align: left;">Trả exit code khác 0 để CI/CD biết job thất bại.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="8-loi-hay-gap-va-cach-debug">8. Lỗi hay gặp và cách debug</h2>
+<h3 id="1-script-bash-chay-qua-buoc-loi-ma-khong-dung-du-co-set-e">1. Script Bash chạy qua bước lỗi mà không dừng dù có <code>set -e</code></h3>
+<ul>
+<li><strong>Triệu chứng</strong>: lệnh tạo artifact thất bại nhưng script vẫn chạy tiếp sang bước deploy.</li>
+<li><strong>Lệnh kiểm tra</strong>: chạy <code>shellcheck deploy.sh</code> hoặc chạy thử với <code>bash -x deploy.sh</code> (cờ <code>-x</code> in từng lệnh trước khi thực thi).</li>
+<li><strong>Ý nghĩa</strong>: kiểm tra xem lệnh lỗi có bị bọc trong <code>local var=$(cmd)</code>, đứng trong biểu thức <code>if</code>/<code>||</code>, hay nằm trong pipeline mà quên <code>-o pipefail</code> không.</li>
+</ul>
+<h3 id="2-bien-em-hoac-mang-trong-vong-lap-while-bi-rong-sau-vong-lap">2. Biến đếm hoặc mảng trong vòng lặp <code>while</code> bị rỗng sau vòng lặp</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: bên trong <code>while read</code> in giá trị đúng, ra khỏi vòng lặp thì biến quay về <code>0</code> hoặc rỗng.</li>
+<li><strong>Lệnh kiểm tra</strong>: nhìn xem trước <code>while</code> có dấu pipe <code>|</code> không (ví dụ <code>cat file | while read</code>).</li>
+<li><strong>Ý nghĩa</strong>: vòng lặp đang chạy trong subshell. Đổi sang <code>&lt; file</code> hoặc <code>&lt; &lt;(command)</code>.</li>
+</ul>
+<h3 id="3-job-ci-chay-python-bi-treo-hang-gio-toi-khi-het-gio-runner">3. Job CI chạy Python bị treo hàng giờ tới khi hết giờ runner</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: log dừng đột ngột ngay trước một lệnh gọi HTTP hoặc lệnh CLI ngoài.</li>
+<li><strong>Lệnh kiểm tra</strong>: tìm các dòng <code>requests.get</code>/<code>post</code> không có <code>timeout=</code> và <code>subprocess.run</code> không có <code>timeout=</code>.</li>
+<li><strong>Ý nghĩa</strong>: không có timeout nên tiến trình đợi phản hồi vô thời hạn. Thêm <code>timeout=(3, 30)</code> cho <code>requests</code> và <code>timeout=...</code> cho <code>subprocess.run</code>.</li>
+</ul>
+<h3 id="4-script-loi-khi-ten-file-co-dau-cach-hoac-chuoi-json-dinh-dau-ngoac-kep">4. Script lỗi khi tên file có dấu cách hoặc chuỗi JSON dính dấu ngoặc kép</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: <code>rm: cannot remove 'my': No such file or directory</code> hoặc <code>kubectl</code> báo không tìm thấy <code>"pod-name"</code>.</li>
+<li><strong>Lệnh kiểm tra</strong>: rà lại chỗ dùng biến không bọc <code>"$var"</code>, pipeline <code>find | xargs</code> không có <code>-print0</code>/<code>-0</code>, và <code>jq</code> thiếu cờ <code>-r</code>.</li>
+<li><strong>Ý nghĩa</strong>: luôn bọc ngoặc kép <code>"$var"</code>, dùng <code>-print0 | xargs -0</code> và <code>jq -r</code>.</li>
+</ul>
+<h2 id="9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-what-does-set-euo-pipefail-do-in-a-bash-script-and-what-is-a-common-pitfall-with-set-e">Q: What does <code>set -euo pipefail</code> do in a Bash script, and what is a common pitfall with <code>set -e</code>?</h3>
+<p><code>-e</code> dừng script khi lệnh lỗi, <code>-u</code> lỗi khi dùng biến chưa đặt, <code>-o pipefail</code> đánh dấu cả pipeline lỗi nếu bất kỳ lệnh nào lỗi. Bẫy hay gặp: <code>set -e</code> không kích hoạt trong điều kiện <code>if</code>/<code>||</code>/<code>&amp;&amp;</code>, và đặc biệt là <code>local x=$(cmd)</code> vì <code>local</code> trả về 0 nên che mất mã lỗi của <code>cmd</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>set -euo pipefail</code> exits on failed commands, errors on unset variables, and makes a pipeline fail if any command in it fails. A common pitfall with <code>set -e</code> is that it does not trigger inside <code>if</code> conditions, <code>||</code>/<code>&amp;&amp;</code> lists, or assignments like <code>local x=$(cmd)</code>, because <code>local</code> itself returns zero and hides the command's failure.</p>
+</blockquote>
+<h3 id="q-why-should-you-always-double-quote-variables-in-bash-like-rm-file_path">Q: Why should you always double-quote variables in Bash like <code>rm "$file_path"</code>?</h3>
+<p>Không bọc ngoặc kép khiến Bash tách biến theo khoảng trắng (word splitting) và bung các ký tự <code>*</code>, <code>?</code> (glob expansion), dẫn đến xóa nhầm hoặc lỗi khi tên file chứa dấu cách.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Double-quoting variables prevents Bash from performing word splitting on spaces and glob expansion on characters like <code>*</code> or <code>?</code>. Without quotes, a filename containing a space or wildcard can turn a command like <code>rm</code> into a destructive bug.</p>
+</blockquote>
+<h3 id="q-how-do-you-guarantee-that-temporary-files-are-cleaned-up-even-if-a-bash-script-crashes-or-is-interrupted">Q: How do you guarantee that temporary files are cleaned up even if a Bash script crashes or is interrupted?</h3>
+<p>Tạo file/thư mục tạm bằng <code>mktemp</code> và đăng ký hàm xóa bằng <code>trap cleanup EXIT</code>. Shell sẽ luôn chạy hàm này khi thoát bình thường, khi lỗi do <code>set -e</code>, hoặc khi nhận <code>Ctrl+C</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I create temporary files or directories with <code>mktemp</code> and register a cleanup function using <code>trap cleanup EXIT</code>. That ensures the cleanup runs whether the script finishes normally, exits early on an error, or is interrupted with <code>Ctrl+C</code>.</p>
+</blockquote>
+<h3 id="q-why-does-modifying-a-variable-inside-cat-file-while-read-r-line-lose-its-value-after-the-loop">Q: Why does modifying a variable inside <code>cat file | while read -r line</code> lose its value after the loop?</h3>
+<p>Vì mỗi vế của dấu pipe <code>|</code> trong Bash chạy trong một subshell riêng, nên thay đổi biến bên trong không truyền ngược ra shell cha. Khắc phục bằng redirection <code>&lt; file</code> hoặc process substitution <code>&lt; &lt;(command)</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> In Bash, commands in a pipeline run in separate subshells, so any variable updated inside the <code>while</code> loop is lost once that subshell exits. To keep the changes, I feed the loop using input redirection (<code>&lt; file</code>) or process substitution (<code>&lt; &lt;(command)</code>).</p>
+</blockquote>
+<h3 id="q-why-does-the-order-matter-in-deploysh-deploylog-21-versus-deploysh-21-deploylog">Q: Why does the order matter in <code>./deploy.sh &gt; deploy.log 2&gt;&amp;1</code> versus <code>./deploy.sh 2&gt;&amp;1 &gt; deploy.log</code>?</h3>
+<p>Bash xử lý chuyển hướng từ trái sang phải. <code>&gt; deploy.log 2&gt;&amp;1</code> đưa stdout vào file trước rồi mới cho stderr trỏ về cùng nơi với stdout. Viết ngược lại khiến stderr trỏ về terminal trước rồi stdout mới đi vào file.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Bash evaluates redirections from left to right. Writing <code>&gt; deploy.log 2&gt;&amp;1</code> points stdout to the log file first and then sends stderr to that same destination, whereas <code>2&gt;&amp;1 &gt; deploy.log</code> sends stderr to the original terminal before redirecting stdout.</p>
+</blockquote>
+<h3 id="q-what-does-idempotency-mean-in-ops-scripting-and-how-do-you-achieve-it">Q: What does idempotency mean in ops scripting, and how do you achieve it?</h3>
+<p>Idempotency nghĩa là chạy script nhiều lần đều đưa hệ thống về đúng cùng một trạng thái mà không lỗi và không nhân đôi cấu hình. Làm bằng cách dùng cờ idempotent như <code>mkdir -p</code>, <code>ln -sfn</code>, hoặc kiểm tra trạng thái trước khi tạo/ghi.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Idempotency means running a script once or ten times produces the exact same end state without errors or duplicate entries. I achieve it by checking existing state before mutating and using idempotent flags such as <code>mkdir -p</code> and <code>ln -sfn</code>, rather than hiding errors with <code>|| true</code>.</p>
+</blockquote>
+<h3 id="q-in-python-why-should-you-use-subprocessrunaws-s3-ls-bucket-checktrue-instead-of-shelltrue">Q: In Python, why should you use <code>subprocess.run(["aws", "s3", "ls", bucket], check=True)</code> instead of <code>shell=True</code>?</h3>
+<p>Truyền danh sách tham số với <code>shell=False</code> chạy thẳng binary mà không qua shell, tránh lỗ hổng command injection nếu biến chứa <code>;</code> hoặc <code>$()</code>. Thêm <code>check=True</code> để ném exception ngay khi lệnh lỗi thay vì bỏ qua âm thầm.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Passing an argument list with <code>shell=False</code> invokes the binary directly without a shell, preventing command injection if a variable contains shell metacharacters. Adding <code>check=True</code> raises an exception on a non-zero exit code so failures are never silently ignored.</p>
+</blockquote>
+<h3 id="q-why-must-you-always-pass-timeout-to-requestsget-in-python-automation-scripts">Q: Why must you always pass <code>timeout=</code> to <code>requests.get()</code> in Python automation scripts?</h3>
+<p>Thư viện <code>requests</code> mặc định không có timeout, nên nếu server không phản hồi, script hoặc pipeline CI sẽ treo mãi mãi. Đặt <code>timeout=(connect, read)</code> kết hợp <code>raise_for_status()</code> và retry có kiểm soát.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> By default, Python's <code>requests</code> library has no timeout and will hang indefinitely if the remote server stops responding, blocking CI jobs or cron tasks. I always pass a connect and read timeout tuple such as <code>timeout=(3, 30)</code> and handle retries explicitly.</p>
+</blockquote>
+<h3 id="q-when-do-you-choose-python-over-bash-for-an-operations-script">Q: When do you choose Python over Bash for an operations script?</h3>
+<p>Chọn Bash cho script ngắn nối vài lệnh CLI có sẵn. Chuyển sang Python khi cần gọi HTTP API, phân tích dữ liệu JSON/YAML phức tạp, xử lý ngoại lệ tinh vi, hoặc khi script dài cần bảo trì và viết unit test.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I use Bash for short glue scripts that combine standard Linux CLI tools. Once a script needs structured JSON or YAML handling, HTTP API calls with retries, complex error handling, or unit tests, I write it in Python for readability and safety.</p>
+</blockquote>
+<h2 id="10-oc-them">10. Đọc thêm</h2>
+<ul>
+<li><a href="https://www.gnu.org/software/bash/manual/bash.html" target="_blank" rel="noopener">GNU Bash Reference Manual</a>: Tài liệu gốc đầy đủ về parameter expansion, redirection, <code>set</code> và subshell trong Bash 5.</li>
+<li><a href="https://www.shellcheck.net/wiki/" target="_blank" rel="noopener">ShellCheck Wiki</a>: Công cụ phân tích tĩnh bắt buộc cho mọi script Bash kèm giải thích rõ ràng cho từng mã lỗi.</li>
+<li><a href="https://google.github.io/styleguide/shellguide.html" target="_blank" rel="noopener">Google Shell Style Guide</a>: Quy chuẩn viết script Bash dễ đọc, an toàn và biết ranh giới khi nào nên chuyển sang Python.</li>
+<li><a href="https://docs.python.org/3/library/subprocess.html" target="_blank" rel="noopener">Python 3.12 <code>subprocess</code> Documentation</a>: Hướng dẫn chính thức về <code>subprocess.run</code>, cảnh báo bảo mật <code>shell=True</code> và xử lý timeout.</li>
+<li><a href="https://jqlang.org/manual/" target="_blank" rel="noopener">jq Manual</a>: Tài liệu tra cứu nhanh bộ lọc JSON dùng trong pipeline Bash và Kubernetes.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="security.html">&larr; Security</a><a class="fx-nav-next" href="devops-general.html">DevOps General &rarr;</a></nav>
+  </div>
+</body>
+</html>

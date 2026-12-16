@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Computer Architecture | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Computer Architecture" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / CS Fundamentals</div>
+    <h1 class="ed-h1">Computer Architecture</h1>
+    <p class="ed-lead">Cách CPU, lõi vật lý, cache, RAM, ổ đĩa, NUMA, interrupt và DMA phối hợp bên trong máy chủ, cùng các con số độ trễ nền tảng để chẩn đoán hiệu năng.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-cpu-socket-core-hardware-thread-clock-speed-va-ipc">2. CPU: Socket, Core, Hardware Thread, Clock Speed và IPC</a></li><li><a href="#3-registers-thap-cache-l1-l2-l3-cache-line-va-locality">3. Registers, Tháp Cache (L1, L2, L3), Cache Line và Locality</a></li><li><a href="#4-ram-memory-bandwidth-page-cache-va-numa">4. RAM, Memory Bandwidth, Page Cache và NUMA</a></li><li><a href="#5-luu-tru-hdd-sata-ssd-nvme-ssd-va-mau-truy-cap-io">5. Lưu trữ: HDD, SATA SSD, NVMe SSD và Mẫu truy cập I/O</a></li><li><a href="#6-giao-tiep-thiet-bi-hardware-interrupt-polling-va-dma">6. Giao tiếp Thiết bị: Hardware Interrupt, Polling và DMA</a></li><li><a href="#7-cpu-bound-vs-io-bound-va-latency-vs-bandwidth">7. CPU-bound vs I/O-bound và Latency vs Bandwidth</a></li><li><a href="#8-o-phuc-tap-va-con-so-can-nho">8. Độ phức tạp và con số cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p><strong>Computer Architecture</strong> (kiến trúc máy tính) giải thích cách phần cứng bên trong một máy chủ thật sự chạy mã chương trình và di chuyển dữ liệu. Khi bạn viết một dòng code hay vận hành một database, tốc độ của hệ thống không chỉ phụ thuộc vào thuật toán mà còn phụ thuộc rất lớn vào khoảng cách vật lý giữa nơi tính toán (CPU) và nơi lưu dữ liệu (cache, RAM, ổ đĩa, mạng).</p>
+<p>Hãy hình dung toàn bộ máy chủ như một căn bếp công nghiệp:</p>
+<ul>
+<li><strong>CPU core</strong> (lõi xử lý) là đầu bếp trực tiếp thái, nấu và nêm nếm.</li>
+<li><strong>Registers</strong> (thanh ghi) là hai bàn tay của đầu bếp: cầm được rất ít nhưng thao tác tức thì.</li>
+<li><strong>L1, L2, L3 cache</strong> là mặt thớt và kệ gia vị ngay tầm tay: chứa nhiều hơn bàn tay, lấy rất nhanh.</li>
+<li><strong>RAM (DRAM)</strong> là tủ lạnh lớn trong bếp: chứa hàng chục GB nguyên liệu đang dùng, nhưng phải đi vài bước mới lấy được.</li>
+<li><strong>SSD / HDD</strong> là kho tổng ở tầng hầm: tắt điện không mất đồ, chứa hàng TB, nhưng mỗi lần xuống kho lấy rất chậm.</li>
+<li><strong>Network (mạng)</strong> là xe tải đi lấy hàng ở thành phố khác.</li>
+</ul>
+<pre><code class="language-text">+---------------------------------------------------------------+
+| CPU Chip (Socket)                                             |
+|  +-------------------------+   +-------------------------+    |
+|  | Core 0                  |   | Core 1                  |    |
+|  | [Registers] (~0.3 ns)   |   | [Registers] (~0.3 ns)   |    |
+|  | [L1i / L1d] (~1 ns)     |   | [L1i / L1d] (~1 ns)     |    |
+|  | [L2 cache]  (~4 ns)     |   | [L2 cache]  (~4 ns)     |    |
+|  +-------------------------+   +-------------------------+    |
+|  +-------------------------------------------------------+    |
+|  | Shared L3 Cache (~12-20 ns)                           |    |
+|  +-------------------------------------------------------+    |
++-----------------------------+---------------------------------+
+                              | Memory Bus (GB/s)
+                              v
+                 +-------------------------+
+                 | Main RAM / DRAM (~100ns)|
+                 +------------+------------+
+                              | PCIe / DMA
+             +----------------+----------------+
+             v                                 v
+   +-------------------+             +-------------------+
+   | NVMe SSD (~100us) |             | NIC (0.5-150 ms)  |
+   +-------------------+             +-------------------+
+</code></pre>
+<p>Hầu hết các nút thắt hiệu năng ngoài thực tế đều quy về một câu hỏi đơn giản: dữ liệu đang nằm ở tầng nào trong tháp bộ nhớ, và CPU đang phải chờ ai?</p>
+<h2 id="2-cpu-socket-core-hardware-thread-clock-speed-va-ipc">2. CPU: Socket, Core, Hardware Thread, Clock Speed và IPC</h2>
+<h3 id="socket-physical-core-va-hardware-thread-smt">Socket, Physical Core và Hardware Thread (SMT)</h3>
+<p>Trên một máy chủ vật lý, bo mạch chủ có thể gắn một hoặc nhiều chip CPU riêng biệt gọi là <strong>socket</strong>. Bên trong mỗi socket chứa nhiều <strong>physical core</strong> (lõi vật lý). Mỗi lõi vật lý có bộ thực thi riêng như <strong>ALU</strong> (bộ tính toán số nguyên), <strong>FPU</strong> (bộ tính số thực) và bộ nhớ đệm L1 riêng.</p>
+<p>CPU hiện đại thường bật <strong>SMT</strong> (Simultaneous Multithreading, tên thương mại phổ biến là <strong>Hyper-Threading</strong>). Với SMT, một lõi vật lý xuất hiện trước hệ điều hành như 2 <strong>hardware thread</strong> (luồng phần cứng, hay còn gọi là <strong>logical CPU</strong>). Hai hardware thread trên cùng một lõi có hai bộ thanh ghi riêng để chuyển đổi gần như tức thì: khi luồng 1 bị khựng lại chờ dữ liệu từ RAM, luồng 2 tranh thủ dùng các bộ tính toán đang rảnh của lõi đó.</p>
+<p>Tuy nhiên, vì hai hardware thread vẫn chia sẻ chung ALU, FPU và L1 cache của cùng một lõi vật lý, bật SMT chỉ giúp tăng thông lượng thực tế khoảng <strong>15% đến 30%</strong>, không phải tăng gấp đôi.</p>
+<pre><code class="language-bash">$ lscpu | grep -E 'CPU\(s\):|Thread|Core|Socket'
+CPU(s):                  16
+Thread(s) per core:      2
+Core(s) per socket:      4
+Socket(s):               2
+
+$ nproc
+16
+
+$ taskset -c 0,1 nproc
+2
+</code></pre>
+<p>Đọc output: tổng số lõi vật lý của máy này là <code>Socket(s) x Core(s) per socket = 2 x 4 = 8</code> lõi vật lý. Tổng số CPU logic mà Linux thấy là <code>8 x 2 = 16</code> (<code>CPU(s): 16</code>). Lệnh <strong><code>nproc</code></strong> báo số <strong>logical CPU</strong> (tính cả hardware thread) mà tiến trình hiện tại được phép dùng, và nó tôn trọng giới hạn CPU affinity như <code>taskset</code> hay cpuset của container (muốn xem toàn bộ máy thì dùng <code>nproc --all</code>).</p>
+<h3 id="clock-speed-ghz-va-ipc">Clock Speed (GHz) và IPC</h3>
+<p><strong>Clock speed</strong> (xung nhịp, tính bằng GHz) cho biết CPU đập bao nhiêu tỷ nhịp mỗi giây. Nhưng xung nhịp cao không tự động đồng nghĩa với CPU nhanh hơn. Hiệu năng của một lõi phụ thuộc vào <strong>IPC</strong> (Instructions Per Cycle, số lệnh trung bình hoàn thành được trong một nhịp), kích thước cache và số lượng lõi.</p>
+<p>Thời gian thực thi một đoạn mã xấp xỉ:</p>
+<pre><code class="language-text">Execution Time = Instruction Count / (Clock Speed x IPC)
+</code></pre>
+<p>Ví dụ so sánh hai đời CPU chạy cùng một lượng lệnh trên một lõi:</p>
+<pre><code class="language-text">CPU đời cũ:  4.0 GHz x 1.0 IPC = 4.00 tỷ lệnh/giây mỗi lõi
+CPU đời mới: 2.8 GHz x 2.2 IPC = 6.16 tỷ lệnh/giây mỗi lõi
+</code></pre>
+<p>Đọc kết quả: dù xung nhịp 2.8 GHz thấp hơn 30% so với 4.0 GHz, CPU đời mới vẫn hoàn thành công việc nhanh hơn hơn 50% nhờ kiến trúc bên trong xử lý nhiều lệnh song song trong mỗi nhịp (pipeline sâu, thực thi ngoài thứ tự), cache lớn hơn giảm chờ RAM và thường có nhiều lõi vật lý hơn.</p>
+<h3 id="kien-truc-32-bit-va-64-bit">Kiến trúc 32-bit và 64-bit</h3>
+<p>Số bit của kiến trúc CPU quyết định độ rộng của thanh ghi và con trỏ địa chỉ bộ nhớ. Vì mỗi địa chỉ bộ nhớ trỏ tới đúng <strong>1 byte</strong>, một hệ thống có <code>k</code> bit địa chỉ định danh được tối đa <code>2^k</code> byte:</p>
+<pre><code class="language-python">$ python3 -c '
+print(&quot;32-bit:&quot;, 2**32 / 1024**3, &quot;GiB&quot;)
+print(&quot;48-bit (x86-64 virtual):&quot;, 2**48 / 1024**4, &quot;TiB&quot;)
+'
+32-bit: 4.0 GiB
+48-bit (x86-64 virtual): 256.0 TiB
+</code></pre>
+<p>Đọc kết quả: hệ thống 32-bit chuẩn chỉ đánh địa chỉ trực tiếp được tối đa <strong>4 GiB</strong> bộ nhớ (<code>2^32</code> byte), bất kể bạn cắm bao nhiêu thanh RAM trên bo mạch chủ. Kiến trúc 64-bit (thực tế CPU x86-64 hiện đại thường dùng 48-bit hoặc 57-bit địa chỉ ảo) mở rộng không gian địa chỉ lên hàng trăm TiB đến hàng chục PiB, gỡ bỏ hoàn toàn trần 4 GiB cho tiến trình và database.</p>
+<h2 id="3-registers-thap-cache-l1-l2-l3-cache-line-va-locality">3. Registers, Tháp Cache (L1, L2, L3), Cache Line và Locality</h2>
+<h3 id="registers-va-ly-do-phai-chia-tang-l1-l2-l3">Registers và lý do phải chia tầng L1, L2, L3</h3>
+<p><strong>Registers</strong> là các ô lưu trữ siêu nhỏ nằm trực tiếp bên trong lõi CPU (khoảng 16 đến 32 thanh ghi 64-bit đa dụng, tổng chỉ vài trăm byte). Mọi phép cộng, trừ, so sánh đều phải nạp dữ liệu vào thanh ghi trước khi tính toán. Thanh ghi truy cập trong đúng <strong>1 nhịp clock</strong> (~0.3 ns), nhanh hơn cả L1 cache (~1 ns) và nhanh gấp khoảng 300 lần so với RAM (~100 ns). Thanh ghi là bộ nhớ bay hơi (<strong>volatile</strong>): mất điện là mất dữ liệu.</p>
+<p>Tại sao CPU không làm một bộ nhớ L1 cache khổng lồ vài trăm MB mà phải chia thành L1, L2, L3? Có hai giới hạn vật lý và kinh tế:</p>
+<ol>
+<li>Cache dùng chip <strong>SRAM</strong> (Static RAM) rất đắt và tốn nhiều transistor hơn DRAM dùng cho RAM chính.</li>
+<li>Về mặt vật lý, bộ nhớ càng lớn thì đường dây dẫn điện càng dài và mạch giải mã địa chỉ càng phức tạp, nên số nhịp clock để tìm và đọc dữ liệu bắt buộc phải tăng lên.</li>
+</ol>
+<p>Vì vậy, CPU xếp 3 tầng đệm:</p>
+<pre><code class="language-bash">$ lscpu | grep -i cache
+L1d cache:               128 KiB (4 instances)
+L1i cache:               128 KiB (4 instances)
+L2 cache:                2 MiB (4 instances)
+L3 cache:                16 MiB (1 instance)
+</code></pre>
+<p>Đọc output: máy 4 lõi này có L1 riêng cho từng lõi (tách thành <strong>L1d</strong> cho dữ liệu và <strong>L1i</strong> cho lệnh, mỗi lõi 32 KiB, độ trễ ~1 ns), <strong>L2</strong> riêng cho từng lõi (512 KiB/lõi, độ trễ ~4 ns), và <strong>L3</strong> dùng chung cho toàn bộ các lõi trên chip (16 MiB, độ trễ ~12 đến 20 ns). Các tầng cache không phân chia theo kiểu dữ liệu như số nguyên hay chuỗi mà lưu các khối byte thô.</p>
+<h3 id="cache-line-64-byte-va-false-sharing">Cache Line (64 byte) và False Sharing</h3>
+<p>Khi CPU cần đọc một số nguyên 4 byte nhưng không thấy trong cache (<strong>cache miss</strong>), nó không bao giờ chỉ lấy đúng 4 byte từ RAM. Vì chi phí đi ra RAM (~100 ns) quá lớn, phần cứng luôn kéo về trọn một khối liên tiếp gọi là <strong>cache line</strong>, có kích thước chuẩn là <strong>64 byte</strong> trên các CPU x86-64 và phần lớn ARM64 hiện nay.</p>
+<pre><code class="language-bash">$ cat /sys/devices/system/cpu/cpu0/cache/index0/coherency_line_size
+64
+</code></pre>
+<p>Đọc output: đơn vị truyền nhỏ nhất giữa RAM và CPU cache là <strong>64 byte</strong> (đừng nhầm với đơn vị 4 KiB <strong>page</strong> giữa đĩa và RAM, hay 512 byte sector của ổ đĩa cũ). Nếu chương trình đọc byte tại <code>0x1000</code>, CPU nạp cả đoạn <code>0x1000..0x103F</code> vào L1.</p>
+<p>Cơ chế 64 byte này dẫn tới một cái bẫy hiệu năng nổi tiếng trong lập trình đa luồng gọi là <strong>false sharing</strong> (chia sẻ giả). Các lõi CPU dùng giao thức đồng bộ cache phần cứng (như <strong>MESI</strong>) để đảm bảo mọi lõi luôn thấy dữ liệu mới nhất ở cấp độ từng cache line 64 byte. Nếu hai biến đếm độc lập <code>counter_A</code> (8 byte) và <code>counter_B</code> (8 byte) tình cờ nằm cạnh nhau trong cùng một cache line 64 byte:</p>
+<pre><code class="language-text">1 Cache Line = 64 bytes (0x1000 .. 0x103F)
++------------------+------------------+-----------------------------+
+| counter_A (8 B)  | counter_B (8 B)  | ... 48 bytes còn lại ...    |
++------------------+------------------+-----------------------------+
+      ^                    ^
+  Core 0 ghi           Core 1 ghi
+</code></pre>
+<p>Khi Core 0 tăng <code>counter_A</code>, giao thức đồng bộ đánh dấu bản sao cache line đó trên Core 1 thành không hợp lệ (<code>Invalid</code>). Ngay nhịp tiếp theo, Core 1 tăng <code>counter_B</code> buộc phải kéo toàn bộ 64 byte đó từ Core 0 sang và đánh dấu bản sao của Core 0 thành <code>Invalid</code>. Cache line bật qua bật lại liên tục giữa hai lõi làm thông lượng sụp đổ dù hai luồng không hề đụng chung biến nào. Cách khắc phục chuẩn là chèn đệm (<strong>padding</strong>) để tách hai biến sang hai cache line 64 byte khác nhau.</p>
+<h3 id="temporal-locality-va-spatial-locality">Temporal Locality và Spatial Locality</h3>
+<p>Bộ nhớ đệm CPU hoạt động hiệu quả cao nhờ hai quy luật thực tế của phần lớn chương trình:</p>
+<ul>
+<li><strong>Temporal locality</strong> (tính cục bộ theo thời gian): vùng nhớ vừa được truy cập rất có khả năng sẽ được truy cập lại trong thời gian rất ngắn (ví dụ biến đếm vòng lặp, biến tổng, hoặc các key nóng trong LRU cache). Vì vậy CPU giữ nó lại trong register và L1.</li>
+<li><strong>Spatial locality</strong> (tính cục bộ theo không gian): sau khi truy cập một địa chỉ bộ nhớ, chương trình có xu hướng truy cập các địa chỉ nằm sát ngay bên cạnh (ví dụ duyệt liên tiếp một mảng). Lúc này 1 lần nạp cache line 64 byte phục vụ sẵn cho nhiều phần tử kế tiếp, đồng thời bộ nạp trước phần cứng (<strong>hardware prefetcher</strong>) tự đoán và tải trước cache line tiếp theo.</li>
+</ul>
+<p>Một minh họa kinh điển là duyệt mảng 2 chiều cỡ lớn theo hàng (<strong>row-major</strong>) so với duyệt theo cột (<strong>column-major</strong>). Trong C, Go, Rust hay NumPy mặc định, các phần tử cùng một hàng nằm liền kề nhau trong RAM:</p>
+<pre><code class="language-python">$ python3 -c '
+import time
+N = 2000
+mat = [[1] * N for _ in range(N)]
+
+t0 = time.perf_counter()
+s1 = 0
+for r in range(N):
+    row = mat[r]
+    for c in range(N):
+        s1 += row[c]
+t1 = time.perf_counter()
+
+s2 = 0
+for c in range(N):
+    for r in range(N):
+        s2 += mat[r][c]
+t2 = time.perf_counter()
+print(f&quot;Row-major: {(t1-t0)*1000:.1f} ms | Column-major: {(t2-t1)*1000:.1f} ms&quot;)
+'
+Row-major: 95.4 ms | Column-major: 284.7 ms
+</code></pre>
+<p>Đọc kết quả: cả hai vòng lặp đều có độ phức tạp thời gian là <code>O(N*M)</code> và bộ nhớ phụ <code>O(1)</code>. Nhưng trong C hoặc mảng liền khối (như NumPy), duyệt theo cột nhảy cóc qua toàn bộ chiều dài một hàng sau mỗi bước nên gây cache miss liên tục, khiến thời gian chạy chậm hơn từ 5 đến 20 lần so với duyệt theo hàng.</p>
+<h2 id="4-ram-memory-bandwidth-page-cache-va-numa">4. RAM, Memory Bandwidth, Page Cache và NUMA</h2>
+<h3 id="tai-sao-phai-nap-chuong-trinh-tu-ssd-vao-ram">Tại sao phải nạp chương trình từ SSD vào RAM?</h3>
+<p>CPU không thể trực tiếp chạy từng lệnh máy nằm trên SSD hay HDD. <strong>RAM (DRAM)</strong> là bộ nhớ định địa chỉ theo từng byte (<strong>byte-addressable</strong>) với độ trễ khoảng <strong>100 ns</strong>, nhanh hơn SSD khoảng <strong>1,000 lần</strong>. Trong khi đó, SSD là thiết bị khối (<strong>block device</strong>), đọc ghi theo từng khối 4 KiB với độ trễ khoảng <strong>100 us</strong>, nhưng có ưu điểm là không bay hơi (<strong>non-volatile</strong>, mất điện vẫn giữ dữ liệu) và giá mỗi GB rẻ hơn RAM nhiều lần.</p>
+<p>Vì RAM nhanh hơn đĩa hàng nghìn lần, hệ điều hành Linux luôn tận dụng phần RAM còn nhàn rỗi làm <strong>page cache</strong> (<code>buff/cache</code> trong <code>free -h</code>) để lưu tạm dữ liệu đọc từ đĩa. Khi một máy chủ database 64 GiB hiển thị <code>free: 512Mi</code>, <code>buff/cache: 45Gi</code> và <code>available: 44Gi</code>, máy đang ở trạng thái cực kỳ khỏe mạnh: kernel sẽ tự thu hồi phần <code>buff/cache</code> ngay khi ứng dụng cần thêm RAM. Khi cài đặt cảnh báo hết RAM, luôn theo dõi cột <strong><code>available</code></strong>, không bao giờ theo dõi cột <code>free</code> (cơ chế chi tiết của page cache sẽ được phân tích sâu ở trang Operating Systems).</p>
+<h3 id="memory-latency-va-memory-bandwidth">Memory Latency và Memory Bandwidth</h3>
+<p>Khi đánh giá hiệu năng RAM, cần phân biệt rõ ba chỉ số độc lập:</p>
+<ul>
+<li><strong>Memory capacity</strong> (dung lượng, tính bằng GiB): tổng lượng RAM gắn trên máy. Thiếu dung lượng dẫn tới swap hoặc OOM.</li>
+<li><strong>Memory latency</strong> (độ trễ, tính bằng ns): thời gian chờ byte đầu tiên từ RAM về tới CPU (~100 ns).</li>
+<li><strong>Memory bandwidth</strong> (băng thông bộ nhớ, tính bằng GB/s): lượng byte tối đa có thể truyền giữa RAM và CPU trong mỗi giây.</li>
+</ul>
+<p>Một tác vụ trở thành <strong>memory-bandwidth bound</strong> khi nó thực hiện ít phép tính trên mỗi byte nhưng cần quét dữ liệu khổng lồ liên tiếp (ví dụ cộng mảng hàng chục GB, nhân ma trận lớn hoặc suy luận mô hình ngôn ngữ LLM):</p>
+<pre><code class="language-text">Server có memory bandwidth tối đa = 100 GB/s.
+Quét tuyến tính mảng 50 GB để tính tổng (O(n)):
+Thời gian tối thiểu = 50 GB / 100 GB/s = 0.50 giây.
+</code></pre>
+<p>Đọc kết quả: ngay cả khi bạn tăng gấp đôi số lõi CPU trên cùng kênh nhớ đó, tổng thời gian quét không thể giảm dưới 0.50 giây vì đường ống bus DRAM đã bão hòa 100 GB/s.</p>
+<h3 id="numa-non-uniform-memory-access">NUMA (Non-Uniform Memory Access)</h3>
+<p>Trên máy chủ có từ 2 socket CPU trở lên, thay vì mọi socket cùng chen chúc vào một bộ điều khiển bộ nhớ trung tâm, mỗi socket có bộ điều khiển bộ nhớ và các thanh RAM cắm trực tiếp vào nó, tạo thành một <strong>NUMA node</strong>.</p>
+<ul>
+<li><strong>Local memory</strong>: CPU đọc RAM gắn ngay vào socket của chính mình (~80 đến 100 ns).</li>
+<li><strong>Remote memory</strong>: CPU trên socket 0 đọc RAM gắn vào socket 1 phải đi qua cầu nối liên kết giữa hai socket, làm độ trễ tăng thêm 30% đến 60% và tiêu tốn băng thông cầu nối.</li>
+</ul>
+<p>Mọi lõi CPU vẫn nhìn thấy cùng một không gian địa chỉ RAM và dữ liệu luôn nhất quán (không bao giờ lỗi hỏng byte), nhưng thời gian truy cập không đồng đều theo vị trí vật lý.</p>
+<pre><code class="language-bash">$ lscpu | grep NUMA
+NUMA node(s):            2
+NUMA node0 CPU(s):       0-7
+NUMA node1 CPU(s):       8-15
+
+$ numactl --hardware
+available: 2 nodes (0-1)
+node 0 cpus: 0 1 2 3 4 5 6 7
+node 0 size: 65536 MB
+node 1 cpus: 8 9 10 11 12 13 14 15
+node 1 size: 65536 MB
+node distances:
+node   0   1
+  0:  10  21
+  1:  21  10
+</code></pre>
+<p>Đọc output: bảng <code>node distances</code> cho thấy chi phí truy cập cùng node là <code>10</code>, nhưng truy cập xuyên sang node kia nhảy lên <code>21</code> (hơn gấp đôi chi phí tương đối). Nếu một database nhạy cảm với độ trễ có worker chạy trên socket 0 nhưng phần lớn trang bộ nhớ lại nằm ở socket 1, ứng dụng sẽ không crash hay OOM, nhưng độ trễ p99 tăng rõ rệt và thông lượng sụt giảm. Để tránh hiện tượng này, người vận hành thường chạy database với <code>numactl --interleave=all</code> (trải đều trang nhớ ra hai node) hoặc ghim cả CPU lẫn RAM vào đúng một NUMA node (<code>numactl --cpunodebind=0 --membind=0</code>).</p>
+<h2 id="5-luu-tru-hdd-sata-ssd-nvme-ssd-va-mau-truy-cap-io">5. Lưu trữ: HDD, SATA SSD, NVMe SSD và Mẫu truy cập I/O</h2>
+<h3 id="co-hoc-cua-hdd-vs-ien-tu-cua-ssd">Cơ học của HDD vs Điện tử của SSD</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">HDD (7,200 RPM)</th>
+<th style="text-align: left;">SATA SSD</th>
+<th style="text-align: left;">NVMe SSD (PCIe)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Nguyên lý vật lý</td>
+<td style="text-align: left;">Đĩa từ quay + cánh tay cơ học</td>
+<td style="text-align: left;">Chip NAND flash, giao tiếp SATA</td>
+<td style="text-align: left;">Chip NAND flash, nối trực tiếp PCIe</td>
+</tr>
+<tr>
+<td style="text-align: left;">Độ trễ đọc ngẫu nhiên</td>
+<td style="text-align: left;">~5 đến 10 ms</td>
+<td style="text-align: left;">~0.1 đến 0.2 ms</td>
+<td style="text-align: left;">~0.02 đến 0.1 ms (20 đến 100 us)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Random IOPS (4 KiB)</td>
+<td style="text-align: left;">~100 đến 150 IOPS</td>
+<td style="text-align: left;">~50,000 đến 90,000 IOPS</td>
+<td style="text-align: left;">~300,000 đến 1,000,000+ IOPS</td>
+</tr>
+<tr>
+<td style="text-align: left;">Băng thông tuần tự</td>
+<td style="text-align: left;">~150 đến 200 MB/s</td>
+<td style="text-align: left;">~550 MB/s</td>
+<td style="text-align: left;">~3,000 đến 7,000+ MB/s</td>
+</tr>
+<tr>
+<td style="text-align: left;">Hàng đợi song song</td>
+<td style="text-align: left;">1 hàng đợi ngắn</td>
+<td style="text-align: left;">1 hàng đợi (tối đa 32 lệnh)</td>
+<td style="text-align: left;">Hàng chục nghìn hàng đợi song song</td>
+</tr>
+</tbody>
+</table></div>
+<p>Trên <strong>HDD</strong>, mỗi lần đọc một vị trí ngẫu nhiên đòi hỏi hai độ trễ cơ học: cánh tay phải di chuyển tới đúng vòng đĩa (<strong>seek time</strong>) và chờ đĩa xoay tới đúng cung cần đọc (<strong>rotational latency</strong>), tổng tốn khoảng 8 đến 10 ms. <strong>SSD</strong> truy cập các ô nhớ NAND flash hoàn toàn bằng tín hiệu điện tử, loại bỏ hoàn toàn bộ phận chuyển động cơ học, nên đạt <strong>IOPS</strong> (Input/Output Operations Per Second) cao hơn HDD hàng trăm đến hàng nghìn lần.</p>
+<h3 id="sequential-io-vs-random-io">Sequential I/O vs Random I/O</h3>
+<p>Sự chênh lệch giữa đọc tuần tự (<strong>sequential I/O</strong>) và đọc ngẫu nhiên (<strong>random I/O</strong>) thể hiện cực kỳ rõ trên HDD:</p>
+<pre><code class="language-text">Đọc 10 GB trên HDD 7,200 RPM:
+- Tuần tự (1 file liên tiếp, ~180 MB/s):
+  10,240 MB / 180 MB/s ≈ 57 giây
+
+- Ngẫu nhiên (block 4 KiB, ~150 IOPS):
+  Thông lượng = 150 IOPS x 4 KiB = 600 KiB/s ≈ 0.6 MB/s
+  10,240 MB / 0.6 MB/s ≈ 17,066 giây (~4.7 giờ!)
+</code></pre>
+<p>Đọc kết quả: cùng 10 GB dữ liệu trên cùng một ổ cứng, đọc ngẫu nhiên 4 KiB chậm hơn đọc tuần tự gần <strong>300 lần</strong> vì phải lặp lại seek và chờ đĩa quay ở từng block. Đây chính là lý do kiến trúc phần mềm hiện đại như <strong>Write-Ahead Log (WAL)</strong> của PostgreSQL, <strong>LSM-Tree</strong> hay <strong>Kafka</strong> đều biến các thao tác ghi ngẫu nhiên thành ghi nối tiếp tuần tự (append-only).</p>
+<h3 id="oc-chi-so-bao-hoa-ia-tren-nvme-bang-iostat">Đọc chỉ số bão hòa đĩa trên NVMe bằng <code>iostat</code></h3>
+<p>Trên HDD cũ, <code>%util</code> chạm 100% đồng nghĩa ổ đĩa đã hết công suất. Nhưng trên <strong>NVMe SSD</strong>, ổ đĩa xử lý song song hàng chục hàng đợi I/O cùng lúc, nên <code>%util</code> có thể đạt 90% dù độ trễ vẫn cực thấp. Để biết NVMe có thật sự bị bão hòa và ùn tắc hay không, bạn phải đọc cặp chỉ số <strong><code>aqu-sz</code></strong> (độ dài hàng đợi trung bình) và <strong><code>r_await</code> / <code>w_await</code></strong> (tổng thời gian chờ + phục vụ mỗi lệnh đọc/ghi, tính bằng ms):</p>
+<pre><code class="language-bash">$ iostat -xz 1
+Device            r/s     rkB/s   r_await   w/s     wkB/s   w_await  aqu-sz  %util
+nvme0n1      48200.00  385600.0     18.40 12000.0  96000.0    22.10   34.50  96.20
+</code></pre>
+<p>Đọc output: bình thường NVMe phục vụ một lệnh đọc chỉ mất 0.1 đến 0.2 ms. Ở đây <code>aqu-sz</code> nhảy lên <code>34.50</code> và <code>r_await</code> vọt lên <code>18.40 ms</code> (chậm gấp gần 100 lần bình thường). Điều này chứng tỏ ổ đĩa đang bị bão hòa nặng và yêu cầu I/O phải xếp hàng dài chờ xử lý.</p>
+<h2 id="6-giao-tiep-thiet-bi-hardware-interrupt-polling-va-dma">6. Giao tiếp Thiết bị: Hardware Interrupt, Polling và DMA</h2>
+<h3 id="hardware-interrupt-vs-busy-polling">Hardware Interrupt vs Busy Polling</h3>
+<p>CPU nhanh hơn thiết bị ngoại vi (ổ đĩa, card mạng) hàng nghìn đến hàng triệu lần. Nếu CPU dùng cách <strong>polling</strong> (liên tục hỏi card mạng "có gói tin mới chưa?"), lõi CPU sẽ bị đốt 100% chỉ để hỏi thăm mà không làm được việc gì khác.</p>
+<p>Thay vào đó, hệ điều hành dựa vào <strong>hardware interrupt</strong> (ngắt phần cứng): giống như chuông cửa, CPU cứ thoải mái chạy ứng dụng; khi card mạng nhận xong gói tin hoặc ổ NVMe đọc xong khối đĩa, thiết bị phát một tín hiệu điện bất đồng bộ báo cho CPU tạm dừng việc hiện tại để chạy hàm xử lý ngắt (<strong>interrupt handler</strong>).</p>
+<pre><code class="language-bash">$ head -n 6 /proc/interrupts
+           CPU0       CPU1       CPU2       CPU3
+  0:         42          0          0          0   IO-APIC    2-edge      timer
+ 24:     185420       1024        512        256   PCI-MSI  524288-edge   nvme0q1
+ 29:     942110       5300       1200        800   PCI-MSI 1048576-edge   eth0-TxRx-0
+</code></pre>
+<p>Đọc output: file <code>/proc/interrupts</code> đếm số lần mỗi thiết bị gửi ngắt tới từng CPU logic. Nếu thấy gần như toàn bộ ngắt mạng dồn vào duy nhất <code>CPU0</code> khiến một lõi đạt 100% <code>%si</code> (software interrupt), bạn có thể cần cân bằng ngắt (IRQ affinity / RSS) ra nhiều lõi hơn. (Lưu ý: ở tốc độ mạng cực cao như 100 Gbps, nhận từng interrupt cho từng gói lại quá tốn chi phí, nên Linux dùng cơ chế lai như <strong>NAPI</strong>: nhận 1 interrupt đầu rồi chuyển sang poll hàng loạt gói theo lô.)</p>
+<h3 id="dma-direct-memory-access">DMA (Direct Memory Access)</h3>
+<p>Nếu không có <strong>DMA</strong>, mỗi khi card mạng 10 Gbps nhận dữ liệu (~1.25 GB/s), chính lõi CPU phải chạy vòng lặp sao chép từng 8 byte từ bộ đệm card mạng sang RAM, khiến CPU gần như tê liệt.</p>
+<p>Nhờ <strong>DMA</strong>, CPU chỉ gửi một lệnh mô tả cho bộ điều khiển DMA (ví dụ "chép khối dữ liệu này từ card mạng qua bus PCIe thẳng vào vùng ring buffer này trong RAM"). Thiết bị tự di chuyển toàn bộ dữ liệu trực tiếp với RAM mà không cần CPU nhúng tay vào từng byte, và chỉ gửi một hardware interrupt khi hoàn tất. DMA là nền tảng bắt buộc để máy chủ đạt thông lượng đĩa và mạng hàng chục GB/s mà CPU vẫn rảnh để chạy ứng dụng.</p>
+<h2 id="7-cpu-bound-vs-io-bound-va-latency-vs-bandwidth">7. CPU-bound vs I/O-bound và Latency vs Bandwidth</h2>
+<p>Phân loại đúng bản chất của một tác vụ giúp bạn chọn đúng hướng tối ưu thay vì nâng cấp sai phần cứng:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Loại nút thắt</th>
+<th style="text-align: left;">Dấu hiệu đo đạc</th>
+<th style="text-align: left;">Hướng xử lý hiệu quả</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>CPU-bound</strong></td>
+<td style="text-align: left;"><code>top</code> báo <code>us</code> (hoặc <code>sy</code>) gần 100%, <code>wa</code> gần 0%, đĩa và mạng thấp. Ví dụ: nén video, mã hóa, tính toán khoa học.</td>
+<td style="text-align: left;">Thêm lõi CPU, chọn CPU IPC cao hơn, tối ưu thuật toán, hoặc dùng GPU chuyên dụng. Nâng SSD hay mạng không giúp gì.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>I/O-bound</strong></td>
+<td style="text-align: left;">CPU thấp (ví dụ &lt; 5%), phần lớn thời gian nằm chờ mạng hoặc đĩa (<code>wa</code> cao nếu chờ đĩa). Ví dụ: gọi 500 HTTP API tuần tự.</td>
+<td style="text-align: left;">Dùng <strong>concurrency</strong> (như <code>asyncio</code>, thread pool, non-blocking I/O) để chồng lấp thời gian chờ, gộp batch, hoặc dùng cache.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Memory-bandwidth bound</strong></td>
+<td style="text-align: left;">CPU báo bận nhưng IPC thực tế rất thấp (lõi đứng chờ DRAM bơm dữ liệu qua bus).</td>
+<td style="text-align: left;">Giảm kích thước dữ liệu quét, tối ưu cache locality, dùng máy có nhiều kênh RAM hơn.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Ví dụ một script Python gọi 500 API bên ngoài, mỗi API mất 80 ms RTT:</p>
+<pre><code class="language-text">Chạy tuần tự (1 kết nối):     500 x 80 ms = 40.0 giây  (CPU &lt; 2%)
+Chạy đồng thời (50 async):    (500 / 50) x 80 ms ≈ 0.8 giây (vẫn trên cùng 1 lõi CPU!)
+</code></pre>
+<p>Đọc kết quả: đây là tác vụ <strong>I/O-bound</strong>. Trong suốt 80 ms chờ phản hồi mạng, CPU gần như ngủ. Chạy đồng thời 50 yêu cầu giúp rút thời gian từ 40 giây xuống dưới 1 giây mà không cần mua thêm một lõi CPU nào.</p>
+<p>Một nhầm lẫn kinh điển khác là đánh đồng <strong>bandwidth</strong> với <strong>latency</strong>. Giả sử một request thực hiện <strong>10 lời gọi RPC tuần tự</strong> tới dịch vụ khác:</p>
+<pre><code class="language-text">Cùng datacenter (~0.5 ms RTT):   10 x 0.5 ms   = 5 ms
+Liên lục địa (~150 ms RTT):      10 x 150 ms   = 1,500 ms (1.5 giây)
+</code></pre>
+<p>Đọc kết quả: trong cáp quang, tốc độ ánh sáng xấp xỉ <strong>200 km/ms</strong>, nên đi và về qua đại dương (hơn 10,000 km) tự nhiên tốn trên 100 ms do giới hạn vật lý (<strong>propagation latency</strong>). Nâng băng thông từ 1 Gbps lên 100 Gbps giúp tải file lớn nhanh hơn, nhưng <strong>không làm giảm</strong> 1.5 giây của 10 RPC tuần tự này. Cách sửa duy nhất là giảm số vòng đi-về: gộp thành 1 batch RPC, gọi song song, đặt dữ liệu gần người dùng hơn, hoặc thêm cache cục bộ.</p>
+<h2 id="8-o-phuc-tap-va-con-so-can-nho">8. Độ phức tạp và con số cần nhớ</h2>
+<p>Mọi kỹ sư hệ thống cần thuộc bậc độ lớn (<strong>order of magnitude</strong>) của các con số độ trễ phần cứng sau (quy đổi sang thang đời thường giả sử 1 ns = 1 giây để dễ hình dung):</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thao tác phần cứng</th>
+<th style="text-align: left;">Độ trễ xấp xỉ</th>
+<th style="text-align: left;">Tỉ lệ so với L1</th>
+<th style="text-align: left;">Quy đổi (1 ns = 1 giây)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">CPU Register (1 cycle @ 3 GHz)</td>
+<td style="text-align: left;">~0.3 ns</td>
+<td style="text-align: left;">0.3x</td>
+<td style="text-align: left;">0.3 giây</td>
+</tr>
+<tr>
+<td style="text-align: left;">L1 cache hit</td>
+<td style="text-align: left;">~1 ns</td>
+<td style="text-align: left;">1x</td>
+<td style="text-align: left;">1 giây</td>
+</tr>
+<tr>
+<td style="text-align: left;">L2 cache hit</td>
+<td style="text-align: left;">~4 ns</td>
+<td style="text-align: left;">4x</td>
+<td style="text-align: left;">4 giây</td>
+</tr>
+<tr>
+<td style="text-align: left;">L3 cache hit</td>
+<td style="text-align: left;">~12 đến 20 ns</td>
+<td style="text-align: left;">~15x</td>
+<td style="text-align: left;">15 giây</td>
+</tr>
+<tr>
+<td style="text-align: left;">Main RAM (DRAM) read</td>
+<td style="text-align: left;">~100 ns</td>
+<td style="text-align: left;"><strong>~100x</strong></td>
+<td style="text-align: left;">~2 phút</td>
+</tr>
+<tr>
+<td style="text-align: left;">NVMe SSD random read (4 KiB)</td>
+<td style="text-align: left;">~100 us (100,000 ns)</td>
+<td style="text-align: left;"><strong>~100,000x</strong> (1,000x RAM)</td>
+<td style="text-align: left;">~1.2 ngày</td>
+</tr>
+<tr>
+<td style="text-align: left;">Same-datacenter network RTT</td>
+<td style="text-align: left;">~0.5 ms (500,000 ns)</td>
+<td style="text-align: left;">~500,000x</td>
+<td style="text-align: left;">~6 ngày</td>
+</tr>
+<tr>
+<td style="text-align: left;">HDD mechanical seek + read</td>
+<td style="text-align: left;">~8 đến 10 ms</td>
+<td style="text-align: left;">~10,000,000x</td>
+<td style="text-align: left;">~4 tháng</td>
+</tr>
+<tr>
+<td style="text-align: left;">Cross-continent network RTT</td>
+<td style="text-align: left;">~150 ms</td>
+<td style="text-align: left;">~150,000,000x</td>
+<td style="text-align: left;">~4.7 năm</td>
+</tr>
+</tbody>
+</table></div>
+<p>Các kích thước và công thức mặc định cần nhớ:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Giá trị chuẩn</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Kích thước <strong>cache line</strong></td>
+<td style="text-align: left;"><strong>64 byte</strong></td>
+<td style="text-align: left;">Đơn vị chuyển giữa RAM và CPU cache (x86-64, đa số ARM64).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Kích thước <strong>page</strong> bộ nhớ ảo</td>
+<td style="text-align: left;"><strong>4 KiB</strong> (4,096 byte)</td>
+<td style="text-align: left;">Đơn vị chuyển giữa đĩa và RAM.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Công thức CPU logic</td>
+<td style="text-align: left;"><code>Sockets x Cores/socket x Threads/core</code></td>
+<td style="text-align: left;">Xem qua <code>lscpu</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Mức tăng thông lượng SMT</td>
+<td style="text-align: left;">~15% đến 30%</td>
+<td style="text-align: left;">Không bao giờ là 200% trên workload CPU-bound.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Không gian địa chỉ 32-bit</td>
+<td style="text-align: left;"><code>2^32</code> byte = <strong>4 GiB</strong></td>
+<td style="text-align: left;">64-bit (48-bit ảo) = 256 TiB.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Random IOPS</td>
+<td style="text-align: left;">HDD ~150 / SATA SSD ~70k / NVMe ~500k+</td>
+<td style="text-align: left;">Chênh lệch nhiều bậc độ lớn.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
+<h3 id="1-chuong-trinh-a-luong-cham-hon-du-kien-khi-tang-so-loi">1. Chương trình đa luồng chậm hơn dự kiến khi tăng số lõi</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: CPU báo bận gần 100%, nhưng thông lượng tổng không tăng (thậm chí tụt mạnh) khi chạy nhiều thread cùng cập nhật các biến đếm hoặc thống kê.</li>
+<li><strong>Lệnh kiểm tra</strong>: kiểm tra cache miss và bố cục CPU bằng <code>perf stat -e cache-misses,L1-dcache-load-misses ./app</code> và <code>lscpu</code>.</li>
+<li><strong>Ý nghĩa</strong>: nếu tỉ lệ cache miss tăng vọt theo số luồng, rất có thể bị <strong>false sharing</strong> (nhiều biến đếm nằm chung cache line 64 byte) hoặc tranh chấp lock. Tách các bộ đếm sang biến cục bộ theo thread hoặc chèn padding 64 byte.</li>
+</ul>
+<h3 id="2-database-tren-may-2-socket-co-p99-latency-tang-bat-thuong">2. Database trên máy 2-socket có p99 latency tăng bất thường</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: CPU chưa đầy, đĩa chưa nghẽn, RAM còn dư, nhưng p99 latency của database vẫn cao và không ổn định.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>numactl --hardware</code>, <code>numastat -p &lt;pid&gt;</code>.</li>
+<li><strong>Ý nghĩa</strong>: <code>numastat</code> cho thấy phần lớn bộ nhớ của database tập trung ở node 1 trong khi CPU chạy ở node 0 (hoặc cột <code>numa_miss</code> tăng nhanh). Khởi chạy dịch vụ với <code>numactl --interleave=all</code> hoặc ghim CPU và RAM vào cùng một NUMA node.</li>
+</ul>
+<h3 id="3-o-nvme-cham-ot-ngot-du-dung-luong-ia-van-trong">3. Ổ NVMe chậm đột ngột dù dung lượng đĩa vẫn trống</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: ứng dụng ghi/đọc đĩa bị trễ hàng chục mili-giây, <code>vmstat 1</code> cho thấy cột <code>wa</code> tăng cao.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>iostat -xz 1</code> và <code>iotop -o</code>.</li>
+<li><strong>Ý nghĩa</strong>: đừng chỉ nhìn <code>%util</code> trên NVMe; nếu <code>aqu-sz</code> cao (hàng chục) và <code>r_await</code>/<code>w_await</code> nhảy từ ~0.2 ms lên hàng chục ms, thiết bị lưu trữ đang bị bão hòa hàng đợi I/O. Dùng <code>iotop -o</code> để tìm tiến trình đang tạo I/O lớn (như backup, compaction, hoặc thiếu index DB).</li>
+</ul>
+<h3 id="4-canh-bao-het-ram-lien-tuc-ban-du-ung-dung-chay-binh-thuong">4. Cảnh báo "Hết RAM" liên tục bắn dù ứng dụng chạy bình thường</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: hệ thống giám sát báo động vì <code>free</code> RAM dưới 5%.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>free -h</code>.</li>
+<li><strong>Ý nghĩa</strong>: nếu cột <code>buff/cache</code> lớn và cột <code>available</code> vẫn còn cao (ví dụ 40 GiB trên máy 64 GiB), đây là Linux đang dùng RAM rảnh làm page cache. Đổi điều kiện cảnh báo sang dựa trên <code>available</code> (tương ứng metric <code>MemAvailable</code> trong <code>/proc/meminfo</code>).</li>
+</ul>
+<h3 id="5-app-cham-ro-ret-nhung-cpu-duoi-5">5. App chậm rõ rệt nhưng CPU dưới 5%</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: batch job hoặc API mất hàng chục giây để chạy xong trong khi <code>top</code> báo CPU gần như rảnh (<code>id</code> &gt; 95%).</li>
+<li><strong>Lệnh kiểm tra</strong>: đo thời gian từng bước (logging/tracing), <code>strace -c -p &lt;pid&gt;</code>, <code>iostat -xz 1</code>.</li>
+<li><strong>Ý nghĩa</strong>: ứng dụng đang bị <strong>I/O-bound</strong> (chờ mạng từ nhiều lời gọi tuần tự hoặc chờ ổ đĩa). Giải pháp là gọi song song (concurrency), gộp batch RPC, hoặc thêm cache, không phải tăng số lõi CPU.</li>
+</ul>
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-what-is-the-difference-between-a-physical-cpu-core-and-a-hardware-thread-smt-hyper-threading">Q: What is the difference between a physical CPU core and a hardware thread (SMT / Hyper-Threading)?</h3>
+<p>Mỗi lõi vật lý có bộ tính toán (ALU, FPU) và L1 cache riêng. Hai hardware thread trên cùng một lõi chỉ có bộ thanh ghi riêng để luân phiên tận dụng lúc luồng kia chờ RAM, vẫn dùng chung bộ tính toán nên chỉ tăng thông lượng khoảng 15% đến 30%, không phải gấp đôi.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A physical core has its own execution units and L1 cache, whereas hardware threads on the same core share those execution units and only keep separate register states. While SMT hides memory stalls and usually improves throughput by 15 to 30 percent, it does not double CPU compute capacity.</p>
+</blockquote>
+<h3 id="q-why-can-a-28-ghz-cpu-outperform-an-older-40-ghz-cpu">Q: Why can a 2.8 GHz CPU outperform an older 4.0 GHz CPU?</h3>
+<p>Tốc độ thực thi phụ thuộc vào công thức <code>số lệnh / (xung nhịp x IPC)</code> cùng với dung lượng cache và số lõi. CPU đời mới có IPC cao hơn nhiều, cache lớn hơn nên ít chờ RAM, và thường có nhiều lõi hơn nên vượt xa CPU cũ xung nhịp cao hơn.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Clock speed alone does not determine CPU performance because execution time depends on both clock frequency and instructions per cycle (IPC). A modern 2.8 GHz processor typically achieves much higher IPC, has larger caches that reduce RAM stalls, and includes more physical cores than an older 4.0 GHz chip.</p>
+</blockquote>
+<h3 id="q-why-do-cpus-use-l1-l2-and-l3-caches-instead-of-one-giant-l1-cache">Q: Why do CPUs use L1, L2, and L3 caches instead of one giant L1 cache?</h3>
+<p>SRAM làm cache rất đắt và theo vật lý, bộ nhớ càng lớn thì đường dây và mạch giải mã càng dài nên độ trễ tăng lên. Chia thành 3 tầng giúp L1 cực nhỏ đạt ~1 ns ngay sát lõi, còn L2 và L3 lớn dần để hứng dữ liệu trước khi phải đi ra RAM (~100 ns).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Fast SRAM is expensive and physically large caches take more clock cycles to decode and read. A multi-level hierarchy balances latency, silicon area, and cost by keeping L1 tiny and ultra-fast while using larger L2 and shared L3 caches to absorb misses before hitting main RAM.</p>
+</blockquote>
+<h3 id="q-what-is-a-cache-line-and-what-causes-false-sharing">Q: What is a cache line, and what causes false sharing?</h3>
+<p>Cache line là đơn vị truyền nhỏ nhất giữa RAM và CPU cache, thường rộng 64 byte. False sharing xảy ra khi hai luồng trên hai lõi khác nhau liên tục ghi vào hai biến độc lập nhưng nằm chung trong cùng một cache line 64 byte, làm giao thức đồng bộ cache giật qua giật lại cache line đó giữa các lõi.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A cache line, typically 64 bytes, is the smallest block of memory transferred between RAM and CPU caches. False sharing happens when two threads on different cores frequently write to separate variables that sit inside the same 64-byte cache line, forcing the hardware coherency protocol to bounce that line back and forth and hurting throughput.</p>
+</blockquote>
+<h3 id="q-why-is-iterating-over-a-2d-array-row-by-row-much-faster-than-column-by-column-even-though-both-are-onm">Q: Why is iterating over a 2D array row by row much faster than column by column even though both are O(N*M)?</h3>
+<p>Trong bộ nhớ dạng row-major, các phần tử cùng hàng nằm liền kề nhau nên duyệt theo hàng tận dụng được spatial locality: một lần nạp cache line 64 byte phục vụ nhiều phần tử liên tiếp và prefetcher đoán chính xác. Duyệt theo cột nhảy cóc xa trong RAM gây cache miss liên tục.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Although both traversals are O(N*M), row-major layouts store elements of the same row contiguously in RAM. Looping row by row exploits spatial locality and hardware prefetching inside each 64-byte cache line, whereas looping column by column jumps across memory and triggers frequent cache misses.</p>
+</blockquote>
+<h3 id="q-roughly-what-are-the-latency-ratios-between-l1-cache-main-ram-and-nvme-ssd">Q: Roughly what are the latency ratios between L1 cache, main RAM, and NVMe SSD?</h3>
+<p>L1 cache khoảng ~1 ns, RAM chính khoảng ~100 ns (chậm hơn L1 khoảng 100 lần), và NVMe SSD khoảng ~100 us = 100,000 ns (chậm hơn RAM khoảng 1,000 lần).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> An L1 cache hit takes roughly 1 nanosecond, a main RAM read takes about 100 nanoseconds, and an NVMe SSD read takes around 100 microseconds. That means RAM is roughly 100 times slower than L1 cache, and an SSD is roughly 1,000 times slower than RAM.</p>
+</blockquote>
+<h3 id="q-moving-a-service-across-continents-adds-15-seconds-to-a-request-that-makes-10-sequential-rpcs-why-wont-more-network-bandwidth-fix-this">Q: Moving a service across continents adds 1.5 seconds to a request that makes 10 sequential RPCs. Why won't more network bandwidth fix this?</h3>
+<p>Vì 10 RPC chạy tuần tự, tổng độ trễ bị chi phối bởi độ trễ lan truyền (propagation latency, ~150 ms mỗi vòng đi-về do tốc độ ánh sáng trong cáp quang). Tăng băng thông chỉ giúp đẩy file lớn nhanh hơn chứ không làm giảm RTT; cần gộp batch, gọi song song hoặc đặt cache gần hơn.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Sequential RPCs are bounded by round-trip propagation latency, which is fundamentally limited by the speed of light in fiber. Upgrading link bandwidth increases data capacity for large transfers but does not shrink RTT; to fix it, you must batch requests, parallelize calls, or move data closer with caching.</p>
+</blockquote>
+<h3 id="q-why-do-ssds-deliver-orders-of-magnitude-higher-random-iops-than-hdds-and-why-is-sequential-io-still-so-important-on-hdds">Q: Why do SSDs deliver orders of magnitude higher random IOPS than HDDs, and why is sequential I/O still so important on HDDs?</h3>
+<p>HDD phải di chuyển đầu đọc cơ học (seek) và chờ đĩa xoay (~8 đến 10 ms mỗi lần), nên chỉ đạt ~150 random IOPS. SSD dùng chip nhớ flash điện tử không có bộ phận chuyển động nên đạt hàng trăm nghìn IOPS. Đọc/ghi tuần tự trên HDD tránh lặp lại seek ở từng block nên nhanh hơn ngẫu nhiên hàng trăm lần.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> HDDs suffer mechanical seek time and platter rotational delay of around 8 to 10 milliseconds per random access, capping them at roughly 150 IOPS, whereas SSDs access flash cells electronically and reach hundreds of thousands of IOPS. On an HDD, sequential I/O avoids repeated head seeks, which is why logs and WALs append sequentially.</p>
+</blockquote>
+<h3 id="q-what-is-numa-and-what-happens-if-a-database-runs-on-socket-0-while-its-memory-sits-on-socket-1">Q: What is NUMA, and what happens if a database runs on socket 0 while its memory sits on socket 1?</h3>
+<p>Trên máy nhiều socket, mỗi socket gắn trực tiếp với các thanh RAM riêng (NUMA node), nên đọc RAM cục bộ nhanh hơn đọc RAM từ socket bên cạnh. Nếu luồng chạy ở socket 0 nhưng dữ liệu ở socket 1, ứng dụng vẫn chạy đúng nhưng mọi cache miss phải đi xuyên cầu nối liên socket làm tăng độ trễ p99 và giảm thông lượng.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> NUMA means each CPU socket has faster local RAM and slower remote RAM attached to other sockets. If database threads run on socket 0 while their memory pages live on socket 1, accesses must cross the inter-socket interconnect, increasing memory latency and lowering throughput.</p>
+</blockquote>
+<h3 id="q-what-are-hardware-interrupts-and-dma-and-why-are-both-essential-for-high-throughput-io">Q: What are hardware interrupts and DMA, and why are both essential for high-throughput I/O?</h3>
+<p>Hardware interrupt là tín hiệu bất đồng bộ từ thiết bị báo cho CPU khi có sự kiện sẵn sàng, giúp CPU tránh vòng lặp hỏi thăm (busy polling). DMA cho phép thiết bị như NIC hay NVMe tự chép dữ liệu trực tiếp với RAM qua PCIe mà CPU không phải chép từng byte.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A hardware interrupt is an asynchronous signal that alerts the CPU when a device event is ready, avoiding wasteful busy polling. DMA lets devices like NICs and NVMe drives transfer data directly to and from RAM without the CPU copying every byte, freeing CPU cores for application work.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-a-cpu-bound-workload-and-an-io-bound-workload">Q: What is the difference between a CPU-bound workload and an I/O-bound workload?</h3>
+<p>CPU-bound là khi CPU chạy gần 100% (<code>us</code>/<code>sy</code> cao) trong lúc đĩa và mạng rảnh, cần thêm lõi hoặc tối ưu thuật toán. I/O-bound là khi CPU gần như rảnh vì đang chờ mạng hoặc đĩa trả dữ liệu, cách tăng tốc hiệu quả nhất là dùng concurrency (async, thread pool) để chồng lấp thời gian chờ.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A CPU-bound workload saturates CPU execution units with high user or system time and benefits most from faster or more cores or better algorithms. An I/O-bound workload spends most of its time waiting on network or disk responses with low CPU usage, so running operations concurrently overlaps wait time without needing more cores.</p>
+</blockquote>
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://colin-scott.github.io/personal_website/research/interactive_latency.html" target="_blank" rel="noopener">Latency Numbers Every Programmer Should Know (Interactive)</a>: Bảng trực quan so sánh độ trễ từ L1 cache, RAM, SSD đến mạng toàn cầu theo từng năm.</li>
+<li><a href="https://people.freebsd.org/~lstewart/articles/cpumemory.pdf" target="_blank" rel="noopener">What Every Programmer Should Know About Memory</a>: Tài liệu kinh điển giải thích sâu về DRAM, L1/L2/L3 cache, cache line, false sharing và NUMA.</li>
+<li><a href="https://www.brendangregg.com/linuxperf.html" target="_blank" rel="noopener">Brendan Gregg - Systems Performance &amp; Linux Performance Tools</a>: Tổng hợp sơ đồ và công cụ đo CPU, bộ nhớ, NUMA, interrupt và NVMe I/O trên Linux.</li>
+<li><a href="https://man7.org/linux/man-pages/" target="_blank" rel="noopener">Linux man-pages: lscpu(1), numactl(8), iostat(1)</a>: Tài liệu gốc giải thích chính xác từng cột số liệu khi kiểm tra phần cứng và hiệu năng đĩa.</li>
+<li><a href="https://csapp.cs.cmu.edu/" target="_blank" rel="noopener">Computer Systems: A Programmer's Perspective (CS:APP) - Course Notes</a>: Tài liệu nền tảng về kiến trúc máy tính, locality, tháp bộ nhớ và cách phần cứng thực thi chương trình.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="binary.html">&larr; Binary &amp; Data Representation</a><a class="fx-nav-next" href="operating-systems.html">Operating Systems &rarr;</a></nav>
+  </div>
+</body>
+</html>

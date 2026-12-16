@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Networking Internals | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Networking Internals" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / CS Fundamentals</div>
+    <h1 class="ed-h1">Networking Internals</h1>
+    <p class="ed-lead">Cách gói tin thật sự di chuyển trên mạng: encapsulation, switch vs router, nội tại TCP và congestion control, BDP, chuỗi phân giải DNS, TLS 1.3, HTTP/1.1 vs 2 vs 3, luồng xử lý URL, NAT/conntrack, BGP/Anycast và L4 DSR vs L7.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-encapsulation-switch-vs-router-ip-ttl-va-traceroute">2. Encapsulation, Switch vs Router, IP TTL và traceroute</a></li><li><a href="#3-noi-tai-tcp-seqack-4-way-close-rst-5-tuple-va-syn-cookies">3. Nội tại TCP: seq/ack, 4-way Close, RST, 5-Tuple và SYN Cookies</a></li><li><a href="#4-flow-control-congestion-control-mat-goi-va-bdp">4. Flow Control, Congestion Control, Mất gói và BDP</a></li><li><a href="#5-chuoi-phan-giai-dns-dig-trace-va-bay-ttl-cutover">5. Chuỗi phân giải DNS (dig +trace) và Bẫy TTL Cutover</a></li><li><a href="#6-tls-13-http11-vs-http2-vs-http3-va-keep-alive">6. TLS 1.3, HTTP/1.1 vs HTTP/2 vs HTTP/3 và Keep-Alive</a></li><li><a href="#7-toan-canh-ieu-gi-xay-ra-khi-ban-mo-mot-url">7. Toàn cảnh: Điều gì xảy ra khi bạn mở một URL?</a></li><li><a href="#8-nat-nf_conntrack-bgp-anycast-va-l4-dsr-vs-l7">8. NAT, nf_conntrack, BGP, Anycast và L4 (DSR) vs L7</a></li><li><a href="#9-o-phuc-tap-va-con-so-can-nho">9. Độ phức tạp và con số cần nhớ</a></li><li><a href="#10-loi-hay-gap-va-cach-debug">10. Lỗi hay gặp và cách debug</a></li><li><a href="#11-cau-hoi-phong-van-hay-gap">11. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#12-oc-them">12. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Trang Networking trong lộ trình DevOps đã giới thiệu các khái niệm nền tảng như CIDR, port mặc định, mã trạng thái HTTP và firewall. Trang <strong>Networking Internals</strong> đi sâu xuống cơ chế bên trong của ngăn xếp mạng (<strong>network stack</strong>): từng byte dữ liệu được bọc vỏ ra sao, số thứ tự TCP vận hành thế nào, tại sao mất 1% gói tin làm đường 10 Gbps sụt xuống vài Mbps, và chính xác điều gì diễn ra từ lúc bạn gõ URL cho tới khi màn hình hiện nội dung.</p>
+<p>Hãy hình dung việc truyền một gói dữ liệu xuyên qua nhiều chặng router trên internet giống như gửi một đơn hàng quốc tế:</p>
+<ul>
+<li><strong>Lớp vỏ ngoài cùng (Ethernet frame, địa chỉ MAC)</strong> là biển số chiếc xe tải chở hàng ở từng chặng ngắn: tới mỗi trạm trung chuyển (<strong>router</strong>), hàng được sang xe tải mới nên MAC nguồn và đích luôn bị viết lại.</li>
+<li><strong>Lớp vỏ giữa (IP packet, địa chỉ IP)</strong> là nhãn người gửi và người nhận cuối cùng ghi cố định trên thùng hàng (giữ nguyên đầu-cuối trừ khi đi qua thiết bị NAT).</li>
+<li><strong>Lớp trong (TCP segment)</strong> là số thứ tự thùng hàng (<code>seq</code>), giấy biên nhận (<code>ack</code>) và cơ chế tự điều chỉnh tốc độ gửi để không làm tràn kho khách nhận hay kẹt đường cao tốc.</li>
+<li><strong>Lõi bên trong (TLS + HTTP)</strong> là phong bì niêm phong mã hóa chứa nội dung yêu cầu thật sự.</li>
+</ul>
+<pre><code class="language-text">Ứng dụng (L7)   [ HTTP Request ]
+                     |  + TCP Header (20B): src/dst port, seq, ack, flags, rwnd
+                     v
+Transport (L4)  [ TCP Header | HTTP Data ]                      &lt;- TCP Segment
+                     |  + IP Header (20B): src/dst IP, TTL, protocol
+                     v
+Network (L3)    [ IP Header | TCP Header | HTTP Data ]          &lt;- IP Packet
+                     |  + Eth Header (14B): src/dst MAC + FCS (4B)
+                     v
+Data Link (L2)  [ Eth | IP | TCP | HTTP Data | FCS ]            &lt;- Ethernet Frame
+</code></pre>
+<p>Nắm chắc cơ chế ở từng lớp giúp bạn đọc <code>tcpdump</code>, <code>ss -tin</code>, <code>dig +trace</code> hay <code>dmesg</code> là chỉ ra đúng nguyên nhân gốc thay vì đoán mò.</p>
+<h2 id="2-encapsulation-switch-vs-router-ip-ttl-va-traceroute">2. Encapsulation, Switch vs Router, IP TTL và <code>traceroute</code></h2>
+<h3 id="encapsulation-va-cach-mac-vs-ip-thay-oi-qua-tung-router">Encapsulation và cách MAC vs IP thay đổi qua từng Router</h3>
+<p>Khi dữ liệu đi từ ứng dụng xuống dây mạng, mỗi tầng thêm tiêu đề (<strong>header</strong>) của mình gọi là <strong>encapsulation</strong> (đóng gói) theo đúng thứ tự: <strong>HTTP data -&gt; TCP segment -&gt; IP packet -&gt; Ethernet frame</strong>. Ở máy nhận, quá trình diễn ra ngược lại (<strong>decapsulation</strong>): bóc từng lớp vỏ từ Frame -&gt; Packet -&gt; Segment -&gt; dữ liệu HTTP.</p>
+<p>Một quy tắc cốt lõi khi gói tin đi từ laptop qua 5 router tới một web server từ xa (giả sử không có NAT ở giữa):</p>
+<ul>
+<li><strong>Địa chỉ IP nguồn và đích giữ nguyên</strong> xuyên suốt hành trình (<strong>end-to-end</strong>).</li>
+<li><strong>Địa chỉ MAC nguồn và đích bị thay mới ở từng chặng router</strong> (<strong>hop-by-hop</strong>), vì MAC chỉ có ý nghĩa trong một mạng LAN cục bộ.</li>
+</ul>
+<pre><code class="language-text">Chặng 1 (Laptop -&gt; Router 1):   Src MAC = Laptop,   Dst MAC = Router1 | Src IP = A, Dst IP = B
+Chặng 2 (Router 1 -&gt; Router 2): Src MAC = Router1,  Dst MAC = Router2 | Src IP = A, Dst IP = B
+...
+Chặng 6 (Router 5 -&gt; Server):   Src MAC = Router5,  Dst MAC = Server  | Src IP = A, Dst IP = B
+</code></pre>
+<p>Đọc ví dụ: laptop không bao giờ biết hay điền địa chỉ MAC của web server nằm ở châu lục khác; nó chỉ điền MAC của default gateway (<code>Router 1</code>), rồi từng router bóc khung Ethernet cũ và đóng khung Ethernet mới cho chặng kế tiếp.</p>
+<h3 id="layer-2-ethernet-switch-vs-layer-3-ip-router">Layer 2 Ethernet Switch vs Layer 3 IP Router</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">Layer 2 Ethernet Switch</th>
+<th style="text-align: left;">Layer 3 IP Router</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Phạm vi hoạt động</td>
+<td style="text-align: left;">Trong cùng một mạng LAN / subnet (broadcast domain).</td>
+<td style="text-align: left;">Kết nối các mạng con (subnet) khác nhau trên mạng lớn và internet.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Đơn vị xử lý</td>
+<td style="text-align: left;"><strong>Ethernet Frame</strong> (dựa vào địa chỉ <strong>MAC</strong>).</td>
+<td style="text-align: left;"><strong>IP Packet</strong> (dựa vào địa chỉ <strong>IP</strong>).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Bảng tra cứu</td>
+<td style="text-align: left;"><strong>MAC address table</strong> (học MAC nào cắm ở cổng nào, tra <code>O(1)</code> bằng phần cứng CAM).</td>
+<td style="text-align: left;"><strong>Routing table</strong> (FIB/RIB), chọn tuyến theo luật khớp tiền tố dài nhất (<strong>longest-prefix match</strong>).</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-bash">$ ip route show
+default via 10.0.1.1 dev eth0 proto dhcp
+10.0.1.0/24 dev eth0 proto kernel scope link src 10.0.1.10
+</code></pre>
+<p>Đọc output: khi <code>10.0.1.10</code> gửi gói tới <code>10.0.1.25</code> (khớp <code>10.0.1.0/24</code>, tiền tố <code>/24</code> dài hơn <code>/0</code> của <code>default</code>), switch chuyển thẳng frame theo bảng MAC. Khi gửi tới <code>10.0.2.25</code> (khác subnet), gói rơi vào tuyến <code>default</code> và đi tới router <code>10.0.1.1</code>.</p>
+<h3 id="ip-ttl-hop-limit-va-giai-ma-trong-traceroute">IP TTL (Hop Limit) và giải mã <code>* * *</code> trong <code>traceroute</code></h3>
+<p>Mỗi header gói IPv4 đều có trường <strong><code>TTL</code></strong> (Time To Live, trên IPv6 gọi là <strong><code>Hop Limit</code></strong>, Linux thường khởi tạo là <code>64</code>). Khác hoàn toàn với DNS TTL (tính bằng giây), IP TTL đếm <strong>số chặng router tối đa</strong>. Mỗi router đi qua trừ TTL đi <code>1</code>; nếu TTL chạm <code>0</code>, router hủy gói tin và gửi thông điệp <strong><code>ICMP Time Exceeded</code></strong> về máy nguồn. Cơ chế này ngăn các gói tin bị kẹt trong vòng lặp định tuyến (<strong>routing loop</strong>) chạy vô hạn làm sập mạng.</p>
+<pre><code class="language-bash">$ ping -c 1 1.1.1.1
+64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=11.2 ms
+
+$ traceroute -n 203.0.113.50
+ 3  10.20.0.1      4.1 ms   4.0 ms   4.2 ms
+ 4  * * *
+ 5  * * *
+ 6  198.51.100.1  12.5 ms  12.3 ms  12.4 ms
+10  203.0.113.50  18.1 ms  18.0 ms  18.2 ms
+</code></pre>
+<p>Đọc output: trong <code>ping</code>, <code>ttl=57</code> (so với mốc <code>64</code>) cho biết gói trả lời đã đi qua khoảng <code>7</code> chặng router. Trong <code>traceroute</code>, các dấu <code>* * *</code> ở chặng 4 và 5 <strong>không có nghĩa là đứt cáp hay mất gói thật</strong>, vì các chặng 6 đến đích cuối (chặng 10) vẫn phản hồi 18 ms với 0% mất gói. Lý do: việc tạo gói ICMP trả lời chạy trên CPU quản trị (<strong>control plane</strong>) độ ưu tiên thấp, nên nhiều router cốt lõi cố tình bỏ qua hoặc giới hạn trả lời ICMP trong khi vẫn chuyển tiếp lưu lượng thật (<strong>data plane</strong>) hoàn toàn bình thường. Chỉ khi mất gói kéo dài từ một chặng xuyên suốt đến tận đích cuối mới là sự cố đường truyền thật.</p>
+<h2 id="3-noi-tai-tcp-seqack-4-way-close-rst-5-tuple-va-syn-cookies">3. Nội tại TCP: <code>seq</code>/<code>ack</code>, 4-way Close, <code>RST</code>, 5-Tuple và SYN Cookies</h2>
+<h3 id="dong-byte-tcp-so-seq-va-ack">Dòng byte TCP: Số <code>seq</code> và <code>ack</code></h3>
+<p>TCP xem toàn bộ dữ liệu trên một kết nối là một dòng byte liên tục được đánh số. Số <strong><code>seq</code></strong> (sequence number) là vị trí byte đầu tiên của segment hiện tại. Số <strong><code>ack</code></strong> (acknowledgment number) là xác nhận cộng dồn mang nghĩa: "Tôi đã nhận đủ mọi byte đứng trước số này, hãy gửi tiếp từ byte số này trở đi".</p>
+<p>Công thức chuẩn cho gói dữ liệu: <strong><code>next_ack = seq_start + payload_length</code></strong>. Riêng hai cờ điều khiển <code>SYN</code> và <code>FIN</code> tiêu tốn 1 số sequence ảo dù <code>length = 0</code>.</p>
+<pre><code class="language-text">Client -&gt; Server: Flags [P.], seq 1000:1500, ack 500, length 500
+Server -&gt; Client: Flags [.],  seq 500, ack 1500, length 0
+</code></pre>
+<p>Đọc ví dụ: Client gửi 500 byte đánh số từ <code>1000</code> đến <code>1499</code>. Nhận trọn vẹn, Server trả lời <code>ack 1500</code> để xác nhận tới byte <code>1499</code> và báo đang chờ byte <code>1500</code> tiếp theo.</p>
+<h3 id="ong-ket-noi-4-buoc-finack-va-rst-trong-tcpdump">Đóng kết nối 4 bước (<code>FIN</code>/<code>ACK</code>) và <code>RST</code> trong <code>tcpdump</code></h3>
+<p>Trong <code>tcpdump</code>, ký hiệu cờ cần thuộc: <code>[S]</code> là <code>SYN</code>, <code>[S.]</code> là <code>SYN-ACK</code>, <code>[.]</code> là <code>ACK</code>, <code>[P.]</code> là <code>PSH-ACK</code>, <code>[F.]</code> là <code>FIN-ACK</code>, và <code>[R.]</code> là <code>RST-ACK</code>.</p>
+<p>Khác với bắt tay mở kết nối 3 bước, đóng kết nối TCP êm đẹp gồm <strong>4 bước</strong> (<code>FIN</code>, <code>ACK</code>, <code>FIN</code>, <code>ACK</code>) vì TCP là kênh <strong>full-duplex</strong> (hai chiều gửi độc lập nhau):</p>
+<pre><code class="language-bash">$ sudo tcpdump -nn tcp port 8080
+10.0.1.10.52104 &gt; 10.0.1.20.8080: Flags [F.], seq 410, ack 920
+10.0.1.20.8080  &gt; 10.0.1.10.52104: Flags [.],  ack 411
+10.0.1.20.8080  &gt; 10.0.1.10.52104: Flags [F.], seq 920, ack 411
+10.0.1.10.52104 &gt; 10.0.1.20.8080: Flags [.],  ack 921
+</code></pre>
+<p>Đọc output: Client gửi <code>[F.]</code> đóng chiều gửi của mình; Server xác nhận <code>ack 411</code> (<code>FIN</code> tốn 1 số sequence) nhưng vẫn ở trạng thái nửa đóng (<strong>half-closed</strong>) cho phép Server gửi nốt dữ liệu còn lại trước khi tự gửi <code>[F.]</code> đóng chiều ngược lại. (Nếu Server cũng xong ngay, bước 2 và 3 có thể gộp thành 1 gói <code>[F.]</code>.)</p>
+<p>Còn khi client gửi <code>[S]</code> tới một port và nhận ngay <strong><code>[R.]</code> (<code>RST, ACK</code>)</strong> trong <code>tcpdump</code>:</p>
+<pre><code class="language-bash">$ sudo tcpdump -nn host 10.0.2.20 and port 8443
+10.0.1.10.54112 &gt; 10.0.2.20.8443: Flags [S],  seq 2891021, length 0
+10.0.2.20.8443  &gt; 10.0.1.10.54112: Flags [R.], seq 0, ack 2891022, length 0
+</code></pre>
+<p>Đọc output: <code>[R.]</code> phản hồi ngay lập tức (<code>Connection refused</code>) chứng minh đường mạng L2/L3 tới <code>10.0.2.20</code> <strong>hoàn toàn thông suốt</strong>, chỉ là không có tiến trình nào đang lắng nghe trên port <code>8443</code> (hoặc firewall đặt quy tắc chủ động <code>REJECT</code>). Ngược lại, thấy <code>[S]</code> lặp lại nhiều lần mà không có bất kỳ gói trả lời nào là dấu hiệu gói bị âm thầm <code>DROP</code> hoặc đứt tuyến (<code>Connection timed out</code>).</p>
+<h3 id="socket-5-tuple-va-can-kiet-ephemeral-port-eaddrnotavail">Socket 5-Tuple và Cạn kiệt Ephemeral Port (<code>EADDRNOTAVAIL</code>)</h3>
+<p>Tại sao số port TCP chỉ có <code>65,535</code>, nhưng một web server trên duy nhất port <code>443</code> vẫn có thể phục vụ <strong>100,000+ client đồng thời</strong>?</p>
+<p>Kernel Linux định danh mỗi kết nối TCP bằng <strong>bộ 5 giá trị (5-tuple)</strong> lưu trong bảng băm (<code>O(1)</code>):</p>
+<pre><code class="language-text">(protocol, src_ip, src_port, dst_ip, dst_port)
+</code></pre>
+<p>Trên chiều nhận vào port <code>443</code>, hàng trăm nghìn client khác nhau có <code>(src_ip, src_port)</code> khác nhau nên 5-tuple hoàn toàn phân biệt; giới hạn thực tế chỉ là RAM và số lượng file descriptor (<code>ulimit -n</code>).</p>
+<p>Ngược lại, giới hạn port lại bộc lộ rất nhanh ở <strong>chiều gọi ra (outbound)</strong> khi một reverse proxy (có 1 IP nguồn duy nhất <code>10.0.1.5</code>) gọi liên tục 2,000 request/giây <strong>không dùng keep-alive</strong> tới <strong>đúng một backend cố định</strong> (<code>10.0.2.20:8080</code>). Lúc này 4 trong 5 thành phần đã cố định, chỉ còn <strong>ephemeral port</strong> (cổng tạm phía nguồn) được thay đổi:</p>
+<pre><code class="language-bash">$ cat /proc/sys/net/ipv4/ip_local_port_range
+32768   60999
+</code></pre>
+<p>Đọc output: Linux mặc định chỉ cấp <code>60999 - 32768 + 1 = 28,232</code> ephemeral ports. Vì mỗi kết nối đóng xong bị giữ ở trạng thái <code>TIME_WAIT</code> trong <strong>60 giây</strong>, ở tốc độ 2,000 req/s toàn bộ <code>28,232</code> cổng cạn sạch chỉ sau <code>~14.1 giây</code>, làm mọi kết nối mới thất bại với lỗi <strong><code>Cannot assign requested address</code> (<code>EADDRNOTAVAIL</code>)</strong>. Cách sửa tận gốc là bật <strong>HTTP keep-alive / connection pooling</strong> tới backend (kết hợp mở rộng <code>ip_local_port_range</code> hoặc bật <code>net.ipv4.tcp_tw_reuse = 1</code> nếu cần).</p>
+<h3 id="syn-flood-va-syn-cookies">SYN Flood và SYN Cookies</h3>
+<p>Khi nhận một gói <code>SYN</code>, kernel Linux đưa kết nối nửa mở (trạng thái <strong><code>SYN_RECV</code></strong>) vào hàng đợi <strong>SYN backlog queue</strong> và gửi trả <code>SYN-ACK</code>. Trong tấn công <strong>SYN flood</strong>, kẻ xấu dùng hàng triệu IP nguồn giả mạo gửi tràn ngập <code>SYN</code> nhưng không bao giờ trả <code>ACK</code> cuối, làm đầy cứng hàng đợi <code>tcp_max_syn_backlog</code> khiến khách hàng thật không thể kết nối.</p>
+<p>Cơ chế bảo vệ chuẩn của Linux là <strong>SYN cookies</strong> (<code>net.ipv4.tcp_syncookies = 1</code>):</p>
+<pre><code class="language-bash">$ ss -tan state syn-recv | wc -l
+4096
+$ sysctl net.ipv4.tcp_max_syn_backlog net.ipv4.tcp_syncookies
+net.ipv4.tcp_max_syn_backlog = 4096
+net.ipv4.tcp_syncookies = 1
+$ dmesg -T | grep -i syncookies
+[Wed Dec 16 22:18:10 2026] TCP: request_sock_TCP: Possible SYN flooding on port 443. Sending cookies.
+</code></pre>
+<p>Đọc output: khi SYN queue đầy, kernel chuyển bước <code>SYN_RECV</code> thành <strong>stateless</strong> (không cấp phát RAM lưu trạng thái nữa). Nó mã hóa băm thông tin kết nối vào chính số sequence ban đầu (<code>ISN</code>) của gói <code>SYN-ACK</code> gửi ra. IP giả sẽ không nhận được <code>SYN-ACK</code>. Khi khách thật trả về gói <code>ACK</code> mang số <code>ISN + 1</code>, kernel kiểm chứng chữ ký toán học trong <code>O(1)</code> rồi lúc đó mới cấp RAM tạo socket thật. (Kernel chỉ bật SYN cookies khi hàng đợi đầy vì cookie chỉ nhét được một ít tùy chọn TCP cơ bản.)</p>
+<h2 id="4-flow-control-congestion-control-mat-goi-va-bdp">4. Flow Control, Congestion Control, Mất gói và BDP</h2>
+<h3 id="flow-control-rwnd-vs-congestion-control-cwnd">Flow Control (<code>rwnd</code>) vs Congestion Control (<code>cwnd</code>)</h3>
+<p>Hai cơ chế điều tiết tốc độ của TCP bảo vệ hai đối tượng hoàn toàn khác nhau:</p>
+<ul>
+<li><strong>Flow control (kiểm soát luồng)</strong>: bảo vệ <strong>máy nhận</strong> không bị tràn bộ đệm đọc. Máy nhận liên tục quảng bá dung lượng đệm còn trống trong header TCP qua <strong>receive window (<code>rwnd</code>)</strong>.</li>
+<li><strong>Congestion control (kiểm soát tắc nghẽn)</strong>: bảo vệ <strong>mạng trung gian</strong> (các router trên đường đi) khỏi sụp đổ vì tắc nghẽn. Máy gửi tự duy trì ước lượng sức chứa đường mạng qua <strong>congestion window (<code>cwnd</code>)</strong>.</li>
+</ul>
+<p>Tại mọi thời điểm, tổng lượng dữ liệu đang bay trên mạng chưa nhận ACK (<strong>in-flight data</strong>) luôn bị chặn bởi giá trị nhỏ hơn:</p>
+<pre><code class="language-text">in_flight &lt;= min(cwnd, rwnd)
+</code></pre>
+<pre><code class="language-bash">$ ss -tin dst 10.0.1.20
+ESTAB 0 0 10.0.1.10:53120 10.0.1.20:443
+      cubic wscale:7,7 rtt:12.4/1.2 cwnd:24 ssthresh:18 rcv_space:65536
+</code></pre>
+<p>Đọc output: <code>ss -tin</code> (<code>-i</code> in thông số nội bộ TCP) cho thấy kết nối đang dùng thuật toán tắc nghẽn <code>cubic</code>, bật window scaling (<code>wscale:7,7</code>), <code>rtt = 12.4 ms</code>, <code>cwnd = 24</code> gói MSS và ngưỡng <code>ssthresh = 18</code>.</p>
+<h3 id="slow-start-fast-retransmit-vs-rto-va-cu-sup-o-duoi-1-packet-loss">Slow Start, Fast Retransmit vs RTO và Cú sụp đổ dưới 1% Packet Loss</h3>
+<p>Khi một kết nối TCP mới mở, máy gửi chưa biết mạng rộng bao nhiêu nên bắt đầu bằng giai đoạn <strong>Slow Start</strong>: khởi điểm với <code>cwnd</code> nhỏ (thường <strong><code>10 MSS</code></strong> ~14.6 KB trên Linux hiện đại), rồi cứ mỗi vòng <strong>RTT</strong> nhận đủ ACK lại <strong>nhân đôi</strong> <code>cwnd</code> theo hàm mũ <code>O(2^k)</code> (10 -&gt; 20 -&gt; 40 -&gt; 80 gói) cho tới khi chạm ngưỡng <strong><code>ssthresh</code></strong> (sau đó tăng tuyến tính khoảng 1 MSS mỗi RTT trong giai đoạn Congestion Avoidance) hoặc gặp mất gói.</p>
+<p>TCP phát hiện gói bị mất theo hai cách với chênh lệch tốc độ rất lớn:</p>
+<ul>
+<li><strong>Fast Retransmit (nhanh, ~1 RTT)</strong>: nếu gói #2 rơi nhưng gói #3, #4, #5 vẫn tới nơi, máy nhận liên tục gửi lại cùng một số <code>ACK 2</code> (<strong>duplicate ACK</strong>). Khi nhận đủ <strong>3 duplicate ACKs</strong>, máy gửi hiểu ngay gói #2 bị mất và gửi lại tức thì mà không chờ đồng hồ hết giờ.</li>
+<li><strong>RTO (Retransmission Timeout, chậm)</strong>: nếu gói cuối rơi hoặc mất sạch gói sau nên không có 3 dup ACK, máy gửi phải đợi đồng hồ RTO (tối thiểu ~200 ms và tăng gấp đôi theo exponential backoff mỗi lần thất bại).</li>
+</ul>
+<p>Điều đáng kinh ngạc với các thuật toán kiểm soát tắc nghẽn dựa trên mất gói (<strong>loss-based</strong>) như Reno hay CUBIC là <strong>chỉ 1% packet loss trên đường truyền RTT cao có thể làm tốc độ sụt giảm tới 99%</strong>, không phải 1%:</p>
+<pre><code class="language-python">$ python3 -c '
+# Công thức xấp xỉ cho TCP loss-based: BW &lt;= (MSS / RTT) * (1 / sqrt(p))
+mss_bits = 1460 * 8
+rtt_sec = 0.080    # 80 ms RTT
+loss = 0.01        # 1% packet loss
+mbps = (mss_bits / rtt_sec) / (loss ** 0.5) / 1e6
+print(f&quot;Đường 10 Gbps nhưng 1 luồng TCP tụt còn khoảng: {mbps:.2f} Mbps&quot;)
+'
+Đường 10 Gbps nhưng 1 luồng TCP tụt còn khoảng: 1.46 Mbps
+</code></pre>
+<p>Đọc kết quả: vì CUBIC/Reno coi mỗi lần mất gói là tắc nghẽn nặng nên lập tức cắt 30% đến 50% <code>cwnd</code> và phải mất nhiều vòng RTT 80 ms để bò lại, khiến một luồng TCP trên đường 10 Gbps tụt xuống chỉ còn vài Mbps. Thuật toán hiện đại hơn như <strong>BBR</strong> (Bottleneck Bandwidth and Round-trip propagation time) ước lượng trực tiếp băng thông khả dụng và RTT tối thiểu thay vì chỉ phản ứng với mất gói nên chịu mất gói ngẫu nhiên tốt hơn nhiều.</p>
+<h3 id="latency-bandwidth-throughput-va-bandwidth-delay-product-bdp">Latency, Bandwidth, Throughput và Bandwidth-Delay Product (BDP)</h3>
+<ul>
+<li><strong>Latency</strong> (ms): thời gian một gói tin đi qua mạng (đo RTT bằng <code>ping</code>).</li>
+<li><strong>Bandwidth</strong> (Mbps / Gbps): sức chứa lý thuyết tối đa của đường truyền.</li>
+<li><strong>Throughput</strong> (Mbps / MB/s): tốc độ dữ liệu thực tế đạt được (đo bằng <code>iperf3</code>), luôn nhỏ hơn hoặc xấp xỉ bandwidth do tiêu hao header, cửa sổ TCP và mất gói.</li>
+</ul>
+<p><strong>Bandwidth-Delay Product (BDP)</strong> là tổng lượng dữ liệu cần phải <strong>đang bay đồng thời trên đường truyền</strong> để lấp đầy 100% ống mạng:</p>
+<pre><code class="language-text">BDP = Bandwidth x RTT
+</code></pre>
+<p>Nếu TCP receive window bị kẹt ở mức nhỏ (ví dụ <strong>64 KiB</strong>, giới hạn 16-bit gốc khi tắt TCP Window Scaling) trên một đường truyền 1 Gbps có RTT 100 ms:</p>
+<pre><code class="language-python">$ python3 -c '
+bdp_mb = (1e9 / 8) * 0.100 / 1e6         # 1 Gbps x 0.1s = 12.5 MB
+max_mbps = (65536 * 8) / 0.100 / 1e6     # Tối đa 64 KiB mỗi 0.1s
+print(f&quot;BDP = {bdp_mb:.1f} MB | Throughput tối đa với window 64 KiB = {max_mbps:.2f} Mbps&quot;)
+'
+BDP = 12.5 MB | Throughput tối đa với window 64 KiB = 5.24 Mbps
+</code></pre>
+<p>Đọc kết quả: bên gửi bơm xong 64 KiB chỉ trong chưa đầy 1 ms rồi buộc phải ngồi im chờ ~99 ms đợi ACK quay về, lãng phí hơn 99% đường truyền 1 Gbps! Để lấp đầy ống mạng đường dài, bắt buộc bật <strong>TCP Window Scaling</strong> (<code>net.ipv4.tcp_window_scaling = 1</code>) và tăng bộ đệm <code>net.ipv4.tcp_rmem</code> / <code>tcp_wmem</code> đạt ít nhất mức BDP (<code>&gt;= 12.5 MB</code>).</p>
+<h2 id="5-chuoi-phan-giai-dns-dig-trace-va-bay-ttl-cutover">5. Chuỗi phân giải DNS (<code>dig +trace</code>) và Bẫy TTL Cutover</h2>
+<p>DNS là một cây phân cấp đọc ngược từ phải sang trái (<code>api.example.com.</code> đi từ dấu chấm gốc <code>.</code> -&gt; <code>.com</code> -&gt; <code>example.com</code>). Khi toàn bộ bộ nhớ đệm đều trống, quá trình phân giải đi theo đúng đường:</p>
+<pre><code class="language-text">App -&gt; OS Stub Resolver -&gt; Recursive Resolver (ISP / 8.8.8.8 / VPC DNS)
+                               |-- 1. Hỏi Root (.)        -&gt; trỏ về TLD .com
+                               |-- 2. Hỏi TLD (.com)      -&gt; trỏ về Authoritative NS
+                               +-- 3. Hỏi Authoritative NS -&gt; trả A record + TTL
+</code></pre>
+<p>Bạn xem trực tiếp toàn bộ chuỗi này bằng <code>dig +trace</code>:</p>
+<pre><code class="language-bash">$ dig +trace api.example.com
+.                        518400  IN  NS  a.root-servers.net.
+com.                     172800  IN  NS  a.gtld-servers.net.
+example.com.             172800  IN  NS  ns1.example.net.
+api.example.com.            300  IN  A   203.0.113.42
+</code></pre>
+<p>Đọc output: sau khi nhận <code>203.0.113.42</code> với <code>TTL = 300</code>, recursive resolver lưu kết quả vào cache và trả lời các truy vấn sau trong <code>O(1)</code> mà không hỏi lại authoritative NS cho tới khi hết 300 giây.</p>
+<h3 id="bay-van-hanh-khi-ha-ttl-qua-tre-truoc-luc-oi-ip">Bẫy vận hành khi hạ TTL quá trễ trước lúc đổi IP</h3>
+<p>DNS hoạt động theo cơ chế <strong>kéo (pull &amp; cache)</strong>, hoàn toàn không có lệnh đẩy để xóa cache trên các recursive resolver toàn cầu. Nếu một bản ghi <code>A</code> đang có <code>TTL = 3600</code> (1 giờ) và bạn chỉ hạ TTL xuống <code>60</code> giây <strong>10 phút trước khi đổi IP</strong>:</p>
+<pre><code class="language-text">10:00  Resolver A hỏi và cache: api.example.com -&gt; 198.51.100.10 (hợp lệ tới 11:00)
+10:05  Bạn đổi TTL từ 3600s -&gt; 60s trên Authoritative NS
+10:15  Bạn đổi IP sang 203.0.113.20
+       -&gt; Resolver A KHÔNG hỏi lại nên vẫn trả IP cũ cho tới tận 11:00 (45 phút sau)!
+</code></pre>
+<p>Đọc ví dụ: quy tắc vàng khi chuyển đổi IP (DNS cutover) là phải <strong>hạ TTL xuống thấp trước thời điểm đổi IP ít nhất bằng <code>1 x TTL_cũ</code></strong> (trong ví dụ này là trước ít nhất 1 giờ) để mọi bản cache cũ hết hạn sạch trước khi đổi IP.</p>
+<h2 id="6-tls-13-http11-vs-http2-vs-http3-va-keep-alive">6. TLS 1.3, HTTP/1.1 vs HTTP/2 vs HTTP/3 và Keep-Alive</h2>
+<h3 id="tls-13-1-rtt-vs-tls-12-2-rtt">TLS 1.3 (1-RTT) vs TLS 1.2 (2-RTT)</h3>
+<p>Trên <strong>TLS 1.2</strong>, thiết lập kênh mã hóa tốn <strong>2 vòng đi-về (2-RTT)</strong>: vòng 1 để thương lượng bộ mã và nhận chứng chỉ; vòng 2 mới trao đổi tham số khóa phiên (<code>ClientKeyExchange</code>). Trên <strong>TLS 1.3</strong>, ngay trong gói <strong><code>ClientHello</code></strong> đầu tiên, client đoán nhóm thuật toán phổ biến (như đường cong <code>X25519</code>) và gửi kèm luôn nửa khóa công khai (<strong><code>key_share</code></strong>). Server nhận được liền tính ra khóa phiên ngay lập tức và trả về <code>ServerHello + key_share + Certificate (đã mã hóa) + Finished</code> trong cùng một lượt phản hồi.</p>
+<pre><code class="language-text">TLS 1.2 (2-RTT):
+  Client -&gt; ClientHello -&gt; Server
+  Client &lt;- ServerHello + Certificate + ServerKeyExchange &lt;- Server   (Hết RTT 1)
+  Client -&gt; ClientKeyExchange + Finished -&gt; Server
+  Client &lt;- Finished &lt;- Server                                        (Hết RTT 2)
+  Client -&gt; HTTP Request -&gt; Server
+
+TLS 1.3 (1-RTT):
+  Client -&gt; ClientHello + key_share -&gt; Server
+  Client &lt;- ServerHello + key_share + [Encrypted Cert + Finished] &lt;- Server  (Hết RTT 1)
+  Client -&gt; Finished + HTTP Request -&gt; Server
+</code></pre>
+<p>Đọc ví dụ: trên đường truyền RTT 150 ms, TLS 1.3 cắt giảm ngay 150 ms cho mỗi kết nối mới (và còn hỗ trợ <strong>0-RTT</strong> khi nối lại phiên cũ, dù cần cẩn trọng với tấn công phát lại replay attack). Ngoài ra, TLS 1.3 loại bỏ hoàn toàn các thuật toán cũ không có <strong>Forward Secrecy</strong> (như RSA key exchange tĩnh) và mã hóa cả phần chứng chỉ server để tăng quyền riêng tư.</p>
+<h3 id="http11-vs-http2-vs-http3-quic">HTTP/1.1 vs HTTP/2 vs HTTP/3 (QUIC)</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">HTTP/1.1</th>
+<th style="text-align: left;">HTTP/2</th>
+<th style="text-align: left;">HTTP/3 (QUIC)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Giao thức tầng dưới</td>
+<td style="text-align: left;">TCP (+ TLS 1.2/1.3)</td>
+<td style="text-align: left;">TCP (+ TLS 1.2/1.3)</td>
+<td style="text-align: left;"><strong>QUIC trên nền UDP</strong> (tích hợp sẵn <strong>TLS 1.3</strong>)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Đa luồng trên 1 kết nối</td>
+<td style="text-align: left;">Không (1 request tại 1 thời điểm trên mỗi kết nối -&gt; trình duyệt mở ~6 TCP song song).</td>
+<td style="text-align: left;"><strong>Multiplexing</strong>: nhiều <strong>stream</strong> xen kẽ trên 1 kết nối TCP + nén header (HPACK).</td>
+<td style="text-align: left;"><strong>Multiplexing độc lập</strong> ở tầng vận chuyển (QPACK).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Head-of-Line (HoL) Blocking</td>
+<td style="text-align: left;">Bị HoL ở tầng HTTP.</td>
+<td style="text-align: left;">Hết HoL tầng HTTP, nhưng <strong>vẫn bị HoL ở tầng TCP</strong>.</td>
+<td style="text-align: left;"><strong>Xóa bỏ hoàn toàn</strong> TCP HoL blocking.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Chi phí khởi tạo kết nối</td>
+<td style="text-align: left;">TCP (1 RTT) + TLS 1.3 (1 RTT) = <strong>2 RTT</strong>.</td>
+<td style="text-align: left;">TCP (1 RTT) + TLS 1.3 (1 RTT) = <strong>2 RTT</strong>.</td>
+<td style="text-align: left;">Gộp vận chuyển + TLS 1.3 = <strong>1 RTT</strong> (hoặc <strong>0 RTT</strong>).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Đổi mạng (Wi-Fi -&gt; 5G)</td>
+<td style="text-align: left;">Đứt kết nối (đổi IP làm hỏng 5-tuple TCP).</td>
+<td style="text-align: left;">Đứt kết nối.</td>
+<td style="text-align: left;"><strong>Giữ nguyên kết nối</strong> nhờ <strong>Connection ID</strong> của QUIC.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Tại sao <strong>HTTP/2 vẫn bị Head-of-Line (HoL) blocking</strong> trên mạng có mất gói? Vì TCP đảm bảo giao dữ liệu đúng thứ tự byte tuyệt đối cho toàn bộ kết nối mà không biết bên trong chứa nhiều stream HTTP/2 độc lập:</p>
+<pre><code class="language-text">Trên 1 kết nối TCP của HTTP/2:
+[Stream A - gói 1 (MẤT!)] [Stream B - gói 1 (đã tới)] [Stream C - gói 1 (đã tới)]
+-&gt; TCP kernel giữ chặt Stream B và C trong receive buffer, không giao lên ứng dụng
+   cho tới khi Stream A - gói 1 được gửi lại thành công!
+</code></pre>
+<p>Đọc ví dụ: khi tỉ lệ mất gói từ 2% trở lên, một gói rơi làm đứng hình toàn bộ các stream trên kết nối HTTP/2. <strong>HTTP/3</strong> giải quyết dứt điểm bằng cách đưa <strong>QUIC</strong> chạy trên <strong>UDP</strong>: QUIC tự thực hiện gửi lại gói mất và kiểm soát tắc nghẽn nhưng quản lý thứ tự riêng cho từng stream, nên gói rơi của Stream A chỉ làm trễ Stream A, còn Stream B và C vẫn được giao ngay cho ứng dụng.</p>
+<h3 id="chi-phi-khi-bo-quen-http-keep-alive-va-connection-pooling">Chi phí khi bỏ quên HTTP Keep-Alive và Connection Pooling</h3>
+<p>Khi một service nội bộ mở một kết nối HTTPS mới cho từng lời gọi API thay vì dùng <strong>keep-alive</strong> và <strong>connection pool</strong>:</p>
+<pre><code class="language-text">Không dùng pool (RTT = 2 ms):
+  TCP handshake (2 ms) + TLS 1.3 (2 ms) + HTTP (2 ms) = 6 ms
+  + CPU mã hóa TLS + TCP Slow Start + 1 socket TIME_WAIT (nguy cơ cạn ephemeral port!)
+
+Có connection pool (tái sử dụng kết nối đã mở):
+  HTTP (2 ms), 0 handshake, 0 slow start, 0 socket TIME_WAIT.
+</code></pre>
+<p>Đọc kết quả: dưới tải hàng nghìn request/giây, thiếu connection pool làm tăng gấp 3 độ trễ mạng, đốt mạnh CPU cho bắt tay TLS và nhanh chóng gây lỗi <code>EADDRNOTAVAIL</code> do cạn cổng tạm.</p>
+<h2 id="7-toan-canh-ieu-gi-xay-ra-khi-ban-mo-mot-url">7. Toàn cảnh: Điều gì xảy ra khi bạn mở một URL?</h2>
+<p>Khi toàn bộ bộ nhớ đệm đều trống và bạn mở <code>https://api.example.com/status</code> trên trình duyệt, chuỗi phụ thuộc nhân quả bắt buộc diễn ra theo đúng thứ tự:</p>
+<ol>
+<li><strong>DNS lookup</strong>: kiểm tra bộ đệm trình duyệt, <code>/etc/hosts</code>, stub resolver -&gt; recursive resolver -&gt; Root -&gt; TLD -&gt; Authoritative NS để lấy IP của <code>api.example.com</code>.</li>
+<li><strong>TCP 3-way handshake</strong>: gửi <code>SYN</code> tới port <code>443</code> (dùng bảng route và ARP tìm MAC gateway), nhận <code>SYN-ACK</code>, gửi <code>ACK</code> (tốn 1 RTT).</li>
+<li><strong>TLS handshake</strong>: gửi <code>ClientHello</code> kèm <strong>SNI</strong> và <code>key_share</code> (TLS 1.3), nhận chứng chỉ server, xác thực chuỗi CA, hạn dùng và SAN, thống nhất khóa phiên (tốn 1 RTT với TLS 1.3).</li>
+<li><strong>HTTP request &amp; response</strong>: gửi <code>GET /status</code> qua kênh đã mã hóa và nhận phản hồi HTTP (tốn ít nhất 1 RTT).</li>
+<li><strong>Parse &amp; render</strong>: trình duyệt phân tích HTML/JSON/CSS/JS và hiển thị nội dung lên màn hình.</li>
+</ol>
+<p>Bạn đo trực tiếp từng mốc thời gian này bằng <code>curl -w</code>:</p>
+<pre><code class="language-bash">$ curl -w 'dns:%{time_namelookup}s tcp:%{time_connect}s tls:%{time_appconnect}s total:%{time_total}s\n' \
+  -o /dev/null -s https://example.com
+dns:0.014s tcp:0.038s tls:0.068s total:0.105s
+</code></pre>
+<p>Đọc output: thời gian cộng dồn tăng dần theo đúng thứ tự 4 pha mạng: DNS xong lúc <code>14 ms</code>, TCP handshake xong lúc <code>38 ms</code> (+24 ms), TLS xong lúc <code>68 ms</code> (+30 ms), và nhận xong toàn bộ HTTP response lúc <code>105 ms</code>.</p>
+<h2 id="8-nat-nf_conntrack-bgp-anycast-va-l4-dsr-vs-l7">8. NAT, <code>nf_conntrack</code>, BGP, Anycast và L4 (DSR) vs L7</h2>
+<h3 id="nat-va-bang-nf_conntrack-trong-linux-kernel">NAT và Bảng <code>nf_conntrack</code> trong Linux Kernel</h3>
+<p>Để <strong>NAT</strong> (dịch IP/port giữa mạng nội bộ và internet) hoặc stateful firewall biết gói tin trả về thuộc về máy nội bộ nào, hệ thống Netfilter trong kernel Linux duy trì một bảng theo dõi kết nối trong RAM gọi là <strong>conntrack table</strong> (<code>nf_conntrack</code>). Mỗi luồng TCP/UDP đi qua chiếm 1 mục (khoảng ~300 byte RAM).</p>
+<p>Khi lưu lượng tăng đột biến làm số mục chạm trần <strong><code>nf_conntrack_max</code></strong>, kernel lập tức vứt bỏ các gói mở kết nối mới và ghi log vào <code>dmesg</code>:</p>
+<pre><code class="language-bash">$ sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+net.netfilter.nf_conntrack_count = 65536
+net.netfilter.nf_conntrack_max = 65536
+
+$ dmesg -T | tail -n 1
+[Wed Dec 16 22:15:02 2026] nf_conntrack: table full, dropping packet
+</code></pre>
+<p>Đọc output: thấy thông báo <code>nf_conntrack: table full, dropping packet</code> nghĩa là bảng theo dõi trạng thái Netfilter trong RAM kernel đã đầy cứng (không liên quan tới dung lượng đĩa <code>/var/log</code> hay bảng route). Cách xử lý là tăng <code>net.netfilter.nf_conntrack_max</code> (và tăng kích thước bảng băm <code>hashsize</code> tương ứng), đồng thời rà soát timeout của các phiên cũ.</p>
+<h3 id="bgp-va-anycast-routing">BGP và Anycast Routing</h3>
+<p>Internet là tập hợp hàng chục nghìn mạng độc lập (ISP, nhà cung cấp cloud, tổ chức lớn), mỗi mạng là một <strong>Autonomous System (AS)</strong> có một mã số duy nhất (<strong>ASN</strong>). <strong>BGP</strong> (Border Gateway Protocol, chạy trên <strong>TCP port 179</strong>) là giao thức định tuyến kiểu <strong>path-vector</strong> để các AS trao đổi thông tin về các dải IP (<strong>IP prefixes</strong>) mà chúng có thể đi tới.</p>
+<pre><code class="language-text">AS 65001 quảng bá prefix: 203.0.113.0/24
+AS 65002 học được tuyến:  203.0.113.0/24 via AS-PATH [65001]
+AS 65003 chọn đường dựa vào chính sách (Local Preference) rồi mới tới AS-PATH ngắn nhất
+</code></pre>
+<p>Đọc ví dụ: BGP chọn tuyến dựa trên <strong>chính sách thương mại</strong> (Local Preference, peering/transit) và độ dài <code>AS-PATH</code>. Chỉ cần một ISP quảng bá nhầm prefix của tổ chức khác (<strong>BGP hijack / leak</strong>), lưu lượng cả một vùng lớn có thể bị hút lệch hướng và mất kết nối.</p>
+<p>Dựa trên BGP, các hệ thống DNS toàn cầu (<code>1.1.1.1</code>, <code>8.8.8.8</code>) và CDN sử dụng <strong>Anycast</strong>: nhiều trung tâm dữ liệu (PoP) ở các châu lục khác nhau <strong>cùng quảng bá chung một dải IP duy nhất</strong> lên mạng BGP toàn cầu. Các router BGP tự động dẫn gói tin của người dùng tới PoP gần nhất về mặt định tuyến (người dùng ở Việt Nam đi tới Singapore, ở Đức đi tới Frankfurt). Nếu một PoP gặp sự cố và ngừng quảng bá BGP, lưu lượng tự động chuyển dự phòng sang PoP gần kế tiếp; đồng thời các cuộc tấn công DDoS bị cô lập và hấp thụ tại từng khu vực.</p>
+<h3 id="l4-load-balancer-kem-dsr-vs-l7-load-balancer">L4 Load Balancer (kèm DSR) vs L7 Load Balancer</h3>
+<p>Sự khác biệt kiến trúc sâu giữa L4 và L7 nằm ở việc <strong>ai kết thúc kết nối TCP/TLS</strong>:</p>
+<ul>
+<li><strong>L7 Load Balancer</strong> (Nginx, Envoy, AWS ALB): đóng vai đích cuối (<strong>TLS termination</strong>), hoàn tất TCP + TLS với client, giải mã HTTP để đọc <code>Host</code>, URL path (<code>/api/*</code> vs <code>/static/*</code>), chèn header (như <code>X-Request-Id</code>), rồi mở kết nối TCP thứ hai vào backend. Linh hoạt nhưng tốn CPU giải mã/parse HTTP và thêm độ trễ.</li>
+<li><strong>L4 Load Balancer</strong> (AWS NLB, IPVS, HAProxy ở chế độ TCP): chỉ nhìn <strong>5-tuple (IP/port)</strong> và chuyển tiếp gói TCP/UDP thẳng sang backend mà không giải mã TLS hay parse HTTP.</li>
+</ul>
+<p>Với các hệ thống có lưu lượng <strong>bất đối xứng cực lớn</strong> (request vài trăm byte nhưng response video/file lên tới hàng chục Gbps), kỹ sư thường kết hợp <strong>L4 Load Balancer + DSR (Direct Server Return)</strong>:</p>
+<pre><code class="language-text">Chiều đi (nhỏ, ~1 KB):   Client -&gt; L4 LB (đổi MAC / bọc IP-in-IP) -&gt; Backend (gắn VIP lên lo)
+Chiều về (lớn, ~50 MB):  Backend ----------------------------------&gt; Client (đi thẳng, bỏ qua LB!)
+</code></pre>
+<p>Đọc ví dụ: backend trả lời trực tiếp ra client với IP nguồn là VIP của load balancer mà không cần đẩy 50 MB video đi ngược qua card mạng của L4 LB. Nhờ tránh cả chi phí parse L7/TLS lẫn nút thắt băng thông chiều ra, một cụm L4 DSR nhỏ có thể gánh lưu lượng tải ra gấp hàng chục lần băng thông NIC của chính nó.</p>
+<h2 id="9-o-phuc-tap-va-con-so-can-nho">9. Độ phức tạp và con số cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục / Thông số</th>
+<th style="text-align: left;">Giá trị / Công thức chuẩn</th>
+<th style="text-align: left;">Ý nghĩa</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Kích thước header tối thiểu</td>
+<td style="text-align: left;">Ethernet <code>14B</code> (+ <code>4B</code> FCS), IPv4 <code>20B</code>, TCP <code>20B</code></td>
+<td style="text-align: left;">MTU <code>1500B</code> -&gt; TCP <strong>MSS</strong> chuẩn = <code>1460B</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Công thức <code>ack</code> TCP</td>
+<td style="text-align: left;"><code>next_ack = seq_start + length</code></td>
+<td style="text-align: left;"><code>SYN</code> và <code>FIN</code> chiếm <code>1</code> số sequence ảo.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Tra cứu bảng MAC / 5-tuple / SYN cookie</td>
+<td style="text-align: left;"><code>O(1)</code></td>
+<td style="text-align: left;">Dùng CAM (switch) hoặc hash table / hash hàm (kernel).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Slow Start (<code>cwnd</code>)</td>
+<td style="text-align: left;">Khởi đầu <code>10 MSS</code> (~14.6 KB), nhân đôi mỗi RTT (<code>O(2^k)</code>)</td>
+<td style="text-align: left;">Tăng tuyến tính sau khi vượt <code>ssthresh</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Fast Retransmit vs RTO</td>
+<td style="text-align: left;"><strong>3 duplicate ACKs</strong> (~1 RTT) vs RTO (<code>&gt;= 200 ms</code>)</td>
+<td style="text-align: left;">3 dup ACK phục hồi mất gói nhanh hơn nhiều.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Công thức BDP</td>
+<td style="text-align: left;"><code>BDP = Bandwidth x RTT</code></td>
+<td style="text-align: left;">TCP window phải <code>&gt;= BDP</code> để lấp đầy đường ống.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Số RTT thiết lập kết nối</td>
+<td style="text-align: left;">HTTP/2 + TLS 1.3: <code>2 RTT</code></td>
+<td style="text-align: left;">HTTP/3 (QUIC): <code>1 RTT</code> (hoặc <code>0 RTT</code> nối lại).</td>
+</tr>
+<tr>
+<td style="text-align: left;">Dải ephemeral port mặc định Linux</td>
+<td style="text-align: left;"><code>32768</code> đến <code>60999</code> (<code>28,232</code> cổng)</td>
+<td style="text-align: left;">Xem tại <code>/proc/sys/net/ipv4/ip_local_port_range</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Giao thức BGP</td>
+<td style="text-align: left;"><strong>TCP port <code>179</code></strong></td>
+<td style="text-align: left;">Định tuyến path-vector giữa các AS.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Quy tắc hạ DNS TTL</td>
+<td style="text-align: left;">Hạ trước ít nhất <strong><code>1 x TTL_cũ</code></strong></td>
+<td style="text-align: left;">Đảm bảo bản ghi cache cũ hết hạn trước cutover.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="10-loi-hay-gap-va-cach-debug">10. Lỗi hay gặp và cách debug</h2>
+<h3 id="1-reverse-proxy-bao-cannot-assign-requested-address-eaddrnotavail-duoi-tai-cao">1. Reverse proxy báo <code>Cannot assign requested address</code> (<code>EADDRNOTAVAIL</code>) dưới tải cao</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: sau 10 đến 20 giây tải cao, các lời gọi từ proxy sang cùng một backend bắt đầu báo <code>EADDRNOTAVAIL</code>.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>ss -tan state time-wait | wc -l</code> và <code>cat /proc/sys/net/ipv4/ip_local_port_range</code>.</li>
+<li><strong>Ý nghĩa</strong>: proxy không dùng keep-alive/connection pool nên hơn 28,000 cổng tạm tới cùng 1 <code>(dst_ip, dst_port)</code> bị kẹt hết trong <code>TIME_WAIT</code>. Bật <code>keepalive</code> cho upstream (ví dụ trong Nginx hoặc HTTP client) là cách sửa tận gốc.</li>
+</ul>
+<h3 id="2-nat-gateway-hoac-node-kubernetes-ot-ngot-drop-ket-noi-moi-khi-traffic-tang-vot">2. NAT Gateway hoặc node Kubernetes đột ngột drop kết nối mới khi traffic tăng vọt</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: khách hàng gặp timeout ngẫu nhiên lúc cao điểm dù CPU và băng thông mạng vẫn thấp.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>dmesg -T | grep conntrack</code> và <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code>.</li>
+<li><strong>Ý nghĩa</strong>: <code>nf_conntrack_count</code> chạm trần <code>nf_conntrack_max</code> kèm thông báo <code>nf_conntrack: table full, dropping packet</code>. Cần tăng <code>nf_conntrack_max</code> (và <code>hashsize</code>) tương xứng với lượng RAM khả dụng.</li>
+</ul>
+<h3 id="3-uong-truyen-1-gbps-lien-vung-nhung-truyen-file-chi-at-5-mbps">3. Đường truyền 1 Gbps liên vùng nhưng truyền file chỉ đạt ~5 Mbps</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: tải file giữa hai datacenter cách xa nhau (RTT ~100 ms) cực chậm dù <code>ping</code> ổn định và không thấy nghẽn CPU.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>ss -tin</code>, <code>sysctl net.ipv4.tcp_window_scaling net.ipv4.tcp_rmem net.ipv4.tcp_wmem</code>, kiểm tra mất gói bằng <code>mtr -n &lt;host&gt;</code>.</li>
+<li><strong>Ý nghĩa</strong>: hai thủ phạm phổ biến nhất là (1) cửa sổ TCP quá nhỏ so với BDP (chưa bật window scaling hoặc <code>tcp_rmem</code> nhỏ), hoặc (2) mất gói nhẹ (~1%) khiến CUBIC cắt liên tục <code>cwnd</code> (xem xét chuyển sang BBR và xử lý đường truyền mất gói).</li>
+</ul>
+<h3 id="4-oi-ip-tren-dns-nhung-nguoi-dung-van-truy-cap-may-chu-cu-hang-chuc-phut">4. Đổi IP trên DNS nhưng người dùng vẫn truy cập máy chủ cũ hàng chục phút</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: kiểm tra trên authoritative nameserver đã thấy IP mới, nhưng nhiều vùng vẫn gọi vào server cũ.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>dig +trace &lt;domain&gt;</code> và <code>dig @8.8.8.8 &lt;domain&gt;</code> (nhìn con số TTL đếm ngược ở cột 2).</li>
+<li><strong>Ý nghĩa</strong>: các recursive resolver vẫn đang giữ bản ghi cũ theo TTL cũ vì TTL chưa được hạ đủ sớm trước thời điểm cutover. Chờ hết vòng đời TTL cũ và rút kinh nghiệm hạ TTL trước ít nhất <code>1 x TTL_cũ</code>.</li>
+</ul>
+<h3 id="5-tcpdump-thay-s-r-so-voi-s-lap-lai-khong-hoi-am">5. <code>tcpdump</code> thấy <code>[S]</code> -&gt; <code>[R.]</code> so với <code>[S]</code> lặp lại không hồi âm</h3>
+<ul>
+<li><strong>Triệu chứng</strong>: dịch vụ A không gọi được sang dịch vụ B trên port <code>8443</code>.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>sudo tcpdump -nn host &lt;ip_B&gt; and port 8443</code>.</li>
+<li><strong>Ý nghĩa</strong>: nếu thấy <code>[S]</code> rồi nhận <code>[R.]</code> ngay tức thì, mạng hoàn toàn thông và cần kiểm tra app trên máy B (chưa chạy, sai port, chỉ bind <code>127.0.0.1</code> hoặc firewall <code>REJECT</code>). Nếu chỉ thấy <code>[S]</code> lặp đi lặp lại không có phản hồi, kiểm tra Security Group, NACL, iptables <code>DROP</code> hoặc bảng định tuyến.</li>
+</ul>
+<h2 id="11-cau-hoi-phong-van-hay-gap">11. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-as-a-packet-travels-from-your-laptop-through-five-routers-to-a-remote-server-no-nat-how-do-its-mac-and-ip-addresses-change">Q: As a packet travels from your laptop through five routers to a remote server (no NAT), how do its MAC and IP addresses change?</h3>
+<p>Địa chỉ IP nguồn và đích giữ nguyên từ đầu tới cuối (end-to-end) để định danh hai máy đầu cuối. Địa chỉ MAC nguồn và đích bị viết lại hoàn toàn ở từng chặng router (hop-by-hop) vì Ethernet frame chỉ hoạt động trong phạm vi từng liên kết cục bộ.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Without NAT, the source and destination IP addresses remain unchanged end-to-end from the laptop to the server. In contrast, the source and destination MAC addresses are rewritten at every router hop because Ethernet frames only deliver traffic across each local link.</p>
+</blockquote>
+<h3 id="q-why-does-tcp-use-a-four-way-handshake-fin-ack-fin-ack-to-close-a-connection-gracefully">Q: Why does TCP use a four-way handshake (<code>FIN</code>, <code>ACK</code>, <code>FIN</code>, <code>ACK</code>) to close a connection gracefully?</h3>
+<p>Vì TCP là kênh truyền song công toàn phần (full-duplex), chiều gửi từ client sang server và chiều ngược lại hoàn toàn độc lập. Khi bên A gửi <code>FIN</code> và nhận <code>ACK</code>, kết nối vào trạng thái half-closed: bên B vẫn có thể gửi nốt dữ liệu cho tới khi B tự gửi <code>FIN</code> và nhận <code>ACK</code> riêng.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> TCP is full-duplex, meaning each direction carries an independent byte stream. Sending a <code>FIN</code> and receiving an <code>ACK</code> only closes one side's send direction, so the other side must send its own <code>FIN</code> and receive an <code>ACK</code> once it finishes sending remaining data.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-tcp-flow-control-and-congestion-control-and-how-does-tcp-slow-start-work">Q: What is the difference between TCP flow control and congestion control, and how does TCP slow start work?</h3>
+<p>Flow control bảo vệ bộ đệm của bên nhận thông qua <code>rwnd</code>, còn congestion control bảo vệ mạng trung gian khỏi tắc nghẽn thông qua <code>cwnd</code>; dữ liệu đang bay bị chặn bởi <code>min(cwnd, rwnd)</code>. Slow start mở đầu với <code>cwnd</code> nhỏ (thường 10 MSS) và nhân đôi sau mỗi RTT cho tới khi chạm <code>ssthresh</code> hoặc gặp mất gói.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Flow control protects the receiver from being overwhelmed using the advertised receive window (<code>rwnd</code>), while congestion control protects the intermediate network using the sender's congestion window (<code>cwnd</code>). Slow start begins with a small <code>cwnd</code> and doubles it every round-trip time until it reaches <code>ssthresh</code> or detects packet loss.</p>
+</blockquote>
+<h3 id="q-why-can-1-packet-loss-on-a-10-gbps-link-with-80-ms-rtt-collapse-a-single-tcp-stream-down-to-just-a-few-mbps">Q: Why can 1% packet loss on a 10 Gbps link with 80 ms RTT collapse a single TCP stream down to just a few Mbps?</h3>
+<p>Các thuật toán tắc nghẽn truyền thống dựa trên mất gói (như Reno/CUBIC) coi mất gói là tắc nghẽn nghiêm trọng nên lập tức cắt giảm mạnh <code>cwnd</code> rồi phải mất nhiều vòng RTT 80 ms để tăng lại. Khi mất gói xảy ra ở mức 1%, <code>cwnd</code> bị đè thấp liên tục nên thông lượng giảm mạnh hơn rất nhiều so với 1% (BBR cải thiện rõ tình huống này).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Loss-based TCP algorithms like CUBIC interpret packet loss as severe congestion, sharply cut <code>cwnd</code>, and take many 80-millisecond round trips to recover. Under steady 1 percent loss, <code>cwnd</code> stays compressed and single-stream throughput collapses to a few megabits per second unless you fix the loss or use a model-based algorithm like BBR.</p>
+</blockquote>
+<h3 id="q-what-is-the-bandwidth-delay-product-bdp-and-why-does-a-64-kib-tcp-window-cap-a-1-gbps-100-ms-link-around-52-mbps">Q: What is the Bandwidth-Delay Product (BDP), and why does a 64 KiB TCP window cap a 1 Gbps / 100 ms link around 5.2 Mbps?</h3>
+<p>BDP bằng <code>Bandwidth x RTT</code>, tức lượng dữ liệu cần đang bay trên mạng để ống luôn đầy (1 Gbps x 0.1s = 12.5 MB). Nếu cửa sổ TCP bị kẹt ở 64 KiB, bên gửi đẩy hết 64 KiB rồi phải chờ trọn 100 ms đợi ACK, giới hạn tốc độ ở <code>64 KiB / 0.1s ≈ 5.24 Mbps</code>. Cần bật TCP Window Scaling và tăng buffer socket.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The Bandwidth-Delay Product (<code>Bandwidth * RTT</code>) is the amount of in-flight data needed to keep a link full, which is 12.5 MB for a 1 Gbps link with a 100 ms RTT. With a 64 KiB receive window, the sender stalls waiting for ACKs every round trip, capping throughput at roughly 5.2 Mbps until TCP window scaling and larger buffers are enabled.</p>
+</blockquote>
+<h3 id="q-explain-what-happens-step-by-step-when-you-type-httpsapiexamplecomstatus-in-a-browser-with-cold-caches">Q: Explain what happens step by step when you type <code>https://api.example.com/status</code> in a browser with cold caches.</h3>
+<p>Trình duyệt phân giải tên miền qua DNS (stub -&gt; recursive -&gt; Root -&gt; TLD -&gt; Authoritative) để lấy IP, rồi thực hiện TCP 3-way handshake tới port 443, tiếp theo là TLS handshake (xác thực chứng chỉ và thiết lập khóa mã hóa), sau đó mới gửi HTTP <code>GET /status</code>, nhận phản hồi rồi phân tích và hiển thị.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> With empty caches, the client first resolves <code>api.example.com</code> through DNS (recursive resolver querying Root, TLD, and Authoritative servers) to get an IP address. It then completes a TCP three-way handshake on port 443, negotiates a TLS handshake to verify the certificate and derive session keys, sends the encrypted HTTP GET request, and finally parses and renders the response.</p>
+</blockquote>
+<h3 id="q-why-does-tls-13-finish-in-1-rtt-instead-of-tls-12s-2-rtt">Q: Why does TLS 1.3 finish in 1-RTT instead of TLS 1.2's 2-RTT?</h3>
+<p>Trong TLS 1.3, client gửi kèm sẵn nửa khóa trao đổi (<code>key_share</code>) ngay trong bản tin <code>ClientHello</code> đầu tiên thay vì chờ vòng thứ hai. Server tính được khóa phiên ngay lập tức và trả <code>ServerHello + key_share + Certificate + Finished</code> trong cùng một lượt, giúp client gửi dữ liệu HTTP ngay sau đúng 1 RTT.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> TLS 1.3 cuts handshake latency to 1-RTT by having the client include its Diffie-Hellman <code>key_share</code> directly inside the initial <code>ClientHello</code>. The server immediately derives the session keys and responds with its <code>key_share</code>, encrypted certificate, and <code>Finished</code> message in one round trip, allowing the client to send HTTP data right away.</p>
+</blockquote>
+<h3 id="q-why-does-http2-still-suffer-from-head-of-line-blocking-on-lossy-networks-and-how-does-http3-fix-it">Q: Why does HTTP/2 still suffer from head-of-line blocking on lossy networks, and how does HTTP/3 fix it?</h3>
+<p>HTTP/2 ghép nhiều stream trên một kết nối TCP duy nhất; vì TCP bắt buộc giao đúng thứ tự byte cho cả kết nối, một gói bị mất của Stream A sẽ giữ chặt cả Stream B và C trong receive buffer cho đến khi gửi lại xong. HTTP/3 chạy trên QUIC (nền UDP) tách độc lập từng stream nên mất gói chỉ chặn đúng stream đó, đồng thời gộp TLS 1.3 còn 1-RTT và dùng Connection ID.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> HTTP/2 multiplexes all streams over a single ordered TCP byte stream, so one lost TCP packet stalls delivery of every other stream until it is retransmitted. HTTP/3 solves this with QUIC over UDP, running independent streams so packet loss stays isolated to one stream while also combining transport and TLS 1.3 setup into 1-RTT.</p>
+</blockquote>
+<h3 id="q-how-can-one-server-handle-100000-clients-on-tcp-port-443-yet-a-proxy-calling-one-backend-can-fail-with-cannot-assign-requested-address">Q: How can one server handle 100,000 clients on TCP port 443, yet a proxy calling one backend can fail with <code>Cannot assign requested address</code>?</h3>
+<p>Mỗi kết nối TCP được định danh bằng 5-tuple <code>(protocol, src_ip, src_port, dst_ip, dst_port)</code>. Khi nhận khách vào port 443, mỗi khách có <code>(src_ip, src_port)</code> khác nhau nên vượt xa 65,535. Nhưng khi một proxy gọi ra đúng một <code>(dst_ip, dst_port)</code> không có keep-alive, 4 thành phần bị cố định và ~28,232 ephemeral ports nhanh chóng bị kẹt hết trong <code>TIME_WAIT</code>, gây <code>EADDRNOTAVAIL</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Linux identifies each TCP socket by its 5-tuple, so one server on port 443 easily handles 100,000+ clients with distinct source IP and port pairs. However, one proxy opening short-lived connections to a single backend fixes four of the five fields, quickly exhausting its ~28,000 ephemeral ports into <code>TIME_WAIT</code> and triggering <code>EADDRNOTAVAIL</code> unless keep-alive pooling is enabled.</p>
+</blockquote>
+<h3 id="q-what-does-nf_conntrack-table-full-dropping-packet-in-dmesg-mean-and-how-do-you-fix-it">Q: What does <code>nf_conntrack: table full, dropping packet</code> in <code>dmesg</code> mean, and how do you fix it?</h3>
+<p>Thông báo này cho biết bảng theo dõi kết nối Netfilter (<code>nf_conntrack</code>) trong RAM kernel phục vụ NAT hoặc stateful firewall đã đầy giới hạn <code>nf_conntrack_max</code>, buộc kernel phải bỏ gói mở kết nối mới. Kiểm tra <code>nf_conntrack_count</code>/<code>nf_conntrack_max</code> bằng <code>sysctl</code>, sau đó tăng giới hạn và <code>hashsize</code> phù hợp.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> That message means the Linux kernel's Netfilter connection-tracking table used for NAT and stateful firewalls has reached <code>nf_conntrack_max</code>, causing it to drop new connection packets. I would verify <code>nf_conntrack_count</code> against <code>nf_conntrack_max</code> via <code>sysctl</code>, increase the limit and hash table size, and check for abnormal connection churn.</p>
+</blockquote>
+<h3 id="q-how-do-bgp-and-anycast-work-together-and-when-would-you-pick-l4-with-direct-server-return-dsr-over-an-l7-load-balancer">Q: How do BGP and Anycast work together, and when would you pick L4 with Direct Server Return (DSR) over an L7 load balancer?</h3>
+<p>BGP (TCP port 179) là giao thức định tuyến path-vector trao đổi IP prefix giữa các Autonomous Systems. Anycast cho phép nhiều trung tâm dữ liệu toàn cầu cùng quảng bá chung một IP qua BGP để đưa người dùng tới điểm gần nhất và tự failover. L4 + DSR được chọn cho dịch vụ băng thông chiều ra khổng lồ (như video streaming) vì tránh chi phí parse L7/TLS tại LB và cho phép backend trả dữ liệu trực tiếp về client mà không đi ngược qua LB.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> BGP exchanges IP prefixes between Autonomous Systems, and Anycast uses BGP to advertise the same IP prefix from multiple global locations so routers automatically send users to the nearest site. For massive egress workloads like video streaming, L4 with Direct Server Return avoids L7/TLS parsing overhead and lets backends send huge responses directly to clients, bypassing the load balancer on the return path.</p>
+</blockquote>
+<h2 id="12-oc-them">12. Đọc thêm</h2>
+<ul>
+<li><a href="https://hpbn.co/" target="_blank" rel="noopener">High Performance Browser Networking (hpbn.co)</a>: Sách miễn phí cực hay đi sâu vào TCP slow start, congestion control, BDP, TLS 1.3, HTTP/2 và QUIC.</li>
+<li><a href="https://www.cloudflare.com/learning/" target="_blank" rel="noopener">Cloudflare Learning Center - BGP, Anycast, TLS 1.3 &amp; QUIC</a>: Loạt bài kỹ thuật có sơ đồ rõ ràng về BGP, Anycast, SYN flood và HTTP/3.</li>
+<li><a href="https://beej.us/guide/bgnet/" target="_blank" rel="noopener">Beej's Guide to Network Programming</a>: Hướng dẫn kinh điển về socket, 5-tuple, encapsulation và cách hệ điều hành xử lý TCP/UDP.</li>
+<li><a href="https://wizardzines.com/zines/networking/" target="_blank" rel="noopener">Julia Evans - Networking &amp; TCP Zines</a>: Giải thích trực quan về <code>tcpdump</code>, <code>dig +trace</code>, DNS TTL, NAT và cách đọc cờ TCP.</li>
+<li><a href="https://docs.kernel.org/networking/" target="_blank" rel="noopener">Linux Kernel Networking &amp; Netfilter Documentation</a>: Tài liệu gốc về các tham số <code>sysctl</code> của TCP (<code>tcp_syncookies</code>, <code>tcp_window_scaling</code>, <code>ip_local_port_range</code>) và Netfilter <code>nf_conntrack</code>.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="operating-systems.html">&larr; Operating Systems</a></nav>
+  </div>
+</body>
+</html>
