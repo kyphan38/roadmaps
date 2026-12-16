@@ -65,5 +65,17 @@ window.ROADMAP_CATALOG = [
     entryHref: 'tracks/infra-to-dev/index.html',
     entryLabel: 'Open Learning Console ->',
     children: []
+  },
+  {
+    id: 'devops-quiz',
+    layer: 'Track 04',
+    status: 'Active',
+    accent: 'emerald',
+    title: 'DevOps Practice Quiz',
+    summary:
+      '267 multiple-choice questions on Kubernetes, Linux, Networking, Docker, Terraform, AWS, CI/CD, SRE, Security and Scripting, with explanations, weak-question review and a 20-question timed exam.',
+    entryHref: 'tracks/devops-quiz/index.html',
+    entryLabel: 'Start Practising ->',
+    children: []
   }
 ];
