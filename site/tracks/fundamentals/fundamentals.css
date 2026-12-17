@@ -9,7 +9,7 @@
   background: var(--surface);
 }
 .fx-toc summary { cursor: pointer; font-weight: 600; }
-.fx-toc ol { margin: 10px 0 0; padding-left: 22px; line-height: 1.8; }
+.fx-toc ol { margin: 10px 0 0; padding-left: 0; list-style: none; line-height: 1.8; }
 .fx-toc a { color: var(--ink); text-decoration: none; }
 .fx-toc a:hover { color: var(--accent); }
 

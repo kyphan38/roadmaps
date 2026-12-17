@@ -19,12 +19,17 @@ OUT = ROOT / "site" / "tracks" / "fundamentals"
 
 # Page order matches the flashcard decks.
 ORDER = {
+    "Start": ["learning-map", "request-journey", "numbers-to-know"],
     "DevOps": ["kubernetes", "linux", "networking", "docker", "terraform", "aws", "cicd-git",
                "observability-sre", "security", "scripting", "devops-general", "ai"],
     "CS": ["data-structures", "algorithms", "binary", "computer-architecture", "operating-systems",
            "networking-internals"],
+    "Deep": ["container-internals", "kubernetes-internals", "linux-networking", "distributed-systems",
+             "databases-storage", "sre-practice", "debugging-performance", "cloud-architecture",
+             "supply-chain-security", "go-for-infra"],
 }
-GROUP_TITLE = {"DevOps": "DevOps & Cloud", "CS": "CS Fundamentals"}
+GROUP_TITLE = {"Start": "Bắt đầu ở đây", "DevOps": "DevOps & Cloud", "CS": "CS Fundamentals",
+               "Deep": "Deep Dive: bên trong hệ thống"}
 DASHES = ("—", "–")
 
 HEAD = """<!DOCTYPE html>

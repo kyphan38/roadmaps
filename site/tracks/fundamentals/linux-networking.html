@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Linux Networking Stack | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Linux Networking Stack" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Deep Dive: bên trong hệ thống</div>
+    <h1 class="ed-h1">Linux Networking Stack</h1>
+    <p class="ed-lead">Giải phẫu đường đi của gói tin trong nhân Linux: Netfilter, iptables/nftables, conntrack, veth, bridge, network namespace, Docker/Kubernetes networking, tcpdump và eBPF.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-uong-i-cua-goi-tin-trong-nhan-linux-va-lenh-ip">2. Đường đi của gói tin trong nhân Linux và lệnh ip</a></li><li><a href="#3-netfilter-iptables-nftables-va-conntrack">3. Netfilter, iptables, nftables và conntrack</a></li><li><a href="#4-veth-linux-bridge-va-network-namespace-tu-noi-hai-namespace">4. veth, Linux Bridge và Network Namespace: Tự nối hai namespace</a></li><li><a href="#5-docker-bridge-networking-va-kubernetes-networking">5. Docker Bridge Networking và Kubernetes Networking</a></li><li><a href="#6-trang-thai-socket-backlog-va-oc-ss">6. Trạng thái Socket, Backlog và đọc ss</a></li><li><a href="#7-oc-output-tcpdump-tung-dong-va-xu-ly-loi-mtu">7. Đọc output tcpdump từng dòng và xử lý lỗi MTU</a></li><li><a href="#8-ebpf-o-muc-tong-quan-quan-sat-va-inh-tuyen-ngay-trong-nhan">8. eBPF ở mức tổng quan: Quan sát và định tuyến ngay trong nhân</a></li><li><a href="#9-con-so-va-mac-inh-can-nho">9. Con số và mặc định cần nhớ</a></li><li><a href="#10-loi-hay-gap-va-cach-debug">10. Lỗi hay gặp và cách debug</a></li><li><a href="#11-cau-hoi-phong-van-hay-gap">11. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#12-oc-them">12. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Khi một gói tin chạm vào card mạng (NIC) của máy chủ Linux, hoặc khi một Pod trên Kubernetes gọi tới một Service, hàng loạt cơ chế bên trong nhân Linux lập tức vào cuộc: driver chép gói tin vào RAM, <code>softirq</code> xử lý hàng đợi, <strong>Netfilter</strong> kiểm tra tường lửa và NAT, bộ định tuyến quyết định đẩy tiếp hay giao cho ứng dụng, rồi dữ liệu nằm trong bộ đệm <strong>socket</strong> chờ ứng dụng đọc.</p>
+<p>Hiểu tầng mạng của nhân Linux giúp bạn không còn đoán mò khi gặp lỗi kết nối trong Docker hay Kubernetes: bạn có thể lần theo từng chặng của gói tin bằng <code>ip</code>, <code>iptables</code>/<code>nft</code>, <code>conntrack</code>, <code>ss</code> và <code>tcpdump</code>.</p>
+<p>Nếu bạn cần ôn lại IP/CIDR, TCP 3-way handshake, DNS hay TLS, hãy đọc trước <a href="networking.html">trang Networking</a> và <a href="networking-internals.html">trang Networking Internals</a>. Trang này tập trung vào bên trong nhân Linux và mạng ảo cho container.</p>
+<h2 id="2-uong-i-cua-goi-tin-trong-nhan-linux-va-lenh-ip">2. Đường đi của gói tin trong nhân Linux và lệnh <code>ip</code></h2>
+<p>Khi một gói tin đến card mạng (NIC), nó đi qua các bước chính sau:
+1. <strong>NIC và Driver (DMA -&gt; RX Ring Buffer):</strong> Card mạng dùng DMA (Direct Memory Access) chép khung dữ liệu vào vùng đệm vòng <strong>RX Ring Buffer</strong> trong RAM rồi bắn tín hiệu ngắt cứng (hardware interrupt).
+2. <strong>Softirq (<code>NET_RX_SOFTIRQ</code> / NAPI):</strong> Để tránh CPU bị ngập ngắt cứng khi lưu lượng cao, driver tắt tạm ngắt cứng và đánh thức <strong>softirq</strong> (chế độ NAPI polling) để gom từng lô gói tin, đóng gói thành cấu trúc <code>sk_buff</code> và đẩy lên tầng IP.
+3. <strong>5 điểm móc (hook) Netfilter và Quyết định định tuyến (Routing Decision):</strong></p>
+<pre><code class="language-text">  Gói tin đến (NIC)
+         |
+         v
+   [ PREROUTING ]  &lt;-- DNAT (đổi IP/port đích trước khi định tuyến)
+         |
+         v
+  (Routing Decision)
+     /        \
+  Gửi tới     Chuyển tiếp sang máy/container khác
+  máy này      |
+    |          v
+    v     [ FORWARD ]  &lt;-- lọc gói tin đi qua (bridge/router)
+[ INPUT ]      |
+    |          |
+    v          |
+ (Socket /     |
+  Ứng dụng)    |
+    |          |
+    v          |
+[ OUTPUT ]     |
+    |          |
+    +----+-----+
+         |
+         v
+  [ POSTROUTING ]  &lt;-- SNAT / MASQUERADE (đổi IP nguồn trước khi ra NIC)
+         |
+         v
+   Gói tin đi ra (NIC)
+</code></pre>
+<p>Ba lệnh <code>ip</code> (thuộc bộ <code>iproute2</code>) giúp bạn đọc ngay trạng thái tầng IP, bảng định tuyến và bảng ARP của nhân Linux:</p>
+<pre><code class="language-bash">ip -br addr show
+ip route get 8.8.8.8
+ip neigh show | head -n 3
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">lo               UNKNOWN        127.0.0.1/8 ::1/128
+eth0             UP             10.0.1.15/24 fe80::42/64
+docker0          UP             172.17.0.1/16
+
+8.8.8.8 via 10.0.1.1 dev eth0 src 10.0.1.15 uid 0
+    cache
+
+10.0.1.1 dev eth0 lladdr 52:54:00:12:35:02 REACHABLE
+10.0.1.22 dev eth0 lladdr 52:54:00:ab:cd:10 STALE
+</code></pre>
+<p><strong>Đọc output:</strong> <code>ip -br addr</code> cho danh sách interface gọn gàng kèm IP. <code>ip route get 8.8.8.8</code> hỏi thẳng nhân Linux xem gói tin tới <code>8.8.8.8</code> sẽ đi qua gateway nào (<code>10.0.1.1</code>), ra card nào (<code>eth0</code>) và gắn IP nguồn nào (<code>10.0.1.15</code>). <code>ip neigh</code> hiển thị bảng ARP ánh xạ IP sang địa chỉ MAC (trạng thái <code>REACHABLE</code>, <code>STALE</code>, hoặc <code>FAILED</code> khi không phân giải được MAC).</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>ip route get 1.1.1.1</code> và <code>ip neigh show</code> trên máy Linux của bạn để xem gateway mặc định và địa chỉ MAC tương ứng.</p>
+<h2 id="3-netfilter-iptables-nftables-va-conntrack">3. Netfilter, <code>iptables</code>, <code>nftables</code> và <code>conntrack</code></h2>
+<p><strong>Netfilter</strong> là khung xử lý gói tin nằm trong nhân Linux, còn <code>iptables</code> và thế hệ kế nhiệm <strong><code>nftables</code></strong> (<code>nft</code>) là công cụ user-space để nạp luật (rule) vào 5 hook ở trên. Các luật được nhóm vào các bảng (table) theo mục đích:
+- <strong><code>filter</code>:</strong> cho phép (<code>ACCEPT</code>) hoặc chặn (<code>DROP</code>/<code>REJECT</code>) gói tin.
+- <strong><code>nat</code>:</strong> dịch địa chỉ/cổng đích (<code>DNAT</code> ở <code>PREROUTING</code>/<code>OUTPUT</code>) và dịch địa chỉ nguồn (<code>SNAT</code>/<code>MASQUERADE</code> ở <code>POSTROUTING</code>).
+- <strong><code>mangle</code>:</strong> sửa tiêu đề gói tin (TTL, TOS, đánh dấu <code>MARK</code> để định tuyến chính sách).</p>
+<p>Đọc output lệnh <code>iptables -t nat -L -n -v</code> (trên máy chạy Docker):</p>
+<pre><code class="language-bash">sudo iptables -t nat -L DOCKER -n -v
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">Chain DOCKER (2 references)
+ pkts bytes target     prot opt in       out     source      destination
+    0     0 RETURN     all  --  docker0  *       0.0.0.0/0   0.0.0.0/0
+   42  2520 DNAT       tcp  --  !docker0 *       0.0.0.0/0   0.0.0.0/0    tcp dpt:8080 to:172.17.0.2:80
+</code></pre>
+<p><strong>Đọc output:</strong> Hai cột đầu <code>pkts</code> và <code>bytes</code> cực kỳ hữu ích khi debug: nếu <code>pkts</code> tăng lên (<code>42</code>), luật đó thực sự đang khớp gói tin. Dòng thứ hai dịch mọi gói TCP đi vào cổng <code>8080</code> (không xuất phát từ <code>docker0</code>) sang IP container <code>172.17.0.2</code> cổng <code>80</code> (<code>DNAT</code>).</p>
+<p>Trên Linux mới (Debian 11+, Ubuntu 22.04+, RHEL 9+), <code>nftables</code> thay thế <code>iptables</code> nhờ cấu trúc bảng băm/tập hợp nhanh hơn nhiều khi có hàng nghìn rule. Bạn có thể xem toàn bộ luật bằng:</p>
+<pre><code class="language-bash">sudo nft list ruleset | head -n 12
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">table ip nat {
+    chain PREROUTING {
+        type nat hook prerouting priority dstnat; policy accept;
+        tcp dport 8080 dnat to 172.17.0.2:80
+    }
+}
+</code></pre>
+<h3 id="connection-tracking-conntrack">Connection Tracking (<code>conntrack</code>)</h3>
+<p>Tường lửa có trạng thái (stateful firewall) và NAT cần nhớ mỗi kết nối đang ở trạng thái nào (ví dụ để tự động dịch ngược gói tin trả lời của <code>DNAT</code>). Bảng bộ nhớ trong nhân làm việc này gọi là <strong><code>nf_conntrack</code></strong>.</p>
+<pre><code class="language-bash">sudo conntrack -L -p tcp --dport 8080 2&gt;/dev/null | head -n 2
+sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">tcp 6 431995 ESTABLISHED src=10.0.1.50 dst=10.0.1.15 sport=51234 dport=8080 src=172.17.0.2 dst=10.0.1.50 sport=80 dport=51234 [ASSURED]
+net.netfilter.nf_conntrack_count = 1420
+net.netfilter.nf_conntrack_max = 262144
+</code></pre>
+<p><strong>Đọc output:</strong> Mỗi dòng <code>conntrack</code> lưu đủ hai chiều: chiều đi (<code>10.0.1.50:51234 -&gt; 10.0.1.15:8080</code>) và chiều trả lời mong đợi sau khi <code>DNAT</code> (<code>172.17.0.2:80 -&gt; 10.0.1.50:51234</code>). Khi hệ thống có quá nhiều kết nối ngắn (như API gateway hoặc node Kubernetes tải cao) làm <code>nf_conntrack_count</code> chạm <code>nf_conntrack_max</code>, nhân Linux sẽ <strong>đánh rơi gói tin mới</strong> và ghi vào <code>dmesg</code>: <code>nf_conntrack: table full, dropping packet</code>.</p>
+<p><strong>Thử ở nhà:</strong> Kiểm tra tỷ lệ dùng bảng conntrack trên máy Linux bằng <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code> (nếu module đã nạp).</p>
+<h2 id="4-veth-linux-bridge-va-network-namespace-tu-noi-hai-namespace">4. <code>veth</code>, Linux Bridge và Network Namespace: Tự nối hai namespace</h2>
+<p>Mọi mạng container (Docker, Podman, Kubernetes) đều xây từ ba viên gạch có sẵn trong nhân Linux:
+- <strong>Network namespace (<code>netns</code>):</strong> tạo một ngăn xếp mạng tách biệt (card mạng, IP, bảng định tuyến, iptables riêng).
+- <strong><code>veth</code> pair (Virtual Ethernet pair):</strong> một sợi dây cáp mạng ảo có đúng hai đầu (<code>veth0 &lt;-&gt; veth1</code>). Gói tin đẩy vào đầu này lập tức chui ra ở đầu kia. Một đầu cắm vào trong namespace của container, đầu kia cắm ra namespace của host.
+- <strong>Linux Bridge (<code>br0</code> / <code>docker0</code>):</strong> một bộ chuyển mạch (Layer 2 switch) ảo trong nhân Linux để nối nhiều đầu <code>veth</code> với nhau.</p>
+<pre><code class="language-text">+--------------------+                      +--------------------+
+|   netns: ns1       |                      |   netns: ns2       |
+|  veth1 (10.10.0.1) |                      |  veth2 (10.10.0.2) |
++---------+----------+                      +----------+---------+
+          |                                            |
+          +----[ veth1-br ]---( br0 )---[ veth2-br ]---+
+                        (Host Network Namespace)
+</code></pre>
+<p>Dưới đây là toàn bộ lệnh tạo hai network namespace <code>ns1</code> và <code>ns2</code> nối qua bridge <code>br0</code> và <code>ping</code> nhau thành công:</p>
+<pre><code class="language-bash"># 1. Tạo hai network namespace và một Linux bridge
+sudo ip netns add ns1
+sudo ip netns add ns2
+sudo ip link add br0 type bridge
+sudo ip link set br0 up
+
+# 2. Tạo hai cặp veth pair
+sudo ip link add veth1 type veth peer name veth1-br
+sudo ip link add veth2 type veth peer name veth2-br
+
+# 3. Đưa một đầu vào từng namespace, đầu kia gắn vào bridge br0
+sudo ip link set veth1 netns ns1
+sudo ip link set veth2 netns ns2
+sudo ip link set veth1-br master br0 &amp;&amp; sudo ip link set veth1-br up
+sudo ip link set veth2-br master br0 &amp;&amp; sudo ip link set veth2-br up
+
+# 4. Gán IP và bật interface trong từng namespace
+sudo ip netns exec ns1 ip addr add 10.10.0.1/24 dev veth1
+sudo ip netns exec ns1 ip link set veth1 up
+sudo ip netns exec ns1 ip link set lo up
+
+sudo ip netns exec ns2 ip addr add 10.10.0.2/24 dev veth2
+sudo ip netns exec ns2 ip link set veth2 up
+sudo ip netns exec ns2 ip link set lo up
+
+# 5. Kiểm tra ping từ ns1 sang ns2
+sudo ip netns exec ns1 ping -c 2 10.10.0.2
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">PING 10.10.0.2 (10.10.0.2) 56(84) bytes of data.
+64 bytes from 10.10.0.2: icmp_seq=1 ttl=64 time=0.052 ms
+64 bytes from 10.10.0.2: icmp_seq=2 ttl=64 time=0.041 ms
+</code></pre>
+<p><strong>Đọc output:</strong> Thời gian phản hồi chỉ ~<code>0.04 ms</code> vì gói tin đi hoàn toàn trong RAM của nhân Linux: <code>ns1/veth1 -&gt; host/veth1-br -&gt; br0 -&gt; host/veth2-br -&gt; ns2/veth2</code>.</p>
+<p><strong>Thử ở nhà:</strong> Chạy đúng bộ lệnh trên trong một máy ảo Linux để tự trải nghiệm cách container nối mạng. Dọn sạch sau khi xong bằng:
+<code>sudo ip netns del ns1 &amp;&amp; sudo ip netns del ns2 &amp;&amp; sudo ip link del br0</code>.</p>
+<h2 id="5-docker-bridge-networking-va-kubernetes-networking">5. Docker Bridge Networking và Kubernetes Networking</h2>
+<h3 id="docker-bridge-va-port-publishing-p-808080">Docker Bridge và Port Publishing (<code>-p 8080:80</code>)</h3>
+<p>Mạng mặc định <code>bridge</code> của Docker chính là mô hình ở mục 4: Docker tạo bridge <code>docker0</code> (<code>172.17.0.1/16</code>), mỗi container có một <code>netns</code> riêng nối vào <code>docker0</code> qua cặp <code>veth</code>.
+- <strong>Container đi ra Internet (Outbound):</strong> Nhân Linux bật <code>net.ipv4.ip_forward = 1</code> và Docker thêm luật <code>MASQUERADE</code> (SNAT) ở chuỗi <code>POSTROUTING</code> để đổi IP nguồn <code>172.17.0.2</code> thành IP thật của host <code>eth0</code> trước khi ra ngoài.
+- <strong>Bên ngoài gọi vào container (<code>-p 8080:80</code>):</strong> Docker thêm luật <strong><code>DNAT</code></strong> trong chuỗi <code>PREROUTING -&gt; DOCKER</code> để đổi đích <code>host_ip:8080</code> thành <code>172.17.0.2:80</code> (như đã thấy ở mục 3).</p>
+<h3 id="pod-to-pod-va-service-trong-kubernetes">Pod-to-Pod và Service trong Kubernetes</h3>
+<p>Kubernetes quy định hai nguyên tắc vàng: mọi Pod có IP riêng và mọi Pod phải nói chuyện trực tiếp với mọi Pod khác trên các node khác nhau <strong>không qua NAT</strong>. Plugin <strong>CNI</strong> thực hiện việc này theo một trong hai mô hình:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mô hình CNI</th>
+<th style="text-align: left;">Ví dụ</th>
+<th style="text-align: left;">Cách gói tin đi giữa 2 Node</th>
+<th style="text-align: left;">Đánh đổi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Overlay</strong> (VXLAN / Geneve)</td>
+<td style="text-align: left;">Flannel VXLAN, Calico VXLAN, Cilium VXLAN</td>
+<td style="text-align: left;">Đóng gói (encapsulate) gói tin Pod vào trong gói UDP mới đi qua mạng host</td>
+<td style="text-align: left;">Chạy được trên mọi hạ tầng mạng, nhưng tốn thêm ~50 byte header (giảm MTU) và nhẹ CPU đóng/mở gói</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Routed / Native</strong> (BGP / VPC)</td>
+<td style="text-align: left;">Calico BGP, AWS VPC CNI, Cilium Native Routing</td>
+<td style="text-align: left;">Router mạng vật lý hoặc VPC biết trực tiếp dải IP Pod, định tuyến thẳng</td>
+<td style="text-align: left;">Hiệu năng cao nhất, không giảm MTU, nhưng hạ tầng mạng phải hỗ trợ BGP hoặc cấp IP từ VPC</td>
+</tr>
+</tbody>
+</table></div>
+<p>Với <strong>Kubernetes Service (<code>ClusterIP</code>)</strong>: <code>ClusterIP</code> là một <strong>IP ảo không gắn vào bất kỳ card mạng nào</strong>. Trên mỗi node, <strong><code>kube-proxy</code></strong> (chế độ <code>iptables</code> hoặc <code>IPVS</code>) cài các luật <code>DNAT</code> ở <code>PREROUTING</code>/<code>OUTPUT</code>:
+- Chế độ <strong><code>iptables</code></strong>: dùng xác suất tuần tự (<code>--mode random --probability</code>) để chọn một Pod backend và <code>DNAT</code> sang IP Pod đó. Khi cluster có hàng nghìn Service, danh sách rule duyệt tuyến tính <code>O(n)</code> trở nên chậm.
+- Chế độ <strong><code>IPVS</code></strong> (hoặc <strong>Cilium eBPF</strong>): dùng bảng băm <code>O(1)</code> trong nhân Linux nên mở rộng tốt cho hàng chục nghìn Service và hỗ trợ nhiều thuật toán cân bằng tải (Round Robin, Least Connections).</p>
+<p><strong>Thử ở nhà:</strong> Trên cluster <code>kind</code>, chạy <code>docker exec kind-control-plane iptables -t nat -L KUBE-SERVICES -n | head -n 10</code> để xem trực tiếp các luật <code>DNAT</code> mà <code>kube-proxy</code> sinh ra cho mỗi Service.</p>
+<h2 id="6-trang-thai-socket-backlog-va-oc-ss">6. Trạng thái Socket, Backlog và đọc <code>ss</code></h2>
+<p>Trước khi ứng dụng nhận được kết nối TCP, nhân Linux quản lý hai hàng đợi (queue) cho mỗi listening socket:
+1. <strong>SYN Queue (incomplete connections):</strong> chứa các kết nối mới nhận gói <code>SYN</code> và đang chờ <code>ACK</code> cuối của 3-way handshake.
+2. <strong>Accept Queue (completed connections):</strong> chứa các kết nối đã hoàn tất 3-way handshake, đang xếp hàng chờ ứng dụng gọi hàm <code>accept()</code>. Độ dài tối đa bị giới hạn bởi <code>min(backlog_của_app, net.core.somaxconn)</code>.</p>
+<p>Nếu ứng dụng bận không gọi <code>accept()</code> kịp, Accept Queue đầy và nhân Linux sẽ đánh rơi gói hoặc trả <code>RST</code>, gây lỗi kết nối dù CPU chưa chắc 100%. Lệnh <code>ss</code> (thay thế <code>netstat</code>) giúp kiểm tra ngay:</p>
+<pre><code class="language-bash">ss -ltnp
+ss -tan state time-wait | wc -l
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">State   Recv-Q  Send-Q  Local Address:Port   Peer Address:Port  Process
+LISTEN  0       511     0.0.0.0:80           0.0.0.0:*          users:((&quot;nginx&quot;,pid=1204,fd=6))
+LISTEN  128     128     127.0.0.1:5432       0.0.0.0:*          users:((&quot;postgres&quot;,pid=2109,fd=3))
+
+482
+</code></pre>
+<p><strong>Đọc output:</strong>
+- Với socket trạng thái <code>LISTEN</code>, ý nghĩa của hai cột <code>Recv-Q</code> và <code>Send-Q</code> rất dễ nhầm: <strong><code>Send-Q</code> là sức chứa tối đa của Accept Queue</strong> (<code>511</code> cho nginx, <code>128</code> cho postgres), còn <strong><code>Recv-Q</code> là số kết nối đang xếp hàng chờ <code>accept()</code></strong>. Ở dòng postgres, <code>Recv-Q</code> = <code>128</code> bằng đúng <code>Send-Q</code> = <code>128</code>: Accept Queue đã đầy tràn!
+- Với kết nối đã thiết lập (<code>ESTABLISHED</code>), <code>Recv-Q</code> là số byte đã nhận nhưng app chưa <code>read()</code>, <code>Send-Q</code> là số byte đã gửi nhưng phía kia chưa <code>ACK</code>.
+- Lệnh thứ hai đếm số socket đang ở trạng thái <code>TIME-WAIT</code> (<code>482</code>). Quá nhiều <code>TIME-WAIT</code> (hàng chục nghìn) có thể làm cạn dải port nguồn tạm (<code>ip_local_port_range</code>, thường 28,232 port) khi gọi outbound ngắn liên tục.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>ss -ltn</code> trên máy Linux để xem mọi cổng TCP đang lắng nghe cùng kích thước backlog <code>Send-Q</code> mặc định của chúng.</p>
+<h2 id="7-oc-output-tcpdump-tung-dong-va-xu-ly-loi-mtu">7. Đọc output <code>tcpdump</code> từng dòng và xử lý lỗi MTU</h2>
+<p>Khi mọi công cụ cao cấp đều mù mờ, <strong><code>tcpdump</code></strong> cho bạn nhìn thẳng từng gói tin thực sự đi qua card mạng:</p>
+<pre><code class="language-bash">sudo tcpdump -nn -i any port 443 -c 6
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">10:30:11.100120 eth0 Out IP 10.0.1.15.54320 &gt; 93.184.216.34.443: Flags [S], seq 1000, win 64240, options [mss 1460], length 0
+10:30:11.118450 eth0 In  IP 93.184.216.34.443 &gt; 10.0.1.15.54320: Flags [S.], seq 5000, ack 1001, win 65160, options [mss 1440], length 0
+10:30:11.118510 eth0 Out IP 10.0.1.15.54320 &gt; 93.184.216.34.443: Flags [.], ack 1, win 502, length 0
+10:30:11.119020 eth0 Out IP 10.0.1.15.54320 &gt; 93.184.216.34.443: Flags [P.], seq 1:518, ack 1, win 502, length 517
+10:30:11.139800 eth0 In  IP 93.184.216.34.443 &gt; 10.0.1.15.54320: Flags [F.], seq 3400, ack 518, win 509, length 0
+10:30:11.139910 eth0 Out IP 10.0.1.15.54320 &gt; 93.184.216.34.443: Flags [R], seq 518, win 0, length 0
+</code></pre>
+<p><strong>Đọc output (ý nghĩa các cờ TCP trong <code>Flags [...]</code>):</strong>
+- <code>-nn</code>: không phân giải DNS và tên port (nhanh và rõ số IP/port).
+- <code>[S]</code> (<code>SYN</code>): mở kết nối. <code>[S.]</code> (<code>SYN-ACK</code>): phía kia đồng ý (dấu <code>.</code> đại diện cho <code>ACK</code>). <code>[.]</code> (<code>ACK</code>): hoàn tất 3-way handshake.
+- <code>[P.]</code> (<code>PSH-ACK</code>): đang đẩy dữ liệu ứng dụng (<code>length 517</code>, ví dụ TLS ClientHello).
+- <code>[F.]</code> (<code>FIN-ACK</code>): yêu cầu đóng kết nối êm ái.
+- <code>[R]</code> (<code>RST</code>): ngắt kết nối đột ngột (thường do cổng đóng, tiến trình chết hoặc tường lửa/LB cắt phiên).</p>
+<h3 id="loi-mtu-va-phan-manh-goi-tin-fragmentation">Lỗi MTU và Phân mảnh gói tin (Fragmentation)</h3>
+<p><strong>MTU (Maximum Transmission Unit)</strong> là kích thước tối đa của một gói IP trên một liên kết (mặc định Ethernet là <strong>1500 byte</strong>). Trong mạng overlay (VXLAN, WireGuard, VPN), phần header bọc thêm tốn 50 đến 80 byte, khiến MTU hữu dụng giảm xuống còn khoảng <strong>1420 đến 1450 byte</strong>.</p>
+<p>Nếu ứng dụng gửi gói 1500 byte có bật cờ <code>DF</code> (Don't Fragment) qua đường hầm MTU 1450 mà tường lửa lại chặn gói phản hồi <code>ICMP Fragmentation Needed</code>, bạn sẽ gặp "hố đen PMTU" (Path MTU Black Hole): <strong><code>ping</code> nhỏ và SSH login vẫn chạy, nhưng tải trang lớn hoặc TLS handshake lại bị treo cứng</strong>.</p>
+<p>Kiểm tra MTU thực tế bằng <code>ping</code> không phân mảnh (<code>-M do</code>):</p>
+<pre><code class="language-bash"># 1472 byte payload + 20 byte IP header + 8 byte ICMP header = đúng 1500 byte
+ping -c 2 -M do -s 1472 1.1.1.1
+</code></pre>
+<p>Output khi gặp đường truyền MTU nhỏ hơn 1500 (ví dụ 1450):</p>
+<pre><code class="language-text">PING 1.1.1.1 (1.1.1.1) 1472(1500) bytes of data.
+ping: local error: message too long, mtu=1450
+</code></pre>
+<p><strong>Đọc output:</strong> Khi <code>-s 1472</code> báo <code>message too long, mtu=1450</code> (hoặc 100% packet loss trong khi <code>-s 1300</code> lại thông), bạn đã tìm ra đúng điểm nghẽn MTU trên đường truyền.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>ping -c 2 -M do -s 1472 1.1.1.1</code> và <code>ping -c 2 -M do -s 1473 1.1.1.1</code> để thấy ranh giới đúng 1500 byte trên mạng Ethernet thông thường.</p>
+<h2 id="8-ebpf-o-muc-tong-quan-quan-sat-va-inh-tuyen-ngay-trong-nhan">8. eBPF ở mức tổng quan: Quan sát và định tuyến ngay trong nhân</h2>
+<p>Trước đây, muốn thêm tính năng mạng hiệu năng cao hoặc theo dõi sâu trong nhân Linux, bạn phải viết kernel module (rất dễ làm panic cả máy chủ). <strong>eBPF (extended Berkeley Packet Filter)</strong> cho phép chạy các chương trình nhỏ an toàn <strong>ngay bên trong nhân Linux</strong> mà không cần sửa mã nguồn nhân hay tải kernel module.</p>
+<p>Trước khi chạy, mọi chương trình eBPF đều phải đi qua <strong>eBPF Verifier</strong> để kiểm chứng: không có vòng lặp vô hạn, không truy cập bộ nhớ ngoài vùng cho phép, không làm treo nhân. Nhờ đó eBPF vừa nhanh như code nhân, vừa an toàn.</p>
+<p>Trong DevOps hiện đại, eBPF nổi bật ở hai mảng:
+1. <strong>Observability và Debug (bộ công cụ <code>bcc</code> và <code>bpftrace</code>):</strong> gắn vào các điểm móc của nhân (<code>kprobe</code>, <code>tracepoint</code>) với chi phí CPU cực thấp:
+   ```bash
+   # Theo dõi mọi kết nối TCP outbound mới theo thời gian thực (bcc)
+   sudo tcpconnect
+   # Output:
+   # PID    COMM         IP SADDR            DADDR            DPORT
+   # 18422  curl         4  10.0.1.15        93.184.216.34    443</p>
+<p># Theo dõi mọi tiến trình mới được chạy bằng execve() (bcc)
+   sudo execsnoop
+   <code>``
+2. **Mạng và Bảo mật Kubernetes (Cilium CNI):** Thay vì để</code>kube-proxy<code>tạo hàng chục nghìn luật</code>iptables<code>duyệt tuyến tính, **Cilium** dùng eBPF gắn thẳng vào tầng socket và</code>tc<code>/</code>XDP<code>để cân bằng tải Service</code>O(1)<code>, thực thi NetworkPolicy (tới tận tầng L7 HTTP/gRPC) và ghi log mạng (Hubble) mà không cần</code>kube-proxy`.</p>
+<p>Để tìm hiểu sâu hơn về kiến trúc eBPF, verifier và các dự án hệ sinh thái, hãy xem trang chính thức <a href="https://ebpf.io/" target="_blank" rel="noopener">ebpf.io</a>.</p>
+<p><strong>Thử ở nhà:</strong> Nếu máy Linux có cài <code>bpftrace</code>, chạy thử một dòng đếm số lần gọi <code>execve</code> theo tên tiến trình trong 5 giây: <code>sudo timeout 5 bpftrace -e 'tracepoint:syscalls:sys_enter_execve { @[comm] = count(); }'</code>.</p>
+<h2 id="9-con-so-va-mac-inh-can-nho">9. Con số và mặc định cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thông số</th>
+<th style="text-align: left;">Giá trị mặc định / Chuẩn</th>
+<th style="text-align: left;">Ý nghĩa</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Ethernet MTU chuẩn</td>
+<td style="text-align: left;"><code>1500</code> bytes</td>
+<td style="text-align: left;">Max TCP MSS = <code>1460</code> bytes (trừ 20 IP + 20 TCP)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Overhead VXLAN</td>
+<td style="text-align: left;"><code>50</code> bytes</td>
+<td style="text-align: left;">MTU mạng overlay thường giảm còn <code>1450</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ping -M do -s</code> cho MTU 1500</td>
+<td style="text-align: left;"><code>1472</code> bytes</td>
+<td style="text-align: left;"><code>1472 + 20 (IP) + 8 (ICMP) = 1500</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>net.core.somaxconn</code></td>
+<td style="text-align: left;"><code>4096</code> (Linux 5.4+; trước là <code>128</code>)</td>
+<td style="text-align: left;">Trần độ dài Accept Queue của socket</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>net.ipv4.ip_local_port_range</code></td>
+<td style="text-align: left;"><code>32768 60999</code> (~28,232 port)</td>
+<td style="text-align: left;">Số port nguồn tạm cho kết nối outbound</td>
+</tr>
+<tr>
+<td style="text-align: left;">Thời gian <code>TIME-WAIT</code> trên Linux</td>
+<td style="text-align: left;"><code>60</code> giây (<code>2 * MSL</code> cố định trong kernel)</td>
+<td style="text-align: left;">Đảm bảo gói tin cũ không lẫn vào kết nối mới</td>
+</tr>
+<tr>
+<td style="text-align: left;">Chi phí duyệt rule <code>iptables</code> vs <code>IPVS</code>/eBPF</td>
+<td style="text-align: left;"><code>O(n)</code> vs <code>O(1)</code></td>
+<td style="text-align: left;">Lý do cluster lớn chuyển sang IPVS hoặc Cilium eBPF</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="10-loi-hay-gap-va-cach-debug">10. Lỗi hay gặp và cách debug</h2>
+<h3 id="1-mat-goi-ngau-nhien-duoi-tai-cao-nf_conntrack-table-full">1. Mất gói ngẫu nhiên dưới tải cao: <code>nf_conntrack: table full</code></h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Kết nối mới thỉnh thoảng timeout hoặc rớt dù CPU/RAM rảnh.</li>
+<li><strong>Kiểm tra:</strong> <code>dmesg -T | grep conntrack</code> và <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code>.</li>
+<li><strong>Xử lý:</strong> Tăng <code>nf_conntrack_max</code> (kèm <code>hashsize</code>), dùng HTTP keep-alive để giảm tốc độ tạo/đóng kết nối mới, hoặc bỏ qua conntrack (<code>NOTRACK</code>) cho traffic không cần stateful NAT.</li>
+</ul>
+<h3 id="2-ket-noi-toi-service-bi-connection-reset-hoac-treo-du-app-van-song">2. Kết nối tới service bị <code>Connection reset</code> hoặc treo dù app vẫn sống</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Client thỉnh thoảng bị timeout lúc bắt tay TCP khi traffic tăng đột biến.</li>
+<li><strong>Kiểm tra:</strong> <code>ss -ltn</code> (xem <code>Recv-Q</code> có chạm <code>Send-Q</code> không) và <code>nstat -az TcpExtListenOverflows TcpExtListenDrops</code>.</li>
+<li><strong>Xử lý:</strong> Nếu <code>TcpExtListenOverflows</code> tăng, Accept Queue đang tràn: tăng <code>backlog</code> trong cấu hình ứng dụng (nginx/postgres/gunicorn), tăng <code>net.core.somaxconn</code> và kiểm tra vì sao ứng dụng xử lý chậm.</li>
+</ul>
+<h3 id="3-ping-nho-thong-nhung-curl-https-bi-treo-path-mtu-black-hole">3. <code>ping</code> nhỏ thông nhưng <code>curl</code> HTTPS bị treo (Path MTU Black Hole)</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Kết nối TCP 3-way handshake thành công nhưng treo ngay ở bước TLS ServerHello hoặc tải payload lớn.</li>
+<li><strong>Kiểm tra:</strong> <code>ping -c 3 -M do -s 1472 &lt;target&gt;</code> rồi giảm dần kích thước (<code>1420</code>, <code>1380</code>).</li>
+<li><strong>Xử lý:</strong> Hạ MTU trên interface của CNI/VPN (ví dụ <code>1450</code> hoặc <code>1400</code>) và đảm bảo tường lửa không chặn <code>ICMP Type 3 Code 4</code> (Fragmentation Needed).</li>
+</ul>
+<h3 id="4-container-khong-ra-uoc-internet-du-ping-uoc-docker0">4. Container không ra được Internet dù ping được <code>docker0</code></h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Container ping được gateway <code>172.17.0.1</code> nhưng không ping được <code>8.8.8.8</code>.</li>
+<li><strong>Kiểm tra:</strong> <code>sysctl net.ipv4.ip_forward</code> và <code>sudo iptables -t nat -L POSTROUTING -n -v</code>.</li>
+<li><strong>Xử lý:</strong> Đảm bảo <code>net.ipv4.ip_forward = 1</code> và luật <code>MASQUERADE</code> cho subnet container vẫn tồn tại (lỗi hay gặp khi firewall khác như <code>ufw</code>/<code>firewalld</code> xóa mất chain của Docker).</li>
+</ul>
+<h2 id="11-cau-hoi-phong-van-hay-gap">11. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-walk-through-the-path-of-an-incoming-packet-through-the-linux-kernel">Q: Walk through the path of an incoming packet through the Linux kernel.</h3>
+<p>Card mạng dùng DMA chép gói tin vào RX Ring Buffer và phát ngắt cứng, sau đó driver dùng softirq (NAPI) gom gói tin đưa lên tầng IP. Gói tin đi qua hook <code>PREROUTING</code>, sau đó nhân thực hiện quyết định định tuyến: nếu dành cho máy này thì qua <code>INPUT</code> vào socket ứng dụng, nếu chuyển tiếp thì qua <code>FORWARD</code> rồi <code>POSTROUTING</code> ra card mạng đích.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The NIC copies the packet into the RX ring buffer via DMA and raises an interrupt, then the driver drains packets in batches using softirq (NAPI). The packet passes through the Netfilter <code>PREROUTING</code> hook and hits the routing decision: local traffic goes through <code>INPUT</code> to the application socket, while routed traffic goes through <code>FORWARD</code> and <code>POSTROUTING</code> out to the next hop.</p>
+</blockquote>
+<h3 id="q-what-is-nf_conntrack-and-what-happens-when-the-conntrack-table-is-full">Q: What is <code>nf_conntrack</code> and what happens when the conntrack table is full?</h3>
+<p><code>nf_conntrack</code> là bảng theo dõi trạng thái kết nối trong nhân Linux, cần thiết cho tường lửa stateful và NAT (để biết cách dịch ngược gói tin trả về). Khi bảng đầy, nhân Linux đánh rơi mọi gói tin kết nối mới và ghi log <code>nf_conntrack: table full, dropping packet</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>nf_conntrack</code> is the Linux kernel's connection tracking table used by stateful firewalls and NAT to remember active flows and reverse-translate reply packets. When the table hits <code>nf_conntrack_max</code>, the kernel drops new packets and logs <code>nf_conntrack: table full, dropping packet</code>.</p>
+</blockquote>
+<h3 id="q-how-do-veth-pairs-linux-bridges-and-network-namespaces-work-together-for-container-networking">Q: How do <code>veth</code> pairs, Linux bridges, and network namespaces work together for container networking?</h3>
+<p>Mỗi container chạy trong một network namespace riêng. Runtime tạo một cặp <code>veth</code> như dây cáp ảo: một đầu gắn vào namespace của container, đầu kia cắm vào Linux bridge (<code>docker0</code>) trên host. Nhờ đó các container nói chuyện với nhau ở Layer 2 qua bridge và đi ra ngoài thông qua IP forwarding + <code>MASQUERADE</code> (SNAT).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Each container gets its own network namespace for an isolated network stack. The runtime creates a <code>veth</code> pair acting like a virtual cable, placing one end inside the container namespace and plugging the host end into a Linux bridge like <code>docker0</code>. Containers then communicate at Layer 2 across the bridge and reach external networks via IP forwarding and SNAT/MASQUERADE.</p>
+</blockquote>
+<h3 id="q-how-does-docker-run-p-808080-expose-a-container-port">Q: How does <code>docker run -p 8080:80</code> expose a container port?</h3>
+<p>Docker chèn một luật <code>DNAT</code> vào bảng <code>nat</code> (chuỗi <code>PREROUTING -&gt; DOCKER</code>) của Netfilter để đổi địa chỉ đích từ <code>host_ip:8080</code> sang <code>&lt;container_ip&gt;:80</code>. Khi container trả lời, <code>conntrack</code> tự động dịch ngược địa chỉ nguồn về <code>host_ip:8080</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Docker adds a <code>DNAT</code> rule in the Netfilter <code>nat</code> table (<code>PREROUTING</code> chain) that rewrites incoming traffic destined for port 8080 on the host to the container's internal IP and port 80. Connection tracking then automatically reverses the translation on reply packets.</p>
+</blockquote>
+<h3 id="q-how-do-kubernetes-clusterip-services-route-traffic-and-why-do-large-clusters-move-from-iptables-to-ipvs-or-ebpf">Q: How do Kubernetes <code>ClusterIP</code> Services route traffic, and why do large clusters move from <code>iptables</code> to <code>IPVS</code> or eBPF?</h3>
+<p><code>ClusterIP</code> là IP ảo không thuộc NIC nào; <code>kube-proxy</code> viết luật <code>DNAT</code> để chuyển traffic tới IP của các Pod khỏe mạnh. Chế độ <code>iptables</code> duyệt danh sách luật tuyến tính <code>O(n)</code> nên chậm khi có hàng nghìn Service, còn <code>IPVS</code> và Cilium eBPF dùng bảng băm <code>O(1)</code> trong nhân nên nhanh và mở rộng tốt hơn nhiều.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A <code>ClusterIP</code> is a virtual IP; <code>kube-proxy</code> programs <code>DNAT</code> rules on every node to forward traffic to healthy Pod IPs. The <code>iptables</code> mode evaluates rules linearly in O(n) time, which degrades at thousands of Services, whereas <code>IPVS</code> and eBPF-based CNIs like Cilium use O(1) hash maps inside the kernel.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-overlay-and-routed-cni-networking-in-kubernetes">Q: What is the difference between overlay and routed CNI networking in Kubernetes?</h3>
+<p>Overlay CNI (như Flannel/Calico VXLAN) bọc gói tin Pod trong gói UDP mới để chạy trên mọi hạ tầng mạng nhưng tốn thêm ~50 byte MTU và nhẹ CPU đóng/mở gói. Routed CNI (như Calico BGP hoặc AWS VPC CNI) định tuyến thẳng IP Pod trên mạng vật lý/VPC nên đạt hiệu năng gốc nhưng yêu cầu hạ tầng mạng hỗ trợ.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Overlay CNIs encapsulate Pod packets inside UDP tunnels like VXLAN, which works on any underlying network at the cost of lower MTU and slight encapsulation overhead. Routed CNIs advertise Pod IPs directly to the underlying network or VPC for native performance, but require network-level support such as BGP or VPC IP allocation.</p>
+</blockquote>
+<h3 id="q-in-ss-ltn-what-do-recv-q-and-send-q-mean-for-a-listen-socket">Q: In <code>ss -ltn</code>, what do <code>Recv-Q</code> and <code>Send-Q</code> mean for a <code>LISTEN</code> socket?</h3>
+<p>Với socket <code>LISTEN</code>, <code>Send-Q</code> là sức chứa tối đa của Accept Queue (<code>min(backlog, somaxconn)</code>), còn <code>Recv-Q</code> là số kết nối đã hoàn tất 3-way handshake đang chờ ứng dụng gọi <code>accept()</code>. Nếu <code>Recv-Q</code> bằng <code>Send-Q</code>, Accept Queue đang tràn và kết nối mới sẽ bị rớt.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> For a <code>LISTEN</code> socket, <code>Send-Q</code> shows the maximum Accept Queue capacity, while <code>Recv-Q</code> shows how many completed TCP connections are waiting for the application to call <code>accept()</code>. If <code>Recv-Q</code> reaches <code>Send-Q</code>, the backlog is full and new connections will be dropped or reset.</p>
+</blockquote>
+<h3 id="q-how-do-you-diagnose-an-mtu-mismatch-path-mtu-black-hole">Q: How do you diagnose an MTU mismatch (Path MTU Black Hole)?</h3>
+<p>Triệu chứng điển hình là <code>ping</code> gói nhỏ và bắt tay TCP thành công nhưng gửi dữ liệu lớn hoặc TLS handshake bị treo. Dùng <code>ping -M do -s 1472 &lt;host&gt;</code> (không cho phép phân mảnh) rồi giảm dần kích thước để tìm đúng ngưỡng MTU tối đa đi qua được đường truyền.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A classic sign is that small pings and TCP handshakes succeed, but TLS handshakes or large transfers hang. You diagnose it by running <code>ping -M do -s 1472 &lt;host&gt;</code> with the Don't Fragment flag set and stepping the payload size down until packets get through.</p>
+</blockquote>
+<h3 id="q-what-is-ebpf-and-how-is-it-used-in-modern-linux-networking-and-observability">Q: What is eBPF and how is it used in modern Linux networking and observability?</h3>
+<p>eBPF cho phép chạy các chương trình nhỏ đã được trình kiểm chứng (verifier) xác nhận an toàn ngay bên trong nhân Linux mà không cần sửa kernel hay viết kernel module. Trong observability, các công cụ như <code>bcc</code>/<code>bpftrace</code> (<code>tcpconnect</code>, <code>execsnoop</code>) giúp truy vết sâu với chi phí thấp; trong Kubernetes, Cilium dùng eBPF để thay thế <code>kube-proxy</code> và thực thi NetworkPolicy tốc độ cao.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> eBPF lets you run sandboxed, verifier-checked programs directly inside the Linux kernel without modifying kernel source or loading risky kernel modules. It powers low-overhead observability tools like <code>bpftrace</code> and <code>bcc</code> (<code>tcpconnect</code>, <code>execsnoop</code>), as well as high-performance Kubernetes networking and security in Cilium.</p>
+</blockquote>
+<h2 id="12-oc-them">12. Đọc thêm</h2>
+<ul>
+<li><a href="https://ebpf.io/" target="_blank" rel="noopener">eBPF Official Site (ebpf.io)</a>: tài liệu tổng quan chuẩn nhất về kiến trúc eBPF, verifier và hệ sinh thái Cilium/bpftrace.</li>
+<li><a href="https://www.brendangregg.com/ebpf.html" target="_blank" rel="noopener">Brendan Gregg's Linux Performance &amp; eBPF</a>: kho tài liệu chuyên sâu về <code>bcc</code>, <code>bpftrace</code> và chẩn đoán mạng Linux.</li>
+<li><a href="https://jvns.ca/blog/2016/10/10/what-even-is-a-container/" target="_blank" rel="noopener">Julia Evans: Networking &amp; tcpdump Zines / Blog</a>: các bài viết ngắn, trực quan về <code>tcpdump</code>, <code>iptables</code>, <code>veth</code> và network namespaces.</li>
+<li><a href="https://www.netfilter.org/documentation/" target="_blank" rel="noopener">Netfilter &amp; iptables Documentation (netfilter.org)</a>: tài liệu chính thức về 5 hook Netfilter, <code>iptables</code>, <code>nftables</code> và <code>conntrack</code>.</li>
+<li><a href="https://kubernetes.io/docs/concepts/cluster-administration/networking/" target="_blank" rel="noopener">Kubernetes Official Docs: Cluster Networking</a>: nguyên tắc mạng Pod-to-Pod, CNI và <code>kube-proxy</code>.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="kubernetes-internals.html">&larr; Kubernetes Internals</a><a class="fx-nav-next" href="distributed-systems.html">Distributed Systems &rarr;</a></nav>
+  </div>
+</body>
+</html>

@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kubernetes Internals | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Kubernetes Internals" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Deep Dive: bên trong hệ thống</div>
+    <h1 class="ed-h1">Kubernetes Internals</h1>
+    <p class="ed-lead">Giải phẫu cách Kubernetes vận hành bên trong: API server, vòng lặp reconcile, hành trình kubectl apply, Informer, QoS, Operator và điều gì xảy ra khi Control Plane sập.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-api-server-watch-va-vong-lap-reconcile">2. API Server, Watch và vòng lặp Reconcile</a></li><li><a href="#3-hanh-trinh-ay-u-cua-kubectl-apply-f-deployyaml">3. Hành trình đầy đủ của kubectl apply -f deploy.yaml</a></li><li><a href="#4-requests-limits-qos-classes-va-pod-eviction">4. Requests, Limits, QoS Classes và Pod Eviction</a></li><li><a href="#5-informers-local-cache-va-co-che-chong-qua-tai-api-server">5. Informers, Local Cache và cơ chế chống quá tải API Server</a></li><li><a href="#6-crd-va-operator-pattern">6. CRD và Operator Pattern</a></li><li><a href="#7-leader-election-bang-lease-object">7. Leader Election bằng Lease object</a></li><li><a href="#8-ieu-gi-xay-ra-khi-etcd-hoac-kube-apiserver-sap">8. Điều gì xảy ra khi etcd hoặc kube-apiserver sập?</a></li><li><a href="#9-con-so-va-mac-inh-can-nho">9. Con số và mặc định cần nhớ</a></li><li><a href="#10-loi-hay-gap-va-cach-debug">10. Lỗi hay gặp và cách debug</a></li><li><a href="#11-cau-hoi-phong-van-hay-gap">11. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#12-oc-them">12. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Nhiều người nhìn Kubernetes như một công cụ chạy lệnh kiểu "bảo node A chạy container X". Thực chất Kubernetes không hoạt động theo kiểu ra lệnh trực tiếp (imperative) mà là một <strong>hệ thống điều khiển hướng trạng thái (state-driven control system)</strong> giống như máy điều hòa nhiệt độ.</p>
+<p>Bạn chỉ ghi <strong>trạng thái mong muốn (desired state)</strong> vào một cơ sở dữ liệu trung tâm (<code>etcd</code>) thông qua một cánh cửa duy nhất (<code>kube-apiserver</code>). Hàng chục vòng lặp độc lập gọi là <strong>controller</strong> liên tục theo dõi sự khác biệt giữa trạng thái mong muốn và <strong>trạng thái hiện tại (actual state)</strong>, rồi tự hành động để kéo hai trạng thái về khớp nhau.</p>
+<pre><code class="language-text">                        kubectl apply
+                              |
+                              v
++-------------------------------------------------------------+
+|                        kube-apiserver                       |
+|      (Cánh cửa DUY NHẤT đọc/ghi vào etcd qua HTTP/gRPC)      |
++------+-------------+-----------------+--------------+-------+
+       |             |                 |              |
+       v             ^ (Watch)         ^ (Watch)      ^ (Watch)
+   [ etcd ]   [ controller-mgr ]  [ scheduler ]   [ kubelet + kube-proxy ]
+</code></pre>
+<p>Nếu bạn mới làm quen với Pod, Deployment, Service hay RBAC, hãy xem trước <a href="kubernetes.html">trang Kubernetes</a> và <a href="container-internals.html">trang Container Internals</a>. Trang này mở nắp máy Control Plane và Worker Node để bạn hiểu chính xác điều gì diễn ra sau mỗi lệnh <code>kubectl</code>.</p>
+<h2 id="2-api-server-watch-va-vong-lap-reconcile">2. API Server, Watch và vòng lặp Reconcile</h2>
+<p><strong><code>kube-apiserver</code> là thành phần duy nhất được phép nói chuyện với <code>etcd</code>.</strong> Scheduler, Controller Manager, <code>kubelet</code> hay <code>kube-proxy</code> không bao giờ kết nối thẳng tới <code>etcd</code>. Nhờ thiết kế này:
+- Mọi xác thực (authentication), phân quyền (authorization), kiểm tra hợp lệ (validation) và audit log tập trung tại một điểm.
+- Cấu trúc dữ liệu bên trong <code>etcd</code> có thể thay đổi mà các thành phần khác không bị ảnh hưởng.</p>
+<h3 id="watch-va-level-triggered-control-loop">Watch và Level-Triggered Control Loop</h3>
+<p>Thay vì hỏi lặp đi lặp lại mỗi giây ("có Pod mới chưa?"), các thành phần dùng API <strong>Watch</strong>: mở một kết nối HTTP/2 giữ lâu dài tới <code>kube-apiserver</code> kèm tham số <code>watch=true&amp;resourceVersion=&lt;N&gt;</code> để nhận sự kiện ngay khi <code>etcd</code> thay đổi.</p>
+<p>Mỗi controller chạy một <strong>vòng lặp reconcile</strong> theo kiểu <strong>level-triggered</strong> thay vì <strong>edge-triggered</strong>:
+- <strong>Edge-triggered (kích hoạt theo sự kiện):</strong> chỉ hành động khi nhận được thông báo "Pod X vừa chết". Nếu controller bị mất mạng đúng lúc sự kiện bay qua, nó bỏ lỡ luôn và số Pod bị thiếu mãi mãi.
+- <strong>Level-triggered (kích hoạt theo trạng thái hiện tại):</strong> mỗi lần thức dậy, controller đọc toàn bộ trạng thái hiện tại ("đang có 2 Pod chạy, nhưng spec đòi 3 Pod") rồi hành động để bù cho đủ. Dù mất vài sự kiện giữa đường, vòng lặp kế tiếp vẫn tự sửa đúng (self-healing).</p>
+<p>Kiểm tra trực tiếp API Watch mà controller sử dụng:</p>
+<pre><code class="language-bash">kubectl get pods -w --v=6 2&gt;&amp;1 | head -n 6
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">I1217 10:20:01.104211  14210 round_trippers.go:553] GET https://127.0.0.1:6443/api/v1/namespaces/default/pods?limit=500 200 OK in 6 milliseconds
+I1217 10:20:01.112803  14210 round_trippers.go:553] GET https://127.0.0.1:6443/api/v1/namespaces/default/pods?resourceVersion=48219&amp;watch=true 200 OK in 2 milliseconds
+NAME                     READY   STATUS    RESTARTS   AGE
+web-6d8f9c7b4-kp2vx      1/1     Running   0          12m
+</code></pre>
+<p><strong>Đọc output:</strong> Dòng đầu tiên thực hiện <code>LIST</code> để lấy toàn bộ Pod hiện có cùng <code>resourceVersion=48219</code>. Dòng thứ hai lập tức mở luồng <code>WATCH</code> nối tiếp từ đúng <code>resourceVersion=48219</code> để không bỏ sót bất kỳ thay đổi nào diễn ra giữa lúc LIST và WATCH.</p>
+<p><strong>Thử ở nhà:</strong> Trên một cluster <code>kind</code> cục bộ, chạy <code>kubectl get pods -w --v=6</code> ở terminal 1, rồi chạy <code>kubectl run demo --image=nginx:1.27</code> ở terminal 2 để quan sát luồng <code>watch=true</code> nhận sự kiện <code>Pending -&gt; ContainerCreating -&gt; Running</code>. Dọn bằng <code>kubectl delete pod demo</code>.</p>
+<h2 id="3-hanh-trinh-ay-u-cua-kubectl-apply-f-deployyaml">3. Hành trình đầy đủ của <code>kubectl apply -f deploy.yaml</code></h2>
+<p>Khi bạn gõ <code>kubectl apply -f deploy.yaml</code> (tạo Deployment 2 bản sao <code>nginx</code>), dữ liệu đi qua 10 bước nối tiếp nhau, hoàn toàn bất đồng bộ (asynchronous):</p>
+<pre><code class="language-text">kubectl -&gt; [1. AuthN] -&gt; [2. AuthZ/RBAC] -&gt; [3. Mutating/Validating Admission] -&gt; [4. etcd]
+   -&gt; [5. Deployment Ctrl -&gt; ReplicaSet] -&gt; [6. ReplicaSet Ctrl -&gt; Pods (nodeName=&quot;&quot;)]
+   -&gt; [7. Scheduler: Filter &amp; Score -&gt; Bind nodeName]
+   -&gt; [8. kubelet: CRI tạo container + CNI cấp IP]
+   -&gt; [9. readinessProbe OK -&gt; EndpointSlice Ctrl cập nhật IP]
+   -&gt; [10. kube-proxy cập nhật iptables/IPVS]
+</code></pre>
+<ol>
+<li><strong>Authentication (AuthN):</strong> <code>kube-apiserver</code> xác minh bạn là ai (qua client certificate trong <code>~/.kube/config</code>, Bearer token, hoặc OIDC). Thất bại trả về <code>401 Unauthorized</code>.</li>
+<li><strong>Authorization (AuthZ / RBAC):</strong> Kiểm tra danh tính đó có quyền <code>create</code>/<code>patch</code> tài nguyên <code>deployments</code> trong namespace này không. Thất bại trả về <code>403 Forbidden</code>.</li>
+<li><strong>Admission Controllers:</strong> Đi qua hai pha lần lượt:
+   - <strong>Mutating Admission:</strong> có thể sửa đổi YAML trước khi lưu (ví dụ tự gắn <code>ServiceAccount</code> mặc định, hoặc tiêm sidecar container của service mesh).
+   - <strong>Validating Admission:</strong> chỉ kiểm tra hợp lệ và từ chối nếu vi phạm chính sách (ví dụ <code>ValidatingAdmissionPolicy</code> hoặc OPA Gatekeeper cấm chạy container <code>privileged: true</code>).</li>
+<li><strong>Ghi vào <code>etcd</code>:</strong> <code>kube-apiserver</code> tuần tự hóa object thành Protobuf/JSON, ghi vào <code>etcd</code> và trả về <code>200 OK</code> cho <code>kubectl</code>. Lúc này <strong>chưa có container nào chạy</strong>.</li>
+<li><strong>Deployment Controller:</strong> Nhận sự kiện Watch thấy Deployment mới, liền tạo một <code>ReplicaSet</code> tương ứng và ghi lại vào API server.</li>
+<li><strong>ReplicaSet Controller:</strong> Thấy ReplicaSet cần 2 Pod nhưng hiện có 0, liền tạo 2 object <code>Pod</code> mới với trường <code>spec.nodeName</code> còn để trống (<code>""</code>).</li>
+<li><strong>kube-scheduler (Filter và Score):</strong> Watch thấy 2 Pod có <code>nodeName == ""</code>, chạy qua hai giai đoạn:
+   - <strong>Filter (Predicates):</strong> loại bỏ mọi node không đủ điều kiện (không đủ CPU/RAM request, không khớp <code>nodeSelector</code>/affinity, có Taint mà Pod không tolerate).
+   - <strong>Score (Priorities):</strong> chấm điểm các node còn lại (ví dụ ưu tiên node còn nhiều tài nguyên trống, hoặc trải đều các Pod ra nhiều zone). Sau đó scheduler gửi lệnh <code>Bind</code> để gán <code>spec.nodeName: worker-1</code> vào API server.</li>
+<li><strong>kubelet, CRI và CNI:</strong> <code>kubelet</code> trên <code>worker-1</code> Watch thấy Pod được gán cho mình. Nó gọi <strong>CRI</strong> (<code>containerd</code>) tạo pause container (giữ chung <code>net</code>/<code>ipc</code> namespace cho cả Pod), gọi plugin <strong>CNI</strong> (như Calico, Cilium, Flannel) tạo cặp <code>veth</code> và cấp IP cho Pod, rồi kéo image và khởi chạy container ứng dụng.</li>
+<li><strong>Readiness và EndpointSlice:</strong> <code>kubelet</code> chạy <code>readinessProbe</code>. Chỉ khi probe trả về thành công, <code>kubelet</code> mới cập nhật <code>Pod.status.conditions</code> (<code>Ready=True</code>). <strong>EndpointSlice Controller</strong> thấy Pod đã <code>Ready</code> liền thêm IP của Pod vào <code>EndpointSlice</code> của Service tương ứng.</li>
+<li><strong>kube-proxy:</strong> <code>kube-proxy</code> trên mọi node Watch <code>Service</code> và <code>EndpointSlice</code>, rồi cập nhật rule <code>iptables</code> (hoặc <code>IPVS</code>) để chuyển hướng traffic gửi tới <code>ClusterIP</code> sang IP mới của Pod.</li>
+</ol>
+<p>Xem dấu vết các bước này bằng <code>kubectl get events</code>:</p>
+<pre><code class="language-bash">kubectl get events --sort-by='.lastTimestamp' -n default | tail -n 6
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">12s  Normal  ScalingReplicaSet  deployment/web        Scaled up replica set web-6d8f9c7b4 to 2
+12s  Normal  SuccessfulCreate   replicaset/web-6d8f9  Created pod: web-6d8f9c7b4-kp2vx
+12s  Normal  Scheduled          pod/web-6d8f9c7b4-kp  Successfully assigned default/web-6d8f9c7b4-kp2vx to kind-worker
+11s  Normal  Pulled             pod/web-6d8f9c7b4-kp  Container image &quot;nginx:1.27&quot; already present on machine
+11s  Normal  Created            pod/web-6d8f9c7b4-kp  Created container nginx
+10s  Normal  Started            pod/web-6d8f9c7b4-kp  Started container nginx
+</code></pre>
+<p><strong>Đọc output:</strong> Chuỗi sự kiện khớp đúng thứ tự controller độc lập: <code>Deployment -&gt; ReplicaSet -&gt; Scheduler (Scheduled) -&gt; kubelet (Pulled -&gt; Created -&gt; Started)</code>. Khi Pod bị kẹt ở bất kỳ trạng thái nào, nhìn dòng cuối cùng của <code>events</code> sẽ chỉ ra ngay mắt xích nào đang tắc.</p>
+<p><strong>Thử ở nhà:</strong> Trên <code>kind</code>, tạo <code>kubectl create deploy web --image=nginx:1.27 --replicas=2</code>, sau đó chạy <code>kubectl expose deploy web --port=80</code> và kiểm tra <code>kubectl get endpointslices -l kubernetes.io/service-name=web -o yaml</code> để thấy danh sách IP của 2 Pod. Dọn bằng <code>kubectl delete deploy,svc web</code>.</p>
+<h2 id="4-requests-limits-qos-classes-va-pod-eviction">4. Requests, Limits, QoS Classes và Pod Eviction</h2>
+<p>Trong manifest Pod, <code>requests</code> và <code>limits</code> đi về hai nơi hoàn toàn khác nhau:
+- <strong><code>requests</code>:</strong> dùng chủ yếu cho <strong>kube-scheduler</strong> để chọn node (chỉ tính tổng <code>requests</code> đã đặt chỗ, không nhìn mức sử dụng thực tế) và dịch sang <code>cpu.weight</code> trong cgroup v2 để chia tỷ lệ CPU khi tranh chấp.
+- <strong><code>limits</code>:</strong> được <code>kubelet</code> dịch trực tiếp xuống <strong>cgroup v2</strong> trên node:
+  - <code>limits.memory</code> -&gt; ghi vào <code>memory.max</code>. Vượt quá sẽ bị cgroup OOM killer giết (<code>OOMKilled</code>, exit <code>137</code>).
+  - <code>limits.cpu</code> -&gt; ghi vào <code>cpu.max</code> (chu kỳ mặc định 100 ms). Ví dụ <code>limits.cpu: 500m</code> tương đương <code>50000 100000</code> us. CPU là tài nguyên có thể nén (compressible), nên vượt limit không làm chết Pod mà gây <strong>CFS throttling</strong> (tăng đột biến p99 latency). Vì lý do này, nhiều đội vận hành hiện nay đặt <code>requests.cpu</code> cẩn thận nhưng cân nhắc bỏ <code>limits.cpu</code> cho ứng dụng nhạy latency, trong khi luôn đặt <code>requests.memory == limits.memory</code>.</p>
+<h3 id="3-lop-qos-quality-of-service">3 lớp QoS (Quality of Service)</h3>
+<p>Kubernetes tự gán một lớp QoS cho mỗi Pod dựa trên cấu hình requests/limits (xem tại <code>status.qosClass</code>):</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Lớp QoS</th>
+<th style="text-align: left;">Điều kiện cấu hình</th>
+<th style="text-align: left;">Thứ tự bị OOM / Evict khi node thiếu RAM</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>Guaranteed</code></strong></td>
+<td style="text-align: left;">Mọi container trong Pod đều đặt đủ <code>requests</code> và <code>limits</code> cho cả CPU và RAM, và <code>requests == limits</code>.</td>
+<td style="text-align: left;">Cuối cùng (ưu tiên bảo vệ cao nhất)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>Burstable</code></strong></td>
+<td style="text-align: left;">Không đạt <code>Guaranteed</code>, nhưng ít nhất 1 container có đặt <code>requests</code> hoặc <code>limits</code>.</td>
+<td style="text-align: left;">Thứ hai (xét theo tỷ lệ vượt request)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>BestEffort</code></strong></td>
+<td style="text-align: left;">Không container nào đặt bất kỳ <code>requests</code> hay <code>limits</code> nào.</td>
+<td style="text-align: left;">Bị đuổi (evict) / giết đầu tiên</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="pod-eviction-uoi-pod-khoi-node">Pod Eviction (Đuổi Pod khỏi Node)</h3>
+<p>Khi Worker Node sắp cạn tài nguyên vật lý (mặc định <code>memory.available &lt; 100Mi</code>, <code>nodefs.available &lt; 10%</code>, hoặc <code>imagefs.available &lt; 15%</code>), <code>kubelet</code> kích hoạt <strong>node-pressure eviction</strong>:
+1. Gắn taint áp lực lên node (ví dụ <code>node.kubernetes.io/memory-pressure:NoSchedule</code>) để scheduler ngừng đẩy Pod mới vào.
+2. Đuổi các Pod đang chạy theo thứ tự ưu tiên: <code>BestEffort</code> -&gt; <code>Burstable</code> đang dùng vượt <code>request</code> -&gt; <code>Guaranteed</code>.
+Ngoài ra, khi một Pod có <code>PriorityClass</code> cao cần chỗ mà cluster đã đầy, <strong>kube-scheduler</strong> có thể kích hoạt <strong>Preemption</strong>: đuổi các Pod ưu tiên thấp hơn để nhường chỗ.</p>
+<p>Kiểm tra QoS của Pod:</p>
+<pre><code class="language-bash">kubectl get pod web-6d8f9c7b4-kp2vx -o jsonpath='{.status.qosClass}{&quot;\n&quot;}'
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">BestEffort
+</code></pre>
+<p><strong>Đọc output:</strong> Pod tạo nhanh bằng <code>kubectl create deploy</code> không khai báo <code>resources</code> nên bị xếp vào <code>BestEffort</code> và là mục tiêu đầu tiên bị đuổi khi node thiếu bộ nhớ.</p>
+<p><strong>Thử ở nhà:</strong> Tạo một Pod có <code>requests.memory: 64Mi</code>, <code>limits.memory: 64Mi</code>, <code>requests.cpu: 100m</code>, <code>limits.cpu: 100m</code> và kiểm tra <code>kubectl get pod &lt;name&gt; -o jsonpath='{.status.qosClass}'</code> sẽ thấy <code>Guaranteed</code>.</p>
+<h2 id="5-informers-local-cache-va-co-che-chong-qua-tai-api-server">5. Informers, Local Cache và cơ chế chống quá tải API Server</h2>
+<p>Nếu cluster có 50 controller và hàng trăm node, mà mỗi vòng lặp lại gọi <code>GET /api/v1/pods</code> thẳng lên <code>kube-apiserver</code> và <code>etcd</code>, Control Plane sẽ sập ngay lập tức. Thư viện <code>client-go</code> giải quyết bài toán này bằng kiến trúc <strong>SharedInformer</strong>:</p>
+<pre><code class="language-text">kube-apiserver --(List + Watch)--&gt; Reflector --&gt; DeltaFIFO Queue
+                                                      |
+                   +----------------------------------+
+                   v                                  v
+          Local Cache (Indexer)              Event Handlers (Add/Update/Delete)
+          (đọc trong RAM, siêu nhanh)                 |
+                   ^                                  v
+                   |                             Workqueue (có rate-limit &amp; dedup)
+                   |                                  |
+                   +--------- Reconcile Worker &lt;------+
+</code></pre>
+<ul>
+<li><strong>Reflector:</strong> thực hiện một lần <code>LIST</code> ban đầu rồi giữ kết nối <code>WATCH</code> bằng <code>resourceVersion</code>, đẩy mọi thay đổi vào hàng đợi <strong>DeltaFIFO</strong>.</li>
+<li><strong>Indexer (Local Cache):</strong> lưu bản sao các object ngay trong RAM của controller. Khi logic reconcile cần đọc Pod hay Service, nó đọc từ cache trong RAM (tốc độ microsecond) thay vì gọi mạng lên API server.</li>
+<li><strong>Workqueue:</strong> event handler không xử lý nặng ngay mà chỉ đẩy key dạng <code>namespace/name</code> vào hàng đợi. Workqueue tự gộp trùng lặp (nếu cùng một Pod đổi 5 lần trong 1 giây, worker chỉ cần reconcile 1 lần trạng thái mới nhất) và tự retry kèm exponential backoff khi gặp lỗi.</li>
+<li><strong>Resync:</strong> định kỳ (ví dụ vài phút/giờ), Informer phát lại các object trong cache để đảm bảo không có trạng thái nào bị lệch.</li>
+</ul>
+<p><strong>Thử ở nhà:</strong> Xem tải và các request Watch trên cluster <code>kind</code> bằng <code>kubectl get --raw /metrics | grep '^apiserver_watch_events_sizes_count' | head -n 5</code> để thấy API server đang phân phối sự kiện Watch cho các Informer.</p>
+<h2 id="6-crd-va-operator-pattern">6. CRD và Operator Pattern</h2>
+<p>Kubernetes cho phép bạn mở rộng chính API của nó mà không cần sửa mã nguồn Kubernetes bằng <strong>CRD (CustomResourceDefinition)</strong>. CRD định nghĩa một loại tài nguyên mới (ví dụ <code>PostgresCluster</code> hoặc <code>Certificate</code>) và <code>kube-apiserver</code> sẽ tự động hỗ trợ lưu vào <code>etcd</code>, RBAC, <code>kubectl get</code>/<code>apply</code> cho loại tài nguyên đó.</p>
+<p>Tuy nhiên, <strong>CRD chỉ là dữ liệu tĩnh</strong>. Để tài nguyên đó thực sự làm được việc (tạo StatefulSet, backup tự động, nâng cấp bản vá, failover), bạn cần viết một custom controller theo dõi CRD đó. Cặp đôi <strong>CRD + Custom Controller</strong> được gọi là <strong>Operator Pattern</strong>.</p>
+<p>Dưới đây là mã giả (pseudo-code) vòng lặp reconcile chuẩn của một Operator (dùng tư duy của <code>controller-runtime</code> / Kubebuilder):</p>
+<pre><code class="language-go">func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+    // 1. Đọc trạng thái mong muốn từ Local Cache (CRD object)
+    var app myv1.WebApp
+    if err := r.Get(ctx, req.NamespacedName, &amp;app); err != nil {
+        return ctrl.Result{}, client.IgnoreNotFound(err) // Đã bị xóa
+    }
+
+    // 2. Đọc trạng thái thực tế (ví dụ Deployment con)
+    var deploy appsv1.Deployment
+    err := r.Get(ctx, req.NamespacedName, &amp;deploy)
+    if apierrors.IsNotFound(err) {
+        // Chưa có -&gt; tạo Deployment theo spec của WebApp
+        return ctrl.Result{}, r.Create(ctx, buildDeployment(&amp;app))
+    }
+
+    // 3. Nếu thực tế lệch mong muốn -&gt; cập nhật cho khớp (Idempotent)
+    if *deploy.Spec.Replicas != app.Spec.Replicas {
+        deploy.Spec.Replicas = &amp;app.Spec.Replicas
+        return ctrl.Result{}, r.Update(ctx, &amp;deploy)
+    }
+
+    // 4. Cập nhật Status của CRD rồi kết thúc
+    return ctrl.Result{}, nil
+}
+</code></pre>
+<p><strong>Đọc code:</strong> Hàm <code>Reconcile</code> luôn phải <strong>idempotent</strong> (chạy 1 lần hay 10 lần trên cùng trạng thái đều ra kết quả giống nhau) và <strong>level-triggered</strong> (luôn đối chiếu <code>app.Spec</code> với <code>deploy.Spec</code> thực tế). Nếu trả về lỗi <code>err != nil</code>, Workqueue tự động xếp hàng thử lại với backoff.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>kubectl get crds</code> trên một cluster có cài sẵn công cụ (như Prometheus Operator hoặc cert-manager), hoặc áp dụng một CRD mẫu đơn giản từ tài liệu Kubernetes để thấy <code>kubectl api-resources</code> lập tức hiển thị loại tài nguyên mới.</p>
+<h2 id="7-leader-election-bang-lease-object">7. Leader Election bằng <code>Lease</code> object</h2>
+<p>Trong cụm Kubernetes HA (High Availability), bạn chạy 3 bản sao của <code>kube-controller-manager</code> và 3 bản sao của <code>kube-scheduler</code> trên 3 control-plane node. Nếu cả 3 bản sao cùng chạy vòng lặp reconcile cùng lúc, chúng sẽ tranh nhau tạo gấp 3 lần số Pod hoặc ghi đè nhau.</p>
+<p>Để chỉ có <strong>đúng 1 bản sao hoạt động (active)</strong> còn 2 bản kia ở trạng thái chờ (standby), Kubernetes dùng cơ chế <strong>Leader Election</strong> dựa trên tài nguyên <strong><code>Lease</code></strong> (nhóm <code>coordination.k8s.io/v1</code>):
+- Các ứng viên cùng cố gắng ghi tên mình vào trường <code>holderIdentity</code> của một <code>Lease</code> object (thông qua cơ chế optimistic concurrency bằng <code>resourceVersion</code> của <code>etcd</code>).
+- Người thắng trở thành Leader và định kỳ gia hạn (<code>renewTime</code>) mỗi vài giây (mặc định <code>renewDeadline: 10s</code>, <code>leaseDuration: 15s</code>).
+- Nếu Leader bị treo hoặc mất mạng quá <code>leaseDuration</code>, bản sao standby sẽ chiếm quyền <code>Lease</code> và tiếp quản công việc trong vòng vài giây.</p>
+<p>Xem trực tiếp <code>Lease</code> đang giữ quyền điều hành Control Plane:</p>
+<pre><code class="language-bash">kubectl -n kube-system get lease kube-scheduler -o yaml
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-yaml">apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: kube-scheduler
+  namespace: kube-system
+spec:
+  holderIdentity: kind-control-plane_7f3c9b12-8a4e-4d1a-9b2f-11c4a8e0b2d1
+  leaseDurationSeconds: 15
+  leaseTransitions: 0
+  renewTime: &quot;2026-12-17T03:25:14.210451Z&quot;
+</code></pre>
+<p><strong>Đọc output:</strong> <code>holderIdentity</code> chỉ ra bản sao <code>kube-scheduler</code> đang cầm quyền, <code>leaseDurationSeconds: 15</code> nghĩa là nếu sau 15 giây từ <code>renewTime</code> không có gia hạn mới, ứng viên khác được phép lên thay, và <code>leaseTransitions: 0</code> cho thấy chưa từng có lần chuyển giao leader nào từ khi khởi động. (Lưu ý: chính các worker node cũng dùng <code>Lease</code> trong namespace <code>kube-node-lease</code> để gửi heartbeat nhẹ tới Control Plane).</p>
+<p><strong>Thử ở nhà:</strong> Trên <code>kind</code>, chạy <code>kubectl -n kube-system get leases</code> và <code>kubectl -n kube-node-lease get leases</code> để quan sát <code>renewTime</code> cập nhật liên tục mỗi vài giây.</p>
+<h2 id="8-ieu-gi-xay-ra-khi-etcd-hoac-kube-apiserver-sap">8. Điều gì xảy ra khi <code>etcd</code> hoặc <code>kube-apiserver</code> sập?</h2>
+<p>Đây là câu hỏi kiểm tra rất tốt mức độ hiểu kiến trúc tách rời giữa <strong>Control Plane</strong> và <strong>Data Plane</strong> của Kubernetes:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Sự cố</th>
+<th style="text-align: left;">Điều gì VẪN chạy bình thường?</th>
+<th style="text-align: left;">Điều gì BỊ gãy?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>kube-apiserver</code> sập</strong> (tất cả replica)</td>
+<td style="text-align: left;">Mọi Pod đang chạy trên Worker Node tiếp tục chạy; traffic qua Service/Ingress/iptables hiện có vẫn thông suốt; <code>livenessProbe</code> cục bộ của <code>kubelet</code> vẫn khởi động lại container bị crash trên cùng node.</td>
+<td style="text-align: left;"><code>kubectl</code> lỗi connection refused; không tạo/xóa/scale Pod được; nếu một <strong>node chết</strong>, controller không thể tạo Pod thay thế sang node khác; không cập nhật được <code>EndpointSlice</code> khi Pod đổi IP.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>etcd</code> mất quorum</strong> (ví dụ chết 2/3 node)</td>
+<td style="text-align: left;">Toàn bộ Data Plane (Pod đang chạy và rule mạng hiện tại) vẫn chạy bình thường.</td>
+<td style="text-align: left;"><code>kube-apiserver</code> mất khả năng ghi (và mất quorum đọc mạnh); mọi thao tác đổi trạng thái dừng lại; <code>Lease</code> không thể gia hạn khiến controller/scheduler mất leader.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Nguyên nhân Data Plane vẫn sống: tiến trình container được quản lý trực tiếp bởi <code>containerd-shim</code> trên Worker Node, còn rule định tuyến đã được <code>kube-proxy</code> ghi sẵn xuống nhân Linux (<code>iptables</code>/<code>IPVS</code>). Tuy nhiên, nếu Control Plane sập kéo dài, hệ thống sẽ mất khả năng tự phục hồi (self-healing) và auto-scaling.</p>
+<p><strong>Thử ở nhà:</strong> Trên cluster <code>kind</code> thử nghiệm, bạn có thể tạm dừng container <code>kube-apiserver</code> hoặc di chuyển tạm file <code>/etc/kubernetes/manifests/kube-apiserver.yaml</code> ra <code>/tmp</code> bên trong container <code>kind-control-plane</code> (<code>docker exec kind-control-plane mv ...</code>), rồi dùng <code>curl</code> gọi thẳng vào một Service đã mở port để thấy ứng dụng vẫn trả về <code>200 OK</code> trong khi <code>kubectl get pods</code> báo lỗi kết nối. Sau đó nhớ <code>mv</code> file lại chỗ cũ để phục hồi cluster.</p>
+<h2 id="9-con-so-va-mac-inh-can-nho">9. Con số và mặc định cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thông số</th>
+<th style="text-align: left;">Giá trị mặc định</th>
+<th style="text-align: left;">Ý nghĩa</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>node-monitor-grace-period</code></td>
+<td style="text-align: left;"><code>40s</code></td>
+<td style="text-align: left;">Thời gian chờ heartbeat từ <code>kubelet</code> trước khi đánh dấu node <code>Unknown</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pod-eviction-timeout</code> / toleration</td>
+<td style="text-align: left;"><code>300s</code> (5 phút)</td>
+<td style="text-align: left;">Thời gian chờ trước khi đuổi Pod khỏi node <code>NotReady</code>/<code>Unreachable</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Lease</code> duration của control plane</td>
+<td style="text-align: left;"><code>15s</code></td>
+<td style="text-align: left;">Thời gian tối đa chuyển giao Leader khi bản active sập</td>
+</tr>
+<tr>
+<td style="text-align: left;">Ngưỡng Eviction mặc định của <code>kubelet</code></td>
+<td style="text-align: left;"><code>memory.available &lt; 100Mi</code>, <code>nodefs.available &lt; 10%</code></td>
+<td style="text-align: left;">Kích hoạt node-pressure eviction</td>
+</tr>
+<tr>
+<td style="text-align: left;">Chu kỳ CFS CPU limit (<code>cpu.max</code>)</td>
+<td style="text-align: left;"><code>100ms</code> (<code>100000 us</code>)</td>
+<td style="text-align: left;">Gây throttling nếu burst nhiều thread vượt quota</td>
+</tr>
+<tr>
+<td style="text-align: left;">Số Pod tối đa mặc định trên 1 node</td>
+<td style="text-align: left;"><code>110</code> pods</td>
+<td style="text-align: left;">Giới hạn cấu hình <code>maxPods</code> của <code>kubelet</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Giới hạn kích thước 1 object trong <code>etcd</code></td>
+<td style="text-align: left;"><code>1.5 MiB</code> (mặc định etcd)</td>
+<td style="text-align: left;">Không lưu file lớn vào <code>ConfigMap</code>/<code>Secret</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="10-loi-hay-gap-va-cach-debug">10. Lỗi hay gặp và cách debug</h2>
+<h3 id="1-pod-ket-mai-o-trang-thai-pending">1. Pod kẹt mãi ở trạng thái <code>Pending</code></h3>
+<ul>
+<li><strong>Triệu chứng:</strong> <code>kubectl get pods</code> hiện <code>Pending</code>, cột <code>NODE</code> là <code>&lt;none&gt;</code>.</li>
+<li><strong>Lệnh kiểm tra:</strong> <code>kubectl describe pod &lt;pod-name&gt;</code> (xem mục <code>Events</code> ở cuối).</li>
+<li><strong>Ý nghĩa:</strong> Lỗi nằm ở bước <strong>Scheduler Filter</strong>. Thường gặp nhất: <code>0/3 nodes are available: 3 Insufficient cpu/memory</code> (requests quá lớn), <code>had untolerated taint</code>, hoặc <code>didn't match Pod's node affinity</code>.</li>
+</ul>
+<h3 id="2-service-tra-ve-connection-refused-hoac-503-du-pod-ang-running">2. Service trả về <code>Connection refused</code> hoặc <code>503</code> dù Pod đang <code>Running</code></h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Pod báo <code>1/1 Running</code> hoặc <code>0/1 Running</code>, gọi ClusterIP thất bại.</li>
+<li><strong>Lệnh kiểm tra:</strong>
+  <code>bash
+  kubectl get endpointslices -l kubernetes.io/service-name=&lt;svc&gt;
+  kubectl describe pod &lt;pod-name&gt; | grep -A5 Readiness</code></li>
+<li><strong>Ý nghĩa:</strong> Nếu <code>EndpointSlice</code> trống (không có IP), kiểm tra hai thứ: (a) <code>selector</code> của Service không khớp <code>labels</code> của Pod; (b) <code>readinessProbe</code> đang fail nên EndpointSlice controller chưa đưa IP Pod vào danh sách nhận traffic.</li>
+</ul>
+<h3 id="3-pod-bi-evicted-bat-ngo-du-khong-cham-limitsmemory">3. Pod bị <code>Evicted</code> bất ngờ dù không chạm <code>limits.memory</code></h3>
+<ul>
+<li><strong>Triệu chứng:</strong> <code>kubectl get pods</code> hiện <code>Status: Evicted</code>.</li>
+<li><strong>Lệnh kiểm tra:</strong> <code>kubectl describe pod &lt;pod-name&gt;</code> và <code>kubectl describe node &lt;node-name&gt; | grep -A8 Conditions</code>.</li>
+<li><strong>Ý nghĩa:</strong> Node gặp <code>MemoryPressure</code> hoặc <code>DiskPressure</code> (ví dụ log làm đầy <code>/var/lib/containerd</code>) và <code>kubelet</code> buộc phải đuổi các Pod <code>BestEffort</code>/<code>Burstable</code> để cứu node.</li>
+</ul>
+<h3 id="4-ung-dung-cham-tung-ot-tren-kubernetes-du-cpu-trung-binh-thap">4. Ứng dụng chậm từng đợt trên Kubernetes dù CPU trung bình thấp</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Biểu đồ CPU dưới mức limit nhưng p99 latency tăng vọt.</li>
+<li><strong>Lệnh kiểm tra:</strong> Xem metric <code>container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total</code> trong Prometheus, hoặc đọc <code>cpu.stat</code> trong cgroup trên node.</li>
+<li><strong>Ý nghĩa:</strong> Bị CFS throttling do đặt <code>limits.cpu</code> quá chặt cho ứng dụng đa luồng. Tăng <code>limits.cpu</code> hoặc bỏ <code>limits.cpu</code> (giữ <code>requests.cpu</code> hợp lý) để kiểm chứng.</li>
+</ul>
+<h2 id="11-cau-hoi-phong-van-hay-gap">11. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-why-is-kube-apiserver-the-only-component-allowed-to-talk-to-etcd">Q: Why is <code>kube-apiserver</code> the only component allowed to talk to <code>etcd</code>?</h3>
+<p>Để tập trung toàn bộ xác thực, phân quyền RBAC, validation, admission control và audit log tại một cửa duy nhất. Cách này cũng tách rời cấu trúc lưu trữ bên trong <code>etcd</code> khỏi các controller và node.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Making <code>kube-apiserver</code> the single gateway to <code>etcd</code> centralizes authentication, RBAC authorization, schema validation, admission control, and auditing in one place. It also decouples all controllers and nodes from etcd's internal storage layout.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-level-triggered-and-edge-triggered-control-loops-in-kubernetes">Q: What is the difference between level-triggered and edge-triggered control loops in Kubernetes?</h3>
+<p>Edge-triggered chỉ phản ứng khi bắt được sự kiện thay đổi, nên nếu rớt sự kiện sẽ lệch trạng thái. Level-triggered luôn đọc trạng thái hiện tại và so sánh với trạng thái mong muốn để tự bù sai lệch, giúp Kubernetes có khả năng tự phục hồi (self-healing).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Edge-triggered logic only reacts to discrete events, so a missed event can leave the system out of sync. Kubernetes controllers are level-triggered: on every reconcile, they compare the current state with the desired state and fix any drift, which makes the system resilient and self-healing.</p>
+</blockquote>
+<h3 id="q-walk-through-what-happens-step-by-step-when-you-run-kubectl-apply-f-deployyaml">Q: Walk through what happens step by step when you run <code>kubectl apply -f deploy.yaml</code>.</h3>
+<p>Yêu cầu đi qua AuthN, AuthZ (RBAC), Mutating và Validating Admission rồi lưu vào <code>etcd</code>. Sau đó lần lượt Deployment controller tạo ReplicaSet, ReplicaSet controller tạo Pod, Scheduler lọc/chấm điểm và gán node, <code>kubelet</code> gọi CRI tạo container và CNI cấp IP, <code>readinessProbe</code> pass giúp EndpointSlice cập nhật, và <code>kube-proxy</code> ghi rule <code>iptables</code>/<code>IPVS</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> First, <code>kube-apiserver</code> authenticates, authorizes via RBAC, runs mutating and validating admission controllers, and persists the Deployment to <code>etcd</code>. Then the Deployment controller creates a ReplicaSet, the ReplicaSet controller creates Pods, and the scheduler filters and scores nodes to bind each Pod. Finally, <code>kubelet</code> uses CRI and CNI to start the containers and assign IPs, readiness updates the EndpointSlice, and <code>kube-proxy</code> programs iptables or IPVS rules.</p>
+</blockquote>
+<h3 id="q-how-do-requests-and-limits-affect-scheduling-cgroups-and-qos-classes">Q: How do <code>requests</code> and <code>limits</code> affect scheduling, cgroups, and QoS classes?</h3>
+<p><code>requests</code> dùng để scheduler chọn node và chia tỷ lệ <code>cpu.weight</code>. <code>limits</code> được dịch thẳng thành cgroup <code>cpu.max</code> (gây CFS throttling nếu vượt) và <code>memory.max</code> (gây OOMKilled exit 137 nếu vượt). Dựa vào requests/limits, Kubernetes gán QoS <code>Guaranteed</code>, <code>Burstable</code>, hoặc <code>BestEffort</code> để quyết định thứ tự evict khi node thiếu RAM.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Requests guide the scheduler when placing Pods and set relative CPU weights, while limits map to cgroup caps: CPU limits enforce CFS throttling and memory limits trigger OOM kills with exit code 137. Together they determine the Pod's QoS class (<code>Guaranteed</code>, <code>Burstable</code>, or <code>BestEffort</code>), which sets the eviction priority under node memory pressure.</p>
+</blockquote>
+<h3 id="q-why-can-setting-a-cpu-limit-hurt-application-tail-latency-p99">Q: Why can setting a CPU limit hurt application tail latency (p99)?</h3>
+<p>Vì <code>limits.cpu</code> ánh xạ sang <code>cpu.max</code> với chu kỳ mặc định 100 ms. Một ứng dụng đa luồng có thể tiêu hết quota chỉ trong 20 ms đầu rồi bị nhân Linux đóng băng toàn bộ 80 ms còn lại, gây trễ đột ngột dù CPU trung bình trông rất thấp.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A CPU limit translates to a cgroup CFS quota over a 100-millisecond period. A multi-threaded app can burn through its entire quota in the first 20 milliseconds and get frozen by the kernel for the remaining 80 milliseconds, causing p99 latency spikes even when average CPU looks low.</p>
+</blockquote>
+<h3 id="q-how-do-kubernetes-informers-prevent-controllers-from-overloading-kube-apiserver">Q: How do Kubernetes Informers prevent controllers from overloading <code>kube-apiserver</code>?</h3>
+<p>Informer thực hiện một lần <code>LIST</code> rồi giữ luồng <code>WATCH</code> bằng <code>resourceVersion</code> để duy trì một Local Cache trong RAM của controller. Mọi thao tác đọc đều lấy từ cache nội bộ thay vì gọi API server, và Workqueue gộp các sự kiện trùng lặp kèm retry backoff.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> An Informer performs a single initial LIST followed by a streaming WATCH using <code>resourceVersion</code> to maintain an in-memory local cache. Controllers read from this local cache instead of hammering the API server, while a workqueue deduplicates keys and handles retries with backoff.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-a-crd-and-an-operator">Q: What is the difference between a CRD and an Operator?</h3>
+<p>CRD chỉ mở rộng schema của Kubernetes API để lưu một loại tài nguyên tùy biến vào <code>etcd</code>. Operator là sự kết hợp giữa CRD và một Custom Controller chạy vòng lặp reconcile để tự động hóa việc vận hành thực tế (tạo workload, backup, failover) cho tài nguyên đó.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A CRD only extends the Kubernetes API schema so you can store a custom resource in <code>etcd</code>. An Operator pairs a CRD with a custom controller whose reconcile loop automates domain-specific operations like provisioning, backups, and failover.</p>
+</blockquote>
+<h3 id="q-how-does-leader-election-work-for-kube-scheduler-and-kube-controller-manager-in-ha-clusters">Q: How does leader election work for <code>kube-scheduler</code> and <code>kube-controller-manager</code> in HA clusters?</h3>
+<p>Các bản sao cùng cạnh tranh để giữ một tài nguyên <code>Lease</code> trong <code>kube-system</code>. Bản sao thắng trở thành Leader và định kỳ cập nhật <code>renewTime</code>; nếu nó sập và không gia hạn quá <code>leaseDurationSeconds</code> (mặc định 15s), một bản sao standby sẽ chiếm quyền <code>Lease</code> và tiếp quản.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Multiple replicas compete to acquire a <code>Lease</code> object in the <code>kube-system</code> namespace. The winner becomes the active leader and periodically refreshes <code>renewTime</code>; if it crashes and fails to renew before <code>leaseDurationSeconds</code> expires, a standby replica acquires the lease and takes over.</p>
+</blockquote>
+<h3 id="q-what-happens-to-running-pods-if-kube-apiserver-or-etcd-goes-down">Q: What happens to running Pods if <code>kube-apiserver</code> or <code>etcd</code> goes down?</h3>
+<p>Các Pod đang chạy vẫn tiếp tục chạy và traffic qua các rule <code>iptables</code>/<code>IPVS</code> hiện có vẫn thông suốt vì container chạy dưới <code>containerd-shim</code> trên Worker Node. Tuy nhiên, không thể thay đổi trạng thái cluster (deploy, scale, <code>kubectl</code>), và nếu có node chết thì Kubernetes không thể tự tạo lại Pod sang node khác.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Running Pods keep running and existing network traffic continues to flow because containers are managed locally by <code>containerd-shim</code> and iptables/IPVS rules are already programmed on the nodes. However, you lose all control plane operations: no <code>kubectl</code> changes, no scaling, and no self-healing if a node fails.</p>
+</blockquote>
+<h3 id="q-how-does-kubernetes-decide-which-pods-to-evict-when-a-node-runs-out-of-memory">Q: How does Kubernetes decide which Pods to evict when a node runs out of memory?</h3>
+<p>Khi <code>memory.available</code> tụt dưới ngưỡng eviction (mặc định 100 MiB), <code>kubelet</code> đuổi Pod theo thứ tự QoS: <code>BestEffort</code> trước tiên, tiếp theo là <code>Burstable</code> đang dùng RAM vượt mức <code>request</code>, và cuối cùng mới tới <code>Guaranteed</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> When available memory drops below kubelet's eviction threshold, it evicts Pods in QoS order: <code>BestEffort</code> Pods go first, followed by <code>Burstable</code> Pods exceeding their memory requests, and <code>Guaranteed</code> Pods are evicted last.</p>
+</blockquote>
+<h2 id="12-oc-them">12. Đọc thêm</h2>
+<ul>
+<li><a href="https://kubernetes.io/docs/concepts/overview/components/" target="_blank" rel="noopener">Kubernetes Official Docs: Kubernetes Components</a>: tổng quan chính thức về từng thành phần Control Plane và Node.</li>
+<li><a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/" target="_blank" rel="noopener">Kubernetes Official Docs: Pod Quality of Service Classes</a>: chi tiết quy tắc phân loại <code>Guaranteed</code>, <code>Burstable</code>, <code>BestEffort</code>.</li>
+<li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/" target="_blank" rel="noopener">Kubernetes Official Docs: Node-pressure Eviction</a>: ngưỡng eviction mặc định và cách <code>kubelet</code> bảo vệ node.</li>
+<li><a href="https://kubernetes.io/docs/concepts/extend-kubernetes/operator/" target="_blank" rel="noopener">Kubernetes Official Docs: Operator Pattern</a>: cách thiết kế CRD và vòng lặp reconcile.</li>
+<li><a href="https://book.kubebuilder.io/" target="_blank" rel="noopener">Kubebuilder Book</a>: sách miễn phí chuẩn nhất để học cách viết Kubernetes Controller/Operator bằng Go và <code>client-go</code>.</li>
+<li><a href="https://kubernetes.io/docs/concepts/architecture/leases/" target="_blank" rel="noopener">Kubernetes Official Docs: Leases</a>: cơ chế Leader Election và node heartbeat bằng tài nguyên <code>Lease</code>.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="container-internals.html">&larr; Container Internals</a><a class="fx-nav-next" href="linux-networking.html">Linux Networking Stack &rarr;</a></nav>
+  </div>
+</body>
+</html>

@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Go for Infrastructure | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Go for Infrastructure" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Deep Dive: bên trong hệ thống</div>
+    <h1 class="ed-h1">Go for Infrastructure</h1>
+    <p class="ed-lead">Nền tảng Go 1.22+ cho kỹ sư hạ tầng để đọc hiểu mã nguồn Kubernetes và tự viết công cụ CLI, worker pool đồng thời và HTTP service gọn nhẹ.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-khoi-tao-du-an-build-va-cross-compile">2. Khởi tạo dự án, Build và Cross-Compile</a></li><li><a href="#3-types-structs-methods-pointers-slices-va-maps">3. Types, Structs, Methods, Pointers, Slices và Maps</a></li><li><a href="#4-interfaces-ngam-inh-xu-ly-loi-va-defer">4. Interfaces ngầm định, Xử lý Lỗi và defer</a></li><li><a href="#5-concurrency-thuc-chien-goroutines-channels-select-waitgroup-va-context">5. Concurrency thực chiến: Goroutines, Channels, select, WaitGroup và context</a></li><li><a href="#6-json-struct-tags-http-server-healthz-va-table-driven-tests">6. JSON Struct Tags, HTTP Server /healthz và Table-Driven Tests</a></li><li><a href="#7-con-so-va-cu-phap-can-nho">7. Con số và Cú pháp cần nhớ</a></li><li><a href="#8-loi-hay-gap-trong-go-va-cach-debug">8. Lỗi hay gặp trong Go và cách debug</a></li><li><a href="#9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#10-oc-them">10. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Trong <a href="scripting.html">trang Scripting (Bash &amp; Python)</a>, bạn đã thấy cách tự động hóa tác vụ bằng Bash và Python. Tuy nhiên, khi công cụ hạ tầng cần chạy nhanh, xử lý hàng nghìn kết nối mạng đồng thời và đóng gói không phụ thuộc môi trường runtime, <strong>Go (Golang)</strong> là ngôn ngữ thống trị hệ sinh thái Cloud-Native. Phần lớn công cụ bạn dùng hằng ngày như <strong>Kubernetes, Docker, containerd, Terraform, Prometheus, Helm, etcd, Trivy</strong> đều viết bằng Go.</p>
+<p>Lý do Go được chọn cho hạ tầng:
+- <strong>Static binary (tệp thực thi tĩnh duy nhất):</strong> Biên dịch ra đúng 1 file binary không cần cài Python, pip, JVM hay thư viện OS; bỏ thẳng vào container <code>scratch</code> hoặc <code>distroless</code> chỉ nặng vài MB.
+- <strong>Khởi động cực nhanh và tốn ít RAM:</strong> Khởi động trong vài mili giây, rất hợp cho CLI và microservice scale nhanh.
+- <strong>Concurrency tích hợp sẵn:</strong> Goroutine nhẹ hơn OS thread rất nhiều, giúp viết công cụ quét mạng hay controller Kubernetes cực gọn.
+- <strong>Cú pháp tối giản:</strong> Ít từ khóa, dễ đọc mã nguồn của người khác (như mã nguồn Kubernetes client-go) dù bạn mới học.</p>
+<pre><code class="language-text">  main.go + go.mod  ---&gt;  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build  ---&gt;  1 static binary (8 MB)
+                                                                                       |
+                                                                                       v
+                                                                              FROM scratch (0 OS CVEs)
+</code></pre>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">Bash</th>
+<th style="text-align: left;">Python 3.12</th>
+<th style="text-align: left;">Go 1.22+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Đóng gói</strong></td>
+<td style="text-align: left;">Script văn bản</td>
+<td style="text-align: left;">Cần Python + virtualenv</td>
+<td style="text-align: left;">1 file binary tĩnh duy nhất</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Tốc độ &amp; Concurrency</strong></td>
+<td style="text-align: left;">Chậm, khó xử lý song song</td>
+<td style="text-align: left;">Tốt nhưng có GIL với CPU-bound</td>
+<td style="text-align: left;">Rất nhanh, goroutine/channel mạnh</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Phù hợp nhất</strong></td>
+<td style="text-align: left;">Dán nối lệnh CLI ngắn</td>
+<td style="text-align: left;">Script nhanh, xử lý dữ liệu</td>
+<td style="text-align: left;">CLI phân phối rộng, daemon, K8s operator</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="2-khoi-tao-du-an-build-va-cross-compile">2. Khởi tạo dự án, Build và Cross-Compile</h2>
+<p>Mỗi dự án Go bắt đầu bằng file <code>go.mod</code> quản lý tên module và phiên bản thư viện phụ thuộc. Điểm mạnh đặc biệt của Go là <strong>cross-compile</strong> (biên dịch chéo): từ máy macOS hoặc Windows, bạn chỉ cần đặt hai biến môi trường <code>GOOS</code> và <code>GOARCH</code> để tạo binary chạy thẳng trên Linux ARM64 (như AWS Graviton).</p>
+<pre><code class="language-go">// main.go
+package main
+
+import (
+    &quot;fmt&quot;
+    &quot;runtime&quot;
+)
+
+func main() {
+    fmt.Printf(&quot;Running on %s/%s (Go %s)\n&quot;, runtime.GOOS, runtime.GOARCH, runtime.Version())
+}
+</code></pre>
+<p>Khởi tạo, chạy thử và biên dịch chéo sang Linux ARM64:</p>
+<pre><code class="language-bash">go mod init example.com/infotool
+go run .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o infotool-linux-arm64 .
+file infotool-linux-arm64
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">Running on darwin/arm64 (Go go1.22.5)
+infotool-linux-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, not stripped
+</code></pre>
+<p><strong>Đọc output:</strong> Cờ <code>CGO_ENABLED=0</code> tắt liên kết với thư viện C (<code>glibc</code>/<code>musl</code>), tạo ra binary <strong><code>statically linked</code></strong> chạy được trên mọi bản phân phối Linux kể cả <code>scratch</code> không có thư viện OS nào.</p>
+<p><strong>Thử ở nhà:</strong> Cài Go 1.22+ trên máy cá nhân, tạo thư mục <code>/tmp/go-hello</code>, chạy <code>go mod init demo &amp;&amp; go run .</code> với file <code>main.go</code> ở trên, rồi thử build cho <code>GOOS=linux GOARCH=amd64</code>. Kết quả mong đợi: sinh ra tệp binary chạy trên Linux x86_64.</p>
+<hr />
+<h2 id="3-types-structs-methods-pointers-slices-va-maps">3. Types, Structs, Methods, Pointers, Slices và Maps</h2>
+<p>Go là ngôn ngữ kiểu tĩnh (<strong>statically typed</strong>). Trong mã nguồn hạ tầng (như Kubernetes API objects), dữ liệu được tổ chức bằng <strong>struct</strong> (kiểu cấu trúc) và <strong>method</strong> (hàm gắn vào struct).</p>
+<h3 id="khi-nao-dung-pointer-t">Khi nào dùng Pointer (<code>*T</code>)?</h3>
+<p>Trong Go, mọi tham số đều truyền theo giá trị (copy). Bạn dùng con trỏ <code>*T</code> trong 3 trường hợp:
+1. <strong>Cần thay đổi dữ liệu gốc</strong> bên trong hàm hoặc method (pointer receiver <code>func (p *Pod) Restart()</code>).
+2. <strong>Struct lớn</strong> muốn tránh copy tốn bộ nhớ.
+3. <strong>Cần biểu diễn giá trị "không có" (<code>nil</code>)</strong>, ví dụ trường <code>*int32</code> trong Kubernetes <code>DeploymentSpec.Replicas</code> để phân biệt giữa "người dùng đặt bằng <code>0</code>" và "người dùng không đặt gì (<code>nil</code>, lấy mặc định <code>1</code>)".</p>
+<h3 id="slices-vs-arrays-va-maps">Slices vs Arrays và Maps</h3>
+<ul>
+<li><strong>Array</strong> có độ dài cố định (<code>[3]int</code>), ít dùng trực tiếp.</li>
+<li><strong>Slice</strong> (<code>[]int</code>) là một khung nhìn (header gồm con trỏ, độ dài <code>len</code> và sức chứa <code>cap</code>) trỏ vào một array bên dưới. Khi gọi <code>append</code> vượt quá <code>cap</code>, Go tự cấp phát array mới lớn hơn (thường gấp đôi với slice nhỏ) và sao chép dữ liệu sang.</li>
+<li><strong>Map</strong> (<code>map[string]int</code>) là bảng băm key-value. Luôn khởi tạo bằng <code>make</code> hoặc literal <code>{}</code> trước khi ghi, và dùng cú pháp <strong>comma-ok</strong> (<code>val, ok := m[k]</code>) để biết key có tồn tại không.</li>
+</ul>
+<pre><code class="language-go">package main
+
+import &quot;fmt&quot;
+
+type Pod struct {
+    Name     string
+    Restarts int
+}
+
+// Pointer receiver: thay đổi trực tiếp struct gốc
+func (p *Pod) Restart() {
+    p.Restarts++
+}
+
+func main() {
+    p := Pod{Name: &quot;api-1&quot;, Restarts: 0}
+    p.Restart()
+    fmt.Printf(&quot;Pod: %s, Restarts: %d\n&quot;, p.Name, p.Restarts)
+
+    // Slice: quan sát len và cap khi append
+    nodes := make([]string, 0, 2)
+    nodes = append(nodes, &quot;node-a&quot;, &quot;node-b&quot;)
+    fmt.Printf(&quot;Before grow: len=%d cap=%d %v\n&quot;, len(nodes), cap(nodes), nodes)
+    nodes = append(nodes, &quot;node-c&quot;)
+    fmt.Printf(&quot;After grow:  len=%d cap=%d %v\n&quot;, len(nodes), cap(nodes), nodes)
+
+    // Map và comma-ok idiom
+    ports := make(map[string]int)
+    ports[&quot;http&quot;] = 80
+    if port, ok := ports[&quot;https&quot;]; ok {
+        fmt.Println(&quot;HTTPS port:&quot;, port)
+    } else {
+        fmt.Println(&quot;HTTPS port not configured (zero value:&quot;, port, &quot;)&quot;)
+    }
+}
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">Pod: api-1, Restarts: 1
+Before grow: len=2 cap=2 [node-a node-b]
+After grow:  len=3 cap=4 [node-a node-b node-c]
+HTTPS port not configured (zero value: 0 )
+</code></pre>
+<p><strong>Đọc output:</strong> Khi thêm phần tử thứ 3 vượt <code>cap=2</code>, Go tự mở rộng sức chứa lên <code>cap=4</code>. Với map, truy cập key chưa có không gây lỗi mà trả về zero value (<code>0</code>), nên luôn kiểm tra biến <code>ok</code>.</p>
+<p><strong>Thử ở nhà:</strong> Đổi receiver <code>func (p *Pod) Restart()</code> thành value receiver <code>func (p Pod) Restart()</code> rồi chạy lại. Kết quả mong đợi: <code>Restarts</code> vẫn in ra <code>0</code> vì hàm chỉ tăng bản sao.</p>
+<hr />
+<h2 id="4-interfaces-ngam-inh-xu-ly-loi-va-defer">4. Interfaces ngầm định, Xử lý Lỗi và <code>defer</code></h2>
+<h3 id="interface-ngam-inh-implicit-interfaces">Interface ngầm định (Implicit Interfaces)</h3>
+<p>Trong Go, một kiểu dữ liệu <strong>tự động thỏa mãn (implement) một interface</strong> chỉ cần nó có đủ các method mà interface yêu cầu, không cần từ khóa <code>implements</code>. Nhờ vậy mã nguồn Kubernetes hay standard library dùng rất nhiều interface siêu nhỏ (1 đến 2 method như <code>io.Reader</code>, <code>error</code>), giúp dễ viết unit test bằng mock.</p>
+<h3 id="xu-ly-loi-tuong-minh-if-err-nil-wrapping-w-va-defer">Xử lý lỗi tường minh (<code>if err != nil</code>), Wrapping (<code>%w</code>) và <code>defer</code></h3>
+<p>Go không có <code>try/catch</code> ngoại lệ. Lỗi là giá trị trả về bình thường (<code>error</code>), bắt buộc bạn xử lý ngay tại chỗ. Khi đẩy lỗi lên tầng trên, dùng <code>fmt.Errorf("ngữ cảnh: %w", err)</code> để <strong>bọc (wrap)</strong> thêm thông tin mà vẫn giữ nguyên lỗi gốc cho hàm <code>errors.Is</code> kiểm tra.</p>
+<p>Từ khóa <strong><code>defer</code></strong> trì hoãn một lệnh cho đến ngay trước khi hàm hiện tại kết thúc (dù hàm trả về bình thường hay lỗi), thực thi theo thứ tự <strong>LIFO (Last In, First Out)</strong>. Dùng <code>defer</code> ngay sau khi mở file, khóa mutex hoặc mở <code>resp.Body</code> để tránh rò rỉ tài nguyên.</p>
+<pre><code class="language-go">package main
+
+import (
+    &quot;errors&quot;
+    &quot;fmt&quot;
+)
+
+var ErrDiskFull = errors.New(&quot;disk full&quot;)
+
+type Checker interface {
+    Check() error
+}
+
+type DiskChecker struct {
+    Mount string
+    Usage int
+}
+
+func (d DiskChecker) Check() error {
+    if d.Usage &gt;= 95 {
+        return fmt.Errorf(&quot;mount %s at %d%%: %w&quot;, d.Mount, d.Usage, ErrDiskFull)
+    }
+    return nil
+}
+
+func runCheck(c Checker) {
+    defer fmt.Println(&quot;Cleanup: finished check&quot;)
+    if err := c.Check(); err != nil {
+        fmt.Println(&quot;Error:&quot;, err)
+        if errors.Is(err, ErrDiskFull) {
+            fmt.Println(&quot;Action: trigger disk cleanup alert&quot;)
+        }
+        return
+    }
+    fmt.Println(&quot;Status: OK&quot;)
+}
+
+func main() {
+    runCheck(DiskChecker{Mount: &quot;/var/log&quot;, Usage: 98})
+}
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">Error: mount /var/log at 98%: disk full
+Action: trigger disk cleanup alert
+Cleanup: finished check
+</code></pre>
+<p><strong>Đọc output:</strong> <code>DiskChecker</code> không hề khai báo <code>implements Checker</code> nhưng vẫn truyền được vào <code>runCheck(c Checker)</code>. Nhờ <code>%w</code>, chuỗi lỗi vừa có ngữ cảnh (<code>/var/log at 98%</code>) vừa khớp <code>errors.Is(err, ErrDiskFull)</code>. Dòng <code>defer</code> chạy cuối cùng dù hàm <code>return</code> sớm.</p>
+<p><strong>Thử ở nhà:</strong> Đổi <code>Usage: 98</code> thành <code>Usage: 50</code> và chạy lại. Kết quả mong đợi: in <code>Status: OK</code> rồi mới in <code>Cleanup: finished check</code>.</p>
+<hr />
+<h2 id="5-concurrency-thuc-chien-goroutines-channels-select-waitgroup-va-context">5. Concurrency thực chiến: Goroutines, Channels, <code>select</code>, <code>WaitGroup</code> và <code>context</code></h2>
+<ul>
+<li><strong>Goroutine (<code>go fn()</code>):</strong> Luồng nhẹ do Go runtime quản lý, khởi tạo chỉ tốn khoảng <strong>2 KB stack</strong> (so với ~1 đến 8 MB của OS thread), giúp chạy hàng chục nghìn tác vụ mạng đồng thời dễ dàng.</li>
+<li><strong>Channel (<code>chan T</code>):</strong> Ống dẫn an toàn (thread-safe) để các goroutine gửi dữ liệu cho nhau thay vì chia sẻ bộ nhớ bằng khóa phức tạp.</li>
+<li><strong><code>select</code>:</strong> Chờ đồng thời trên nhiều channel (ví dụ chờ dữ liệu đến hoặc chờ tín hiệu hủy <code>ctx.Done()</code>).</li>
+<li><strong><code>sync.WaitGroup</code>:</strong> Bộ đếm chờ toàn bộ các goroutine con hoàn thành trước khi đóng kênh kết quả hoặc thoát chương trình.</li>
+<li><strong><code>context.Context</code>:</strong> Truyền thời hạn (<strong>timeout/deadline</strong>) và tín hiệu hủy (<strong>cancellation</strong>) xuyên suốt mọi hàm gọi mạng/DB. Đây là tham số đầu tiên (<code>ctx context.Context</code>) ở hầu hết hàm trong Kubernetes và Go SDK.</li>
+</ul>
+<h3 id="vi-du-hoan-chinh-worker-pool-kiem-tra-nhieu-url-ong-thoi">Ví dụ hoàn chỉnh: Worker Pool kiểm tra nhiều URL đồng thời</h3>
+<p>Chương trình dưới đây tạo 3 worker kiểm tra 4 URL song song với giới hạn tổng thời gian 5 giây qua <code>context.WithTimeout</code>:</p>
+<pre><code class="language-go">package main
+
+import (
+    &quot;context&quot;
+    &quot;fmt&quot;
+    &quot;net/http&quot;
+    &quot;sync&quot;
+    &quot;time&quot;
+)
+
+type Result struct {
+    URL        string
+    StatusCode int
+    Elapsed    time.Duration
+    Err        error
+}
+
+func worker(ctx context.Context, client *http.Client, jobs &lt;-chan string, results chan&lt;- Result, wg *sync.WaitGroup) {
+    defer wg.Done()
+    for url := range jobs {
+        start := time.Now()
+        req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+        if err != nil {
+            results &lt;- Result{URL: url, Err: err}
+            continue
+        }
+        resp, err := client.Do(req)
+        if err != nil {
+            results &lt;- Result{URL: url, Elapsed: time.Since(start), Err: err}
+            continue
+        }
+        resp.Body.Close()
+        select {
+        case results &lt;- Result{URL: url, StatusCode: resp.StatusCode, Elapsed: time.Since(start)}:
+        case &lt;-ctx.Done():
+            return
+        }
+    }
+}
+
+func main() {
+    urls := []string{
+        &quot;https://example.com&quot;,
+        &quot;https://go.dev&quot;,
+        &quot;https://kubernetes.io&quot;,
+        &quot;https://httpbin.org/status/503&quot;,
+    }
+
+    ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+    defer cancel()
+
+    client := &amp;http.Client{Timeout: 3 * time.Second}
+    jobs := make(chan string, len(urls))
+    results := make(chan Result, len(urls))
+
+    var wg sync.WaitGroup
+    numWorkers := 3
+    for i := 0; i &lt; numWorkers; i++ {
+        wg.Add(1)
+        go worker(ctx, client, jobs, results, &amp;wg)
+    }
+
+    for _, u := range urls {
+        jobs &lt;- u
+    }
+    close(jobs)
+
+    go func() {
+        wg.Wait()
+        close(results)
+    }()
+
+    for r := range results {
+        if r.Err != nil {
+            fmt.Printf(&quot;FAIL  %-32s err=%v\n&quot;, r.URL, r.Err)
+            continue
+        }
+        fmt.Printf(&quot;OK    %-32s code=%d time=%v\n&quot;, r.URL, r.StatusCode, r.Elapsed.Round(time.Millisecond))
+    }
+}
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">OK    https://example.com              code=200 time=142ms
+OK    https://go.dev                   code=200 time=198ms
+OK    https://kubernetes.io            code=200 time=235ms
+OK    https://httpbin.org/status/503   code=503 time=310ms
+</code></pre>
+<p><strong>Đọc output:</strong> Cả 4 URL được kiểm tra song song nên tổng thời gian chỉ xấp xỉ URL chậm nhất (~310ms) thay vì cộng dồn (~885ms). Khi hết 5 giây timeout, <code>ctx</code> tự hủy mọi HTTP request đang treo. Chú ý <code>resp.Body.Close()</code> luôn được gọi để tái sử dụng kết nối TCP và tránh rò rỉ file descriptor.</p>
+<p><strong>Thử ở nhà:</strong> Chạy đoạn code trên rồi đổi timeout của <code>context.WithTimeout</code> xuống <code>50*time.Millisecond</code>. Kết quả mong đợi: các URL bị ngắt ngay lập tức với lỗi <code>context deadline exceeded</code>.</p>
+<hr />
+<h2 id="6-json-struct-tags-http-server-healthz-va-table-driven-tests">6. JSON Struct Tags, HTTP Server <code>/healthz</code> và Table-Driven Tests</h2>
+<h3 id="json-struct-tags-va-http-server-gon-nhe">JSON Struct Tags và HTTP Server gọn nhẹ</h3>
+<p>Go dùng <strong>struct tag</strong> (ví dụ <code>`json:"status"`</code>) để ánh xạ tên trường struct viết hoa (exported) sang tên khóa JSON viết thường. Từ Go 1.22+, <code>http.NewServeMux()</code> hỗ trợ khai báo trực tiếp HTTP method ngay trong route như <code>"GET /healthz"</code>.</p>
+<pre><code class="language-go">package main
+
+import (
+    &quot;encoding/json&quot;
+    &quot;log&quot;
+    &quot;net/http&quot;
+    &quot;time&quot;
+)
+
+type HealthResponse struct {
+    Status    string `json:&quot;status&quot;`
+    Version   string `json:&quot;version,omitempty&quot;`
+    Timestamp string `json:&quot;timestamp&quot;`
+}
+
+func isHealthy(code int) bool {
+    return code &gt;= 200 &amp;&amp; code &lt; 400
+}
+
+func main() {
+    mux := http.NewServeMux()
+    mux.HandleFunc(&quot;GET /healthz&quot;, func(w http.ResponseWriter, r *http.Request) {
+        w.Header().Set(&quot;Content-Type&quot;, &quot;application/json&quot;)
+        resp := HealthResponse{
+            Status:    &quot;ok&quot;,
+            Timestamp: time.Now().UTC().Format(time.RFC3339),
+        }
+        _ = json.NewEncoder(w).Encode(resp)
+    })
+
+    log.Println(&quot;Listening on :8080&quot;)
+    log.Fatal(http.ListenAndServe(&quot;:8080&quot;, mux))
+}
+</code></pre>
+<p>Chạy server và kiểm tra bằng <code>curl</code>:</p>
+<pre><code class="language-bash">curl -s http://localhost:8080/healthz
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-json">{&quot;status&quot;:&quot;ok&quot;,&quot;timestamp&quot;:&quot;2026-05-07T09:15:00Z&quot;}
+</code></pre>
+<p><strong>Đọc output:</strong> Trường <code>Version</code> bị bỏ qua hoàn toàn trong JSON vì giá trị rỗng và có tag <code>omitempty</code>. Nếu gửi <code>POST /healthz</code>, Go 1.22 tự động trả về <code>405 Method Not Allowed</code>.</p>
+<h3 id="kiem-thu-voi-go-test-va-table-driven-tests">Kiểm thử với <code>go test</code> và Table-Driven Tests</h3>
+<p>Go có sẵn bộ test trong standard library (<code>testing</code>), không cần cài framework ngoài. Phong cách chuẩn trong toàn bộ cộng đồng Go là <strong>table-driven tests</strong> (đặt tất cả ca kiểm thử vào một slice struct rồi lặp qua với <code>t.Run</code>):</p>
+<pre><code class="language-go">// main_test.go
+package main
+
+import &quot;testing&quot;
+
+func TestIsHealthy(t *testing.T) {
+    tests := []struct {
+        name string
+        code int
+        want bool
+    }{
+        {name: &quot;200 OK&quot;, code: 200, want: true},
+        {name: &quot;302 Found&quot;, code: 302, want: true},
+        {name: &quot;404 Not Found&quot;, code: 404, want: false},
+        {name: &quot;503 Unavailable&quot;, code: 503, want: false},
+    }
+
+    for _, tc := range tests {
+        t.Run(tc.name, func(t *testing.T) {
+            if got := isHealthy(tc.code); got != tc.want {
+                t.Errorf(&quot;isHealthy(%d) = %v, want %v&quot;, tc.code, got, tc.want)
+            }
+        })
+    }
+}
+</code></pre>
+<p>Chạy test kèm bộ phát hiện tranh chấp dữ liệu (<code>-race</code>):</p>
+<pre><code class="language-bash">go test -v -race ./...
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">=== RUN   TestIsHealthy
+=== RUN   TestIsHealthy/200_OK
+=== RUN   TestIsHealthy/302_Found
+=== RUN   TestIsHealthy/404_Not_Found
+=== RUN   TestIsHealthy/503_Unavailable
+--- PASS: TestIsHealthy (0.00s)
+PASS
+ok      example.com/infotool    0.184s
+</code></pre>
+<p><strong>Đọc output:</strong> Mỗi dòng trong bảng chạy như một subtest độc lập, giúp dễ đọc lỗi và dễ chạy riêng một case bằng <code>go test -run TestIsHealthy/503</code>.</p>
+<p><strong>Thử ở nhà:</strong> Lưu 2 file <code>main.go</code> và <code>main_test.go</code> ở trên, thêm một ca test <code>{name: "500 Internal", code: 500, want: false}</code> rồi chạy <code>go test -v ./...</code>. Kết quả mong đợi: cả 5 subtest đều <code>PASS</code>.</p>
+<hr />
+<h2 id="7-con-so-va-cu-phap-can-nho">7. Con số và Cú pháp cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Con số / Cú pháp</th>
+<th style="text-align: left;">Ý nghĩa thực tế</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Stack khởi tạo Goroutine</strong></td>
+<td style="text-align: left;"><code>~2 KB</code> (tự giãn nở)</td>
+<td style="text-align: left;">Nhẹ hơn OS thread hàng trăm lần</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Build binary tĩnh cho Linux</strong></td>
+<td style="text-align: left;"><code>CGO_ENABLED=0 GOOS=linux GOARCH=arm64</code></td>
+<td style="text-align: left;">Chạy được trong container <code>scratch</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Wrap &amp; kiểm tra lỗi</strong></td>
+<td style="text-align: left;"><code>fmt.Errorf("...: %w", err)</code> + <code>errors.Is</code></td>
+<td style="text-align: left;">Giữ ngữ cảnh lỗi mà không mất kiểu lỗi gốc</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Thứ tự chạy <code>defer</code></strong></td>
+<td style="text-align: left;"><strong>LIFO</strong> (vào sau chạy trước)</td>
+<td style="text-align: left;">Luôn đóng tài nguyên dù hàm thoát sớm</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Phát hiện Data Race</strong></td>
+<td style="text-align: left;"><code>go test -race ./...</code></td>
+<td style="text-align: left;">Bắt buộc bật trong CI cho code có goroutine</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Xuất khẩu (Exported)</strong></td>
+<td style="text-align: left;">Chữ cái đầu <strong>VIẾT HOA</strong></td>
+<td style="text-align: left;">Trường struct viết thường sẽ bị <code>encoding/json</code> bỏ qua</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="8-loi-hay-gap-trong-go-va-cach-debug">8. Lỗi hay gặp trong Go và cách debug</h2>
+<h3 id="1-bay-loop-variable-capture-truoc-go-122-va-cach-go-122-sua">1. Bẫy Loop Variable Capture (trước Go 1.22) và cách Go 1.22 sửa</h3>
+<p>Trước Go 1.22, biến lặp <code>v</code> trong <code>for _, v := range items</code> được dùng chung một ô nhớ cho mọi vòng lặp. Nếu bạn khởi chạy <code>go func() { fmt.Println(v) }()</code> bên trong vòng lặp, tất cả goroutine thường in ra <strong>phần tử cuối cùng</strong>.
+- <strong>Từ Go 1.22 trở đi:</strong> Go đã chính thức sửa ngôn ngữ để <strong>mỗi vòng lặp tạo một biến mới riêng biệt</strong>, loại bỏ hoàn toàn bẫy kinh điển này (miễn <code>go.mod</code> ghi <code>go 1.22</code> trở lên). Tuy vậy, khi đọc hoặc bảo trì mã nguồn cũ, bạn vẫn sẽ thấy cách phòng thủ truyền thống là truyền tham số vào closure <code>go func(val string) { ... }(v)</code>.</p>
+<h3 id="2-panic-khi-ghi-vao-nil-map">2. Panic khi ghi vào <code>nil</code> map</h3>
+<p>Đọc từ một <code>nil</code> map (<code>var m map[string]int</code>) an toàn (trả về zero value), nhưng <strong>ghi vào <code>nil</code> map</strong> (<code>m["a"] = 1</code>) sẽ làm chương trình crash ngay lập tức với <code>panic: assignment to entry in nil map</code>.
+- <strong>Cách sửa:</strong> Luôn khởi tạo map bằng <code>m := make(map[string]int)</code> hoặc <code>m := map[string]int{}</code> trước khi gán giá trị.</p>
+<h3 id="3-goroutine-leak-ro-ri-goroutine">3. Goroutine Leak (Rò rỉ Goroutine)</h3>
+<p>Nếu một goroutine cố gửi kết quả vào <strong>unbuffered channel</strong> (<code>ch &lt;- res</code>), nhưng hàm gọi bên ngoài đã thoát sớm vì hết timeout và không còn ai đọc <code>ch</code>, goroutine đó sẽ bị treo vĩnh viễn trong RAM cho đến khi tiến trình bị OOMKilled.
+- <strong>Cách sửa:</strong> Dùng <strong>buffered channel</strong> đủ chứa kết quả (<code>make(chan Result, 1)</code>) hoặc bọc phép gửi trong <code>select</code> cùng <code>case &lt;-ctx.Done(): return</code>. Dùng <code>net/http/pprof</code> (<code>/debug/pprof/goroutine?debug=1</code>) để phát hiện số lượng goroutine tăng mãi không giảm.</p>
+<hr />
+<h2 id="9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-why-is-go-so-popular-for-infrastructure-tools-like-kubernetes-docker-and-terraform">Q: Why is Go so popular for infrastructure tools like Kubernetes, Docker, and Terraform?</h3>
+<p>Ý chính: Biên dịch ra 1 static binary không phụ thuộc runtime ngoài, khởi động cực nhanh, tiêu thụ ít RAM, hỗ trợ concurrency gọn gàng bằng goroutine/channel và cú pháp đơn giản dễ bảo trì ở dự án lớn.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Go compiles into a single static binary with no external runtime dependencies, making it ideal for CLI tools and tiny scratch or distroless containers. It also starts fast, uses little memory, and provides built-in concurrency with goroutines and channels, which fits networked infrastructure tools like Kubernetes and Terraform well.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-an-array-and-a-slice-in-go-and-how-does-append-work">Q: What is the difference between an array and a slice in Go, and how does <code>append</code> work?</h3>
+<p>Ý chính: Array có kích thước cố định; slice là cấu trúc header nhẹ (con trỏ, <code>len</code>, <code>cap</code>) trỏ vào array nền. Khi <code>append</code> vượt quá <code>cap</code>, Go cấp phát array mới lớn hơn và sao chép dữ liệu sang.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> An array in Go has a fixed size, whereas a slice is a lightweight header with a pointer, length, and capacity pointing to an underlying array. When you append past a slice's capacity, Go allocates a larger backing array, copies the existing elements over, and returns the updated slice header.</p>
+</blockquote>
+<h3 id="q-when-should-you-use-a-pointer-receiver-t-instead-of-a-value-receiver-t-on-a-method">Q: When should you use a pointer receiver (<code>*T</code>) instead of a value receiver (<code>T</code>) on a method?</h3>
+<p>Ý chính: Dùng pointer receiver khi method cần thay đổi trạng thái của struct gốc, khi struct lớn để tránh copy tốn kém, hoặc để nhất quán nếu các method khác của struct đã dùng pointer receiver.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I use a pointer receiver when a method needs to mutate the struct's fields or when the struct is large and copying it would be expensive. For consistency, if any method on a type needs a pointer receiver, all methods on that type should generally use pointer receivers.</p>
+</blockquote>
+<h3 id="q-how-do-interfaces-work-in-go-and-why-are-they-different-from-java-or-c">Q: How do interfaces work in Go, and why are they different from Java or C#?</h3>
+<p>Ý chính: Interface trong Go được thỏa mãn một cách ngầm định (implicit), không cần khai báo <code>implements</code>. Điều này khuyến khích interface nhỏ và tách rời mã nguồn giữa nơi định nghĩa và nơi sử dụng.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Go interfaces are satisfied implicitly, meaning a type implements an interface automatically as long as it defines the required methods, with no explicit implements keyword. This encourages small, focused interfaces like io.Reader and makes mocking and decoupling packages much easier.</p>
+</blockquote>
+<h3 id="q-why-does-go-use-explicit-if-err-nil-checks-and-how-do-w-and-errorsis-help">Q: Why does Go use explicit <code>if err != nil</code> checks, and how do <code>%w</code> and <code>errors.Is</code> help?</h3>
+<p>Ý chính: Xử lý lỗi tường minh giúp luồng lỗi rõ ràng, không bị giấu trong exception; <code>%w</code> bọc thêm ngữ cảnh mà vẫn giữ lỗi gốc để <code>errors.Is</code> kiểm tra chính xác ở tầng trên.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Go treats errors as normal return values so error handling stays explicit and readable instead of hidden in exceptions. Wrapping errors with fmt.Errorf and the %w verb adds helpful context while preserving the original error chain, which lets callers inspect specific errors reliably using errors.Is.</p>
+</blockquote>
+<h3 id="q-what-is-contextcontext-used-for-in-go-services">Q: What is <code>context.Context</code> used for in Go services?</h3>
+<p>Ý chính: Dùng để truyền deadline/timeout và tín hiệu hủy (cancellation) xuống các lời gọi mạng, database và goroutine con để tránh lãng phí tài nguyên khi client ngắt kết nối.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> context.Context propagates deadlines, timeouts, and cancellation signals across API boundaries and goroutines. For example, if an HTTP client disconnects or a request times out, canceling the context immediately aborts downstream database queries and prevents goroutine leaks.</p>
+</blockquote>
+<h3 id="q-what-causes-a-goroutine-leak-and-how-do-you-prevent-it">Q: What causes a goroutine leak, and how do you prevent it?</h3>
+<p>Ý chính: Xảy ra khi goroutine bị block vĩnh viễn khi đọc/ghi trên một channel không còn ai nhận/gửi hoặc vòng lặp không kiểm tra tín hiệu hủy. Phòng tránh bằng <code>context.Context</code>, <code>select</code> với <code>ctx.Done()</code>, hoặc buffered channel.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A goroutine leak happens when a goroutine blocks forever waiting to send or receive on a channel that nobody else is using. We prevent leaks by passing a context.Context, using select with ctx.Done() to exit cleanly on cancellation, or sizing buffered channels properly, and we inspect leaks in production with pprof.</p>
+</blockquote>
+<h3 id="q-what-changed-with-loop-variables-in-go-122">Q: What changed with loop variables in Go 1.22?</h3>
+<p>Ý chính: Trước Go 1.22, các vòng lặp <code>for</code> dùng chung một biến nên goroutine trong vòng lặp hay in nhầm phần tử cuối; từ Go 1.22, mỗi vòng lặp có bản sao biến riêng nên lỗi này không còn xảy ra.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Before Go 1.22, a for-loop reused a single variable across all iterations, so goroutines launched inside the loop often captured the final value by mistake. Starting in Go 1.22, each loop iteration gets its own scoped variable instance, which fixes that classic concurrency bug automatically.</p>
+</blockquote>
+<hr />
+<h2 id="10-oc-them">10. Đọc thêm</h2>
+<ul>
+<li><a href="https://go.dev/tour/" target="_blank" rel="noopener">A Tour of Go</a>: Bài học tương tác chính thức ngay trên trình duyệt về cú pháp, interface và concurrency.</li>
+<li><a href="https://gobyexample.com/" target="_blank" rel="noopener">Go by Example</a>: Các đoạn code ngắn, chạy được ngay cho mọi tính năng Go từ slice, channel đến HTTP và testing.</li>
+<li><a href="https://go.dev/doc/effective_go" target="_blank" rel="noopener">Effective Go</a>: Tài liệu kinh điển giải thích phong cách viết Go chuẩn (idiomatic Go).</li>
+<li><a href="https://go.dev/doc/go1.22" target="_blank" rel="noopener">Go 1.22 Release Notes</a>: Chi tiết các cải tiến của Go 1.22 bao gồm sửa lỗi loop variable và routing mới cho <code>http.ServeMux</code>.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="supply-chain-security.html">&larr; Supply Chain &amp; Policy</a></nav>
+  </div>
+</body>
+</html>

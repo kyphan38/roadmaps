@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cloud Architecture | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Cloud Architecture" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Deep Dive: bên trong hệ thống</div>
+    <h1 class="ed-h1">Cloud Architecture</h1>
+    <p class="ed-lead">Thiết kế kiến trúc đám mây chịu lỗi, mở rộng và tối ưu chi phí với Multi-AZ, Disaster Recovery, VPC ở quy mô lớn, Multi-Account, IAM nâng cao và FinOps cơ bản.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-regions-azs-ha-vs-dr-va-rporto">2. Regions, AZs, HA vs DR và RPO/RTO</a></li><li><a href="#3-thiet-ke-vpc-o-quy-mo-lon-va-ket-noi-lien-mang">3. Thiết kế VPC ở quy mô lớn và Kết nối liên mạng</a></li><li><a href="#4-chien-luoc-multi-account-organizations-ous-scps-va-landing-zone">4. Chiến lược Multi-Account: Organizations, OUs, SCPs và Landing Zone</a></li><li><a href="#5-iam-o-quy-mo-lon-roles-cross-account-permission-boundaries">5. IAM ở quy mô lớn: Roles, Cross-Account, Permission Boundaries</a></li><li><a href="#6-stateless-vs-stateful-autoscaling-alb-vs-nlb-va-well-architected">6. Stateless vs Stateful, Autoscaling, ALB vs NLB và Well-Architected</a></li><li><a href="#7-kinh-te-hoc-cloud-cost-basics">7. Kinh tế học Cloud (Cost Basics)</a></li><li><a href="#8-con-so-va-gioi-han-kien-truc-can-nho">8. Con số và Giới hạn kiến trúc cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p><a href="aws.html">Trang AWS</a>, <a href="networking.html">trang Networking</a> và <a href="security.html">trang Security</a> đã giới thiệu từng dịch vụ riêng lẻ như EC2, VPC, IAM, S3 và TLS. Trang này đứng ở góc nhìn của <strong>kiến trúc sư hạ tầng</strong>: làm sao ghép các mảnh đó thành một hệ thống chịu được sập trung tâm dữ liệu, cô lập bán kính ảnh hưởng (blast radius), quản trị được hàng chục tài khoản và không bị vỡ hóa đơn cuối tháng.</p>
+<p>Hãy hình dung việc xây một khu đô thị: bạn không chỉ biết xây một ngôi nhà (EC2), mà phải quy hoạch lưới điện dự phòng (Multi-AZ), đường vành đai không chồng lấn (CIDR và Transit Gateway), hàng rào phân khu riêng giữa khu dân cư và nhà máy điện (Multi-Account và SCP), và đồng hồ đo chi phí điện nước (Cost Optimization).</p>
+<pre><code class="language-text">  AWS Organization (Management Account)
+   |-- Security OU   --&gt; [Audit Account] [Log Archive Account]
+   |-- Workloads OU  --&gt; [Prod Account]  [Staging Account]  [Dev Account]
+                               |
+                   +-----------v-----------------------------------+
+                   | Region (ap-southeast-1) - VPC 10.10.0.0/16    |
+                   |  +-------------------+   +-----------------+  |
+                   |  | AZ-a              |   | AZ-b            |  |
+                   |  | [Public: ALB,NAT] |   | [Public: ALB,NAT|  |
+                   |  | [Private: App]    |   | [Private: App]  |  |
+                   |  | [Data: RDS Prim]  |   | [Data: RDS Stby]|  |
+                   |  +-------------------+   +-----------------+  |
+                   +-----------------------------------------------+
+</code></pre>
+<hr />
+<h2 id="2-regions-azs-ha-vs-dr-va-rporto">2. Regions, AZs, HA vs DR và RPO/RTO</h2>
+<p>Một <strong>AWS Region</strong> là một khu vực địa lý độc lập (ví dụ <code>ap-southeast-1</code> Singapore), chứa tối thiểu 3 <strong>Availability Zones (AZ)</strong>. Mỗi AZ gồm một hoặc nhiều trung tâm dữ liệu tách biệt hoàn toàn về nguồn điện, làm mát và kết nối mạng, nhưng đủ gần nhau (vài chục km) để độ trễ cáp quang giữa các AZ chỉ dưới 2ms, cho phép đồng bộ dữ liệu thời gian thực (synchronous replication).</p>
+<h3 id="multi-az-bao-ve-uoc-gi-va-khong-bao-ve-uoc-gi">"Multi-AZ" bảo vệ được gì và KHÔNG bảo vệ được gì?</h3>
+<ul>
+<li><strong>Bảo vệ được:</strong> Mất điện, cháy nổ, đứt cáp hoặc hỏng phần cứng của cả một AZ. Nếu bạn chạy App và RDS Multi-AZ trên ít nhất 2 AZ, hệ thống tự chuyển tải (failover) trong khoảng 1 đến 2 phút.</li>
+<li><strong>KHÔNG bảo vệ được:</strong> Lỗi sập dịch vụ ở cấp toàn Region, một bản deploy code lỗi đẩy lên cả 2 AZ, hay thao tác xóa nhầm bảng <code>DROP TABLE</code> (vì lệnh xóa lập tức đồng bộ sang AZ còn lại!). Để chống những rủi ro này, cần backup tách biệt và kiến trúc <strong>Disaster Recovery (DR)</strong>.</li>
+</ul>
+<h3 id="ha-vs-dr-rpo-va-rto">HA vs DR, RPO và RTO</h3>
+<ul>
+<li><strong>High Availability (HA):</strong> Khả năng hệ thống tiếp tục hoạt động khi hỏng từng thành phần nhỏ (1 server, 1 AZ) trong điều kiện vận hành thường ngày.</li>
+<li><strong>Disaster Recovery (DR):</strong> Kế hoạch khôi phục hệ thống sang một Region khác khi xảy ra thảm họa lớn.</li>
+<li><strong>RPO (Recovery Point Objective):</strong> Lượng dữ liệu tối đa chấp nhận mất, đo bằng thời gian (ví dụ RPO = 15 phút nghĩa là mất tối đa 15 phút dữ liệu gần nhất).</li>
+<li><strong>RTO (Recovery Time Objective):</strong> Thời gian tối đa cho phép để hệ thống hoạt động trở lại sau thảm họa.</li>
+</ul>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Chiến lược DR</th>
+<th style="text-align: left;">Cách hoạt động ở Region phụ</th>
+<th style="text-align: left;">RPO điển hình</th>
+<th style="text-align: left;">RTO điển hình</th>
+<th style="text-align: left;">Chi phí</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Backup &amp; Restore</strong></td>
+<td style="text-align: left;">Chỉ sao lưu snapshot/S3 sang Region phụ; khi sập mới dựng hạ tầng và restore.</td>
+<td style="text-align: left;">Giờ</td>
+<td style="text-align: left;">Giờ (4 đến 24h)</td>
+<td style="text-align: left;">Thấp nhất</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Pilot Light</strong></td>
+<td style="text-align: left;">Database luôn đồng bộ dữ liệu sang Region phụ; tầng App tắt (0 server), khi sập mới bật.</td>
+<td style="text-align: left;">Phút</td>
+<td style="text-align: left;">Chục phút</td>
+<td style="text-align: left;">Thấp - Trung bình</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Warm Standby</strong></td>
+<td style="text-align: left;">Bản thu nhỏ của toàn bộ hệ thống luôn chạy ở Region phụ; khi sập chỉ cần scale up.</td>
+<td style="text-align: left;">Giây đến phút</td>
+<td style="text-align: left;">Phút</td>
+<td style="text-align: left;">Trung bình - Cao</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Multi-Site Active/Active</strong></td>
+<td style="text-align: left;">Cả hai Region cùng phục vụ traffic thật 100% qua Route 53; sập 1 bên chỉ chuyển DNS.</td>
+<td style="text-align: left;">Gần 0</td>
+<td style="text-align: left;">Gần 0 (giây)</td>
+<td style="text-align: left;">Cao nhất (gấp ~2x)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Kiểm tra các AZ trong Region hiện tại bằng AWS CLI:</p>
+<pre><code class="language-bash">aws ec2 describe-availability-zones \
+  --region ap-southeast-1 \
+  --query 'AvailabilityZones[*].{Zone:ZoneName,ZoneId:ZoneId,State:State}' \
+  --output table
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">---------------------------------------------
+|         DescribeAvailabilityZones         |
++-----------+------------------+------------+
+|   State   |      Zone        |   ZoneId   |
++-----------+------------------+------------+
+| available | ap-southeast-1a  | apse1-az2  |
+| available | ap-southeast-1b  | apse1-az1  |
+| available | ap-southeast-1c  | apse1-az3  |
++-----------+------------------+------------+
+</code></pre>
+<p><strong>Đọc output:</strong> Chú ý cột <code>ZoneId</code> (<code>apse1-az1</code>, <code>apse1-az2</code>). Tên <code>ap-southeast-1a</code> được ánh xạ ngẫu nhiên theo từng tài khoản AWS để cân bằng tải, còn <code>ZoneId</code> mới là định danh vật lý thật. Khi thiết kế kết nối liên tài khoản cần nằm cùng AZ để tránh cước cross-AZ, bạn phải so sánh <code>ZoneId</code>.</p>
+<p><strong>Thử ở nhà:</strong> Chọn một ứng dụng bạn quen thuộc (ví dụ hệ thống bán hàng nội bộ) và tự xác định RPO/RTO hợp lý cùng 1 trong 4 chiến lược DR ở bảng trên, giải thích vì sao không chọn Active/Active nếu ngân sách hạn hẹp.</p>
+<hr />
+<h2 id="3-thiet-ke-vpc-o-quy-mo-lon-va-ket-noi-lien-mang">3. Thiết kế VPC ở quy mô lớn và Kết nối liên mạng</h2>
+<h3 id="quy-hoach-cidr-subnet-va-route-table">Quy hoạch CIDR, Subnet và Route Table</h3>
+<p>Quy tắc vàng khi chia IP cho tổ chức nhiều VPC là <strong>không bao giờ để trùng dải CIDR</strong> (non-overlapping CIDR) giữa các VPC hoặc với mạng văn phòng (on-premises), nếu không sau này bạn không thể nối chúng lại bằng Peering hay Transit Gateway. Ví dụ: <code>10.10.0.0/16</code> cho Prod, <code>10.20.0.0/16</code> cho Staging, <code>10.30.0.0/16</code> cho Shared Services.</p>
+<p>Trong mỗi VPC, chia 3 lớp subnet trên ít nhất 2 hoặc 3 AZ:
+- <strong>Public Subnet:</strong> Có route <code>0.0.0.0/0 -&gt; Internet Gateway (IGW)</code>. Chỉ đặt Load Balancer (ALB/NLB) và NAT Gateway.
+- <strong>Private App Subnet:</strong> Có route <code>0.0.0.0/0 -&gt; NAT Gateway</code> (để gọi API bên ngoài hoặc kéo bản vá bảo mật) nhưng không có Public IP. Đặt EC2, EKS worker node.
+- <strong>Isolated Data Subnet:</strong> Không có route ra Internet. Đặt RDS, ElastiCache.</p>
+<blockquote>
+<p><strong>Bẫy NAT Gateway:</strong> Mỗi NAT Gateway tốn khoảng ~$32/tháng tiền giờ chạy cộng $0.045/GB dữ liệu đi qua. Nếu vì tiết kiệm bạn chỉ đặt <strong>1 NAT Gateway ở AZ-a</strong> cho cả 3 AZ, bạn sẽ dính hai hậu quả: (1) AZ-a sập thì toàn bộ ứng dụng ở AZ-b và AZ-c mất đường ra Internet, và (2) mọi traffic từ AZ-b/c đi qua NAT ở AZ-a đều bị tính thêm phí <strong>cross-AZ data transfer</strong> ($0.01/GB mỗi chiều). Ở môi trường production, luôn đặt <strong>1 NAT Gateway trong mỗi AZ</strong> (và trỏ route table riêng của từng AZ tới NAT của chính AZ đó).</p>
+</blockquote>
+<h3 id="vpc-peering-vs-transit-gateway-vs-privatelink-va-vpc-endpoint">VPC Peering vs Transit Gateway vs PrivateLink và VPC Endpoint</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Giải pháp</th>
+<th style="text-align: left;">Cơ chế</th>
+<th style="text-align: left;">Ưu điểm</th>
+<th style="text-align: left;">Khi nào dùng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>VPC Peering</strong></td>
+<td style="text-align: left;">Nối thẳng 1-1 giữa 2 VPC. Không có tính bắc cầu (non-transitive).</td>
+<td style="text-align: left;">Rẻ (chỉ trả phí data transfer), độ trễ thấp, không có giới hạn băng thông.</td>
+<td style="text-align: left;">Chỉ có 2 đến 5 VPC cần nói chuyện với nhau.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Transit Gateway (TGW)</strong></td>
+<td style="text-align: left;">Hub-and-Spoke trung tâm nối hàng chục/trăm VPC và VPN/Direct Connect.</td>
+<td style="text-align: left;">Quản lý routing tập trung, hỗ trợ bắc cầu.</td>
+<td style="text-align: left;">Tổ chức có &gt; 5 VPC hoặc kết nối hybrid với on-premises.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>AWS PrivateLink</strong></td>
+<td style="text-align: left;">Đưa 1 dịch vụ cụ thể (sau NLB) vào VPC khác qua Interface Endpoint.</td>
+<td style="text-align: left;">Chỉ lộ đúng 1 dịch vụ (1 chiều), <strong>không cần CIDR khác nhau</strong>.</td>
+<td style="text-align: left;">Chia sẻ dịch vụ SaaS hoặc microservice giữa các team không tin cậy nhau.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Gateway Endpoint (S3/DynamoDB)</strong></td>
+<td style="text-align: left;">Chèn trực tiếp route vào Route Table để đi thẳng tới S3/DynamoDB nội bộ AWS.</td>
+<td style="text-align: left;"><strong>Hoàn toàn miễn phí</strong> ($0 giờ chạy, $0/GB), không đi qua NAT Gateway.</td>
+<td style="text-align: left;"><strong>Bắt buộc bật trên mọi VPC</strong> có đọc/ghi S3 hoặc DynamoDB.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Kiểm tra nhanh danh sách subnet và số IP còn trống bằng AWS CLI:</p>
+<pre><code class="language-bash">aws ec2 describe-subnets \
+  --filters &quot;Name=vpc-id,Values=vpc-0a1b2c3d4e5f67890&quot; \
+  --query 'Subnets[*].{ID:SubnetId,AZ:AvailabilityZone,CIDR:CidrBlock,FreeIPs:AvailableIpAddressCount,Name:Tags[?Key==`Name`]|[0].Value}' \
+  --output table
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">----------------------------------------------------------------------------
+|                             DescribeSubnets                              |
++-----------------+----------------+---------+--------------------------+--+
+|       AZ        |      CIDR      | FreeIPs |            ID            |Name
++-----------------+----------------+---------+--------------------------+--+
+| ap-southeast-1a | 10.10.1.0/24   | 249     | subnet-0111aaaa          |pub-a
+| ap-southeast-1a | 10.10.16.0/20  | 4082    | subnet-0222bbbb          |app-a
+| ap-southeast-1b | 10.10.32.0/20  | 4085    | subnet-0333cccc          |app-b
++-----------------+----------------+---------+--------------------------+--+
+</code></pre>
+<p><strong>Đọc output:</strong> Subnet <code>10.10.1.0/24</code> có 256 địa chỉ IP, AWS luôn giữ sẵn <strong>5 IP</strong> (network, router, DNS, dự phòng, broadcast) nên tối đa còn <code>251</code> IP; hiện còn <code>249</code> nghĩa là đang dùng 2 IP (ví dụ 1 ALB ENI và 1 NAT Gateway). Các subnet chạy EKS (<code>app-a</code>, <code>app-b</code>) nên dùng <code>/20</code> (4,091 IP khả dụng) để tránh cạn IP khi pod scale mạnh.</p>
+<p><strong>Thử ở nhà:</strong> Dùng Python <code>ipaddress</code> chia một dải VPC <code>10.20.0.0/16</code> thành 2 public subnet <code>/24</code> và 2 private subnet <code>/20</code> mà không chồng lấn nhau:</p>
+<pre><code class="language-bash">python3 -c 'import ipaddress; net=ipaddress.ip_network(&quot;10.20.0.0/16&quot;); print(list(net.subnets(new_prefix=20))[:4])'
+</code></pre>
+<p>Kết quả mong đợi: in ra 4 dải <code>/20</code> liên tiếp (<code>10.20.0.0/20</code>, <code>10.20.16.0/20</code>, <code>10.20.32.0/20</code>, <code>10.20.48.0/20</code>).</p>
+<hr />
+<h2 id="4-chien-luoc-multi-account-organizations-ous-scps-va-landing-zone">4. Chiến lược Multi-Account: Organizations, OUs, SCPs và Landing Zone</h2>
+<p>Một sai lầm phổ biến ở công ty giai đoạn đầu là nhét cả Dev, Staging và Production vào chung một AWS Account rồi cố phân tách bằng IAM tags. Kiến trúc chuẩn luôn tách <strong>nhiều AWS Account</strong> vì 4 lý do:
+1. <strong>Cô lập bán kính ảnh hưởng (Blast Radius):</strong> Nếu một credential ở môi trường Dev bị lộ hoặc một script Terraform ở Dev chạy lỗi, tài khoản Production hoàn toàn an toàn.
+2. <strong>Tách biệt hóa đơn và hạn mức (Quotas):</strong> Dễ thấy rõ chi phí từng môi trường; một bài load test ở Staging không thể làm cạn API rate limit của EC2/S3 trên Production.
+3. <strong>Tuân thủ kiểm toán (Compliance):</strong> Tách riêng <strong>Log Archive Account</strong> (chỉ cho phép ghi log CloudTrail/Config, không ai được xóa) và <strong>Security Audit Account</strong>.</p>
+<h3 id="aws-organizations-ous-scps-va-control-tower">AWS Organizations, OUs, SCPs và Control Tower</h3>
+<ul>
+<li><strong>AWS Organizations:</strong> Quản lý tập trung nhiều tài khoản dưới một <strong>Management Account</strong> (không chạy workload ứng dụng ở tài khoản này) và thanh toán gộp (Consolidated Billing).</li>
+<li><strong>Organizational Units (OUs):</strong> Các thư mục nhóm tài khoản theo chức năng (<code>Security</code>, <code>Infrastructure</code>, <code>Workloads/Prod</code>, <code>Workloads/NonProd</code>, <code>Sandbox</code>).</li>
+<li><strong>SCPs (Service Control Policies):</strong> Chính sách đặt trần quyền tối đa gắn lên OU hoặc Account. SCP <strong>không tự cấp quyền</strong>, nó chỉ <strong>giới hạn</strong> những gì tài khoản con được phép làm, kể cả <strong>root user</strong> của tài khoản con cũng không vượt qua được SCP!</li>
+<li><strong>AWS Control Tower (Landing Zone):</strong> Dịch vụ tự động dựng sẵn cấu trúc multi-account chuẩn (Security OU, Log Archive, IAM Identity Center SSO, CloudTrail toàn tổ chức và bộ guardrail SCP mặc định).</li>
+</ul>
+<p>Ví dụ một SCP thực tế chặn tắt CloudTrail và chặn tạo tài nguyên ngoài Region được duyệt (<code>ap-southeast-1</code> và <code>us-east-1</code> cho dịch vụ toàn cầu):</p>
+<pre><code class="language-json">{
+  &quot;Version&quot;: &quot;2012-10-17&quot;,
+  &quot;Statement&quot;: [
+    {
+      &quot;Sid&quot;: &quot;DenyDisableCloudTrail&quot;,
+      &quot;Effect&quot;: &quot;Deny&quot;,
+      &quot;Action&quot;: [
+        &quot;cloudtrail:StopLogging&quot;,
+        &quot;cloudtrail:DeleteTrail&quot;
+      ],
+      &quot;Resource&quot;: &quot;*&quot;
+    },
+    {
+      &quot;Sid&quot;: &quot;DenyUnapprovedRegions&quot;,
+      &quot;Effect&quot;: &quot;Deny&quot;,
+      &quot;NotAction&quot;: [
+        &quot;iam:*&quot;,
+        &quot;sts:*&quot;,
+        &quot;route53:*&quot;,
+        &quot;cloudfront:*&quot;,
+        &quot;support:*&quot;
+      ],
+      &quot;Resource&quot;: &quot;*&quot;,
+      &quot;Condition&quot;: {
+        &quot;StringNotEquals&quot;: {
+          &quot;aws:RequestedRegion&quot;: [&quot;ap-southeast-1&quot;, &quot;us-east-1&quot;]
+        }
+      }
+    }
+  ]
+}
+</code></pre>
+<p><strong>Đọc output (JSON):</strong> Mệnh đề <code>NotAction</code> cực kỳ quan trọng trong rule chặn Region: nếu quên loại trừ các dịch vụ toàn cầu như <code>iam:*</code>, <code>sts:*</code>, <code>cloudfront:*</code>, bạn sẽ vô tình khóa luôn việc đăng nhập và quản lý IAM trong tài khoản con.</p>
+<p><strong>Thử ở nhà:</strong> Dùng <code>jq</code> kiểm tra cú pháp JSON của đoạn SCP trên sau khi lưu vào <code>/tmp/scp.json</code> (<code>jq . /tmp/scp.json</code>), rồi thử giải thích điều gì xảy ra nếu một IAM Admin trong tài khoản con chạy <code>aws cloudtrail stop-logging</code>. Kết quả mong đợi: <code>AccessDenied</code> bất kể IAM policy của Admin có <code>AdministratorAccess</code>.</p>
+<hr />
+<h2 id="5-iam-o-quy-mo-lon-roles-cross-account-permission-boundaries">5. IAM ở quy mô lớn: Roles, Cross-Account, Permission Boundaries</h2>
+<p>Ở quy mô tổ chức, quy tắc số 1 của IAM là <strong>dùng IAM Roles (credential tạm thời qua STS), tuyệt đối tránh tạo IAM Users với static Access Key dài hạn</strong>. Con người đăng nhập qua SSO (IAM Identity Center), ứng dụng trên EC2/EKS nhận quyền qua Instance Profile hoặc IRSA/EKS Pod Identity, còn CI/CD dùng OIDC Federation.</p>
+<h3 id="cross-account-assumerole-va-permission-boundaries">Cross-Account AssumeRole và Permission Boundaries</h3>
+<ul>
+<li><strong>Cross-Account <code>sts:AssumeRole</code>:</strong> Tài khoản A (ví dụ CI/CD hoặc Bastion) xin đóng vai một Role ở tài khoản B (Prod) trong thời gian ngắn (mặc định 1 giờ). Hai bên phải đồng thuận: Role ở B có <strong>Trust Policy</strong> cho phép A assume, và User/Role ở A có quyền <code>sts:AssumeRole</code> tới ARN của Role ở B. Khi tích hợp với bên thứ ba, luôn kèm <code>sts:ExternalId</code> để chống lỗi <strong>Confused Deputy</strong> (bên thứ ba bị lừa truy cập tài khoản của bạn thay mặt khách hàng khác).</li>
+<li><strong>Permission Boundaries:</strong> Khi bạn muốn cho lập trình viên tự tạo IAM Role cho Lambda/ECS của họ, rủi ro là họ tự tạo một Role có quyền <code>AdministratorAccess</code> rồi leo thang đặc quyền (privilege escalation). Giải pháp là gắn một <strong>Permission Boundary</strong> (rào chắn trần quyền) buộc mọi Role do lập trình viên tạo ra tối đa chỉ được truy cập S3 và DynamoDB của dự án đó.</li>
+</ul>
+<h3 id="thu-tu-anh-gia-policy-policy-evaluation-order">Thứ tự đánh giá Policy (Policy Evaluation Order)</h3>
+<p>Khi một yêu cầu API gọi vào AWS, IAM quyết định <code>Allow</code> hay <code>Deny</code> theo logic chặt chẽ sau (chỉ xét trong cùng tài khoản trước):</p>
+<pre><code class="language-text">  1. Có Explicit DENY ở bất kỳ đâu (SCP, Identity, Resource, Boundary, Session)?
+       --&gt; CÓ: DENY ngay lập tức! (Explicit Deny luôn thắng mọi Allow)
+  2. Organizations SCP có cho phép (Allow) không? (Nếu không -&gt; Implicit Deny)
+  3. Resource-based Policy (ví dụ S3 Bucket Policy) có cho phép không?
+  4. Permission Boundary (nếu có gắn) có cho phép không?
+  5. Session Policy (nếu có) có cho phép không?
+  6. Identity-based Policy có cho phép không?
+  --&gt; Mặc định nếu không có Allow hợp lệ: IMPLICIT DENY.
+</code></pre>
+<blockquote>
+<p><strong>Quy tắc dễ nhớ:</strong> Quyền thực tế là <strong>phần giao (intersection)</strong> của Identity Policy, SCP, Permission Boundary và Session Policy; và <strong>chỉ cần 1 Explicit Deny ở bất kỳ lớp nào là chặn tuyệt đối</strong>. (Ngoại lệ: trong cùng một tài khoản, một Resource-based Policy cho phép trực tiếp có thể đủ để truy cập mà không cần Identity Policy, miễn không bị Explicit Deny hay SCP chặn).</p>
+</blockquote>
+<p>Ví dụ kiểm tra danh tính hiện tại và đóng vai sang tài khoản Production bằng AWS CLI:</p>
+<pre><code class="language-bash">aws sts get-caller-identity
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-json">{
+    &quot;UserId&quot;: &quot;AROAEXAMPLE1234567890:dev-engineer&quot;,
+    &quot;Account&quot;: &quot;111122223333&quot;,
+    &quot;Arn&quot;: &quot;arn:aws:sts::111122223333:assumed-role/PlatformEngineer/dev-engineer&quot;
+}
+</code></pre>
+<pre><code class="language-bash">aws sts assume-role \
+  --role-arn arn:aws:iam::444455556666:role/ProdReadOnlyRole \
+  --role-session-name debug-session \
+  --query 'Credentials.{AccessKeyId:AccessKeyId,Expiration:Expiration}'
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-json">{
+    &quot;AccessKeyId&quot;: &quot;ASIAEXAMPLE987654321&quot;,
+    &quot;Expiration&quot;: &quot;2026-05-07T12:30:00+00:00&quot;
+}
+</code></pre>
+<p><strong>Đọc output:</strong> Chú ý tiền tố <code>ASIA...</code> trong <code>AccessKeyId</code>: mọi khóa bắt đầu bằng <code>ASIA</code> là <strong>temporary STS credentials</strong> (có hạn sử dụng <code>Expiration</code>), còn <code>AKIA</code> là static long-lived IAM User key (cần tránh và quét bỏ).</p>
+<p><strong>Thử ở nhà:</strong> Nếu bạn có tài khoản AWS cá nhân hoặc sandbox, chạy <code>aws sts get-caller-identity</code> để kiểm tra xem phiên làm việc của bạn đang là <code>assumed-role</code> (tốt) hay <code>user</code> (nên chuyển sang SSO/role).</p>
+<hr />
+<h2 id="6-stateless-vs-stateful-autoscaling-alb-vs-nlb-va-well-architected">6. Stateless vs Stateful, Autoscaling, ALB vs NLB và Well-Architected</h2>
+<h3 id="tach-tang-stateless-va-stateful">Tách tầng Stateless và Stateful</h3>
+<ul>
+<li><strong>Tầng Stateless (Web, API, Worker):</strong> Không lưu phiên đăng nhập (session) hay file người dùng trên ổ đĩa cục bộ của server. Nhờ vậy Auto Scaling Group hoặc Kubernetes HPA có thể tự do thêm/xóa node khi tải tăng giảm hoặc dùng Spot Instance giá rẻ mà không mất dữ liệu.</li>
+<li><strong>Tầng Stateful (Database, Cache, Queue):</strong> Lưu trạng thái tập trung ở dịch vụ quản lý (RDS Multi-AZ + Read Replicas, ElastiCache, S3, SQS). Việc scale tầng này khó hơn (vertical scaling, read replicas, hoặc sharding), nên phải giảm tải cho nó bằng caching và hàng đợi bất đồng bộ.</li>
+</ul>
+<h3 id="chon-load-balancer-alb-vs-nlb">Chọn Load Balancer: ALB vs NLB</h3>
+<ul>
+<li><strong>ALB (Application Load Balancer - Layer 7 HTTP/HTTPS):</strong> Hiểu URL path (<code>/api/*</code>), HTTP header, host header, hỗ trợ TLS termination, tích hợp WAF và Cognito. Dùng cho phần lớn web và REST/gRPC API.</li>
+<li><strong>NLB (Network Load Balancer - Layer 4 TCP/UDP/TLS):</strong> Xử lý hàng triệu kết nối/giây với độ trễ cực thấp (micro giây), giữ nguyên IP nguồn (client IP), hỗ trợ <strong>Static IP / Elastic IP</strong> và là thành phần bắt buộc phía sau AWS PrivateLink. Dùng cho giao thức phi-HTTP, game server, hoặc khi đối tác cần whitelist IP tĩnh.</li>
+</ul>
+<h3 id="6-tru-cot-cua-aws-well-architected-framework-moi-tru-cot-1-dong">6 trụ cột của AWS Well-Architected Framework (mỗi trụ cột 1 dòng)</h3>
+<ol>
+<li><strong>Operational Excellence:</strong> Tự động hóa hạ tầng bằng code (IaC), quan sát được hệ thống và học từ sự cố qua postmortem.</li>
+<li><strong>Security:</strong> Phòng thủ nhiều lớp, nguyên tắc quyền tối thiểu (least privilege), mã hóa cả khi lưu trữ (at rest) và truyền tải (in transit).</li>
+<li><strong>Reliability:</strong> Tự động phục hồi sau lỗi, mở rộng theo chiều ngang và kiểm chứng khôi phục (DR/Game Day).</li>
+<li><strong>Performance Efficiency:</strong> Chọn đúng loại tài nguyên theo workload (CPU, memory, storage) và đánh giá lại theo công nghệ mới.</li>
+<li><strong>Cost Optimization:</strong> Chỉ trả cho thứ cần dùng, đo lường chi phí theo đơn vị kinh doanh và loại bỏ tài nguyên nhàn rỗi.</li>
+<li><strong>Sustainability:</strong> Tối ưu mức sử dụng tài nguyên (ví dụ chip Graviton ARM hiệu suất năng lượng cao) để giảm dấu chân carbon.</li>
+</ol>
+<p><strong>Thử ở nhà:</strong> Vẽ lại kiến trúc 3 tầng (ALB -&gt; Stateless App -&gt; RDS Multi-AZ + S3) của một ứng dụng web lên giấy và đánh dấu mũi tên những nơi dữ liệu đi qua để chắc chắn không có trạng thái nào bị lưu nhầm trên ổ đĩa cục bộ của App.</p>
+<hr />
+<h2 id="7-kinh-te-hoc-cloud-cost-basics">7. Kinh tế học Cloud (Cost Basics)</h2>
+<p>Hóa đơn cloud thường đội lên không phải vì EC2 mà vì <strong>chi phí ẩn của Data Transfer và tài nguyên quên tắt</strong>:
+- <strong>Data Transfer Costs:</strong>
+  - Dữ liệu <strong>đi vào</strong> AWS (Ingress từ Internet) thường <strong>miễn phí ($0)</strong>.
+  - Dữ liệu <strong>đi ra Internet</strong> (Egress) đắt nhất (~$0.09/GB ở các bậc đầu). Đặt CloudFront (CDN) phía trước S3/ALB vừa tăng tốc vừa giảm cước egress.
+  - Dữ liệu <strong>chạy chéo AZ (Cross-AZ)</strong> tốn $0.01/GB mỗi chiều ($0.02/GB tổng cộng). Với hệ thống Kafka, Elasticsearch hoặc microservice chat nhiều, cross-AZ có thể chiếm 30% hóa đơn; hãy bật topology-aware routing khi phù hợp.
+  - <strong>NAT Gateway processing:</strong> $0.045/GB cho mọi dữ liệu đi qua. Nếu các node đọc/ghi 50 TB/tháng lên S3 mà quên tạo <strong>S3 Gateway Endpoint</strong>, riêng tiền NAT đã mất <code>50,000 * $0.045 = $2,250/tháng</code> hoàn toàn lãng phí!
+- <strong>Right-Sizing:</strong> Dùng AWS Compute Optimizer hoặc CloudWatch kiểm tra máy chủ có CPU/RAM trung bình dưới 20% để hạ kích thước hoặc chuyển sang dòng chip ARM (<strong>Graviton</strong>) thường rẻ hơn ~20% với hiệu năng tốt hơn.
+- <strong>Pricing Models:</strong>
+  - <strong>On-Demand:</strong> Linh hoạt, đắt nhất, dùng cho tải biến động khó đoán.
+  - <strong>Savings Plans / Reserved Instances:</strong> Cam kết dùng 1 năm hoặc 3 năm, tiết kiệm 30% đến 72%, dùng cho tải nền ổn định (baseline).
+  - <strong>Spot Instances:</strong> Rẻ hơn tới 70% đến 90% nhưng có thể bị thu hồi với cảnh báo 2 phút; dùng cho batch job, CI runner, hoặc worker stateless chịu ngắt quãng.</p>
+<p>Tính nhanh tiền tiết kiệm khi bật S3 Gateway Endpoint bằng Python:</p>
+<pre><code class="language-python">python3 - &lt;&lt;'EOF'
+tb_per_month = 50
+gb = tb_per_month * 1000
+nat_processing_per_gb = 0.045
+print(f&quot;NAT Gateway cost for {tb_per_month} TB S3 traffic: ${gb * nat_processing_per_gb:,.2f}/month&quot;)
+print(&quot;With S3 Gateway Endpoint: $0.00/month&quot;)
+EOF
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">NAT Gateway cost for 50 TB S3 traffic: $2,250.00/month
+With S3 Gateway Endpoint: $0.00/month
+</code></pre>
+<p><strong>Đọc output:</strong> Một cấu hình Route Table miễn phí (S3 Gateway Endpoint) giúp tiết kiệm ngay $2,250 mỗi tháng chỉ trên một luồng dữ liệu 50 TB.</p>
+<p><strong>Thử ở nhà:</strong> Tính thử với một cụm 3 AZ có 10 TB/tháng dữ liệu truyền chéo giữa các AZ (tính $0.02/GB tổng hai chiều) sẽ tốn bao nhiêu tiền mỗi tháng. Kết quả mong đợi: <code>10,000 * 0.02 = $200/tháng</code>.</p>
+<hr />
+<h2 id="8-con-so-va-gioi-han-kien-truc-can-nho">8. Con số và Giới hạn kiến trúc cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Con số / Quy tắc</th>
+<th style="text-align: left;">Lưu ý kiến trúc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>IP AWS giữ lại mỗi subnet</strong></td>
+<td style="text-align: left;"><code>5 IP</code> đầu/cuối</td>
+<td style="text-align: left;">Subnet <code>/24</code> chỉ còn <code>251</code> IP dùng được</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Độ trễ giữa các AZ trong cùng Region</strong></td>
+<td style="text-align: left;"><code>&lt; 2 ms</code></td>
+<td style="text-align: left;">Đủ nhanh cho đồng bộ DB synchronous (Multi-AZ)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>NAT Gateway chi phí cơ bản</strong></td>
+<td style="text-align: left;"><code>~$32/tháng</code> + <code>$0.045/GB</code></td>
+<td style="text-align: left;">Luôn tạo S3/DynamoDB Gateway Endpoint ($0)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Cross-AZ Data Transfer</strong></td>
+<td style="text-align: left;"><code>$0.01/GB</code> mỗi chiều</td>
+<td style="text-align: left;">Tránh dùng 1 NAT Gateway chung cho nhiều AZ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Tiền tố Access Key</strong></td>
+<td style="text-align: left;"><code>ASIA</code> (STS tạm) vs <code>AKIA</code> (User tĩnh)</td>
+<td style="text-align: left;">Cảnh báo và loại bỏ mọi khóa <code>AKIA</code> dài hạn</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Explicit Deny trong IAM</strong></td>
+<td style="text-align: left;">Luôn thắng mọi Allow</td>
+<td style="text-align: left;">Áp dụng xuyên suốt SCP, Boundary, Identity, Resource</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong>Đặt 1 NAT Gateway duy nhất ở AZ-a cho toàn bộ VPC:</strong> Khi AZ-a gặp sự cố, các AZ khác mất mạng ra ngoài, đồng thời phát sinh cước cross-AZ. Kiểm tra bằng <code>aws ec2 describe-route-tables</code> xem mỗi private subnet của từng AZ đã trỏ về NAT Gateway cùng AZ chưa.</li>
+<li><strong>Trùng dải CIDR giữa các VPC:</strong> Không thể thiết lập VPC Peering hoặc định tuyến trực tiếp qua Transit Gateway. Khắc phục tạm bằng PrivateLink cho từng dịch vụ, về lâu dài cần quy hoạch IPAM ngay từ đầu.</li>
+<li><strong>Nghĩ rằng SCP dùng để cấp quyền:</strong> Gắn SCP <code>Allow s3:*</code> nhưng User vẫn bị <code>AccessDenied</code> vì quên cấp Identity Policy cho User/Role. SCP chỉ là hàng rào giới hạn trên.</li>
+<li><strong>Hóa đơn NAT Gateway tăng đột biến:</strong> Bật VPC Flow Logs hoặc kiểm tra CloudWatch metric <code>BytesOutToDestination</code> của NAT Gateway; nguyên nhân phổ biến nhất là kéo image ECR, đọc S3 hoặc gọi CloudWatch Logs mà chưa cấu hình VPC Endpoint.</li>
+</ol>
+<hr />
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-what-does-a-multi-az-deployment-protect-against-and-what-does-it-not-protect-against">Q: What does a Multi-AZ deployment protect against, and what does it NOT protect against?</h3>
+<p>Ý chính: Multi-AZ bảo vệ trước sự cố phần cứng, điện, mạng của một trung tâm dữ liệu (1 AZ), nhưng không bảo vệ trước lỗi toàn Region, lỗi deploy code xấu, hay xóa nhầm dữ liệu bị đồng bộ sang AZ phụ.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Multi-AZ protects against single data center failures such as power, cooling, or networking outages in one availability zone. However, it does not protect against a full regional outage, a bad application deployment rolled out to all zones, or accidental data deletion like a dropped table that replicates immediately. For those risks, we need backups and a cross-region disaster recovery plan.</p>
+</blockquote>
+<h3 id="q-compare-the-four-aws-disaster-recovery-strategies-in-terms-of-rpo-rto-and-cost">Q: Compare the four AWS Disaster Recovery strategies in terms of RPO, RTO, and cost.</h3>
+<p>Ý chính: Theo thứ tự tăng dần chi phí và giảm dần RPO/RTO: Backup &amp; Restore (rẻ nhất, giờ), Pilot Light (DB chạy, app tắt, chục phút), Warm Standby (bản thu nhỏ chạy sẵn, phút), Multi-Site Active/Active (đắt nhất, gần 0).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> As cost increases, RPO and RTO decrease across the four strategies. Backup and Restore is the cheapest with hours of recovery time. Pilot Light keeps only the database replicated and takes tens of minutes to spin up compute, Warm Standby runs a scaled-down copy for minute-level failover, and Multi-Site Active/Active serves live traffic in multiple regions for near-zero RPO and RTO at roughly double the cost.</p>
+</blockquote>
+<h3 id="q-when-do-you-choose-vpc-peering-transit-gateway-or-aws-privatelink">Q: When do you choose VPC Peering, Transit Gateway, or AWS PrivateLink?</h3>
+<p>Ý chính: Peering cho ít VPC (1-1, rẻ); Transit Gateway cho nhiều VPC và hybrid network (hub-and-spoke); PrivateLink khi chỉ muốn lộ 1 dịch vụ cụ thể hoặc khi hai VPC bị trùng CIDR.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I use VPC Peering for simple one-to-one connections between a few VPCs because it is cheap and low-latency. Once I manage many VPCs or on-premises connections, I switch to Transit Gateway for centralized hub-and-spoke routing. I choose PrivateLink when I only want to expose a single service one-way or when two VPCs have overlapping CIDR blocks.</p>
+</blockquote>
+<h3 id="q-why-do-we-use-a-multi-account-strategy-in-aws-instead-of-putting-everything-in-one-account">Q: Why do we use a multi-account strategy in AWS instead of putting everything in one account?</h3>
+<p>Ý chính: Cô lập blast radius (lỗi hoặc lộ key ở Dev không ảnh hưởng Prod), tách biệt hóa đơn và service quotas, và áp dụng guardrail bảo mật riêng qua OUs và SCPs.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A multi-account strategy limits the blast radius so a compromised credential or misconfiguration in development cannot affect production. It also isolates billing and AWS API rate limits per environment, and lets us enforce strict security guardrails per Organizational Unit using Service Control Policies.</p>
+</blockquote>
+<h3 id="q-explain-how-iam-evaluates-policies-when-scps-permission-boundaries-and-identity-policies-all-exist">Q: Explain how IAM evaluates policies when SCPs, Permission Boundaries, and Identity Policies all exist.</h3>
+<p>Ý chính: Explicit Deny ở bất kỳ lớp nào luôn thắng; ngược lại yêu cầu phải được cho phép (Allow) ở giao điểm của SCP, Permission Boundary và Identity Policy, nếu không sẽ bị Implicit Deny.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> IAM starts with an implicit deny and checks for any explicit deny across SCPs, resource policies, permission boundaries, session policies, and identity policies, because an explicit deny always wins. Without an explicit deny, the request must be allowed by the intersection of the SCP, permission boundary, and identity policy to succeed.</p>
+</blockquote>
+<h3 id="q-why-should-we-use-iam-roles-instead-of-iam-users-for-workloads-and-engineers">Q: Why should we use IAM Roles instead of IAM Users for workloads and engineers?</h3>
+<p>Ý chính: IAM Roles cấp credential tạm thời qua STS (tự động hết hạn, tiền tố <code>ASIA</code>), loại bỏ rủi ro rò rỉ static access key dài hạn (<code>AKIA</code>) trong code hoặc máy cá nhân.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> IAM Roles provide short-lived temporary credentials through STS that expire automatically, eliminating the need to store or rotate long-lived static access keys. This dramatically reduces the risk of leaked credentials in Git repositories or on developer laptops.</p>
+</blockquote>
+<h3 id="q-how-can-you-reduce-unexpectedly-high-nat-gateway-and-data-transfer-costs-on-aws">Q: How can you reduce unexpectedly high NAT Gateway and data transfer costs on AWS?</h3>
+<p>Ý chính: Tạo Gateway Endpoint miễn phí cho S3 và DynamoDB, đặt NAT Gateway ở từng AZ để tránh cước cross-AZ, dùng CloudFront cho egress ra Internet, và kiểm tra VPC Flow Logs tìm luồng traffic lớn.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> First, I add free VPC Gateway Endpoints for S3 and DynamoDB so heavy storage traffic bypasses the NAT Gateway completely. I also place one NAT Gateway per AZ to avoid cross-AZ transfer charges, put CloudFront in front of public content to lower internet egress fees, and inspect VPC Flow Logs to spot chatty cross-AZ services.</p>
+</blockquote>
+<h3 id="q-when-would-you-pick-an-nlb-over-an-alb">Q: When would you pick an NLB over an ALB?</h3>
+<p>Ý chính: Chọn ALB cho HTTP/HTTPS cần routing theo path/host và tích hợp WAF; chọn NLB cho traffic L4 TCP/UDP, độ trễ cực thấp, cần IP tĩnh (Elastic IP), giữ IP nguồn hoặc làm đầu vào cho PrivateLink.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I use an ALB for standard HTTP and HTTPS workloads that need Layer 7 path-based routing, TLS termination, or WAF integration. I pick an NLB when I need Layer 4 TCP or UDP traffic, ultra-low latency, static IP addresses for partner whitelisting, or a target for AWS PrivateLink.</p>
+</blockquote>
+<hr />
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html" target="_blank" rel="noopener">AWS Well-Architected Framework</a>: Tài liệu chuẩn về 6 trụ cột thiết kế kiến trúc đám mây.</li>
+<li><a href="https://docs.aws.amazon.com/whitepapers/latest/disaster-recovery-workloads-on-aws/disaster-recovery-workloads-on-aws.html" target="_blank" rel="noopener">Disaster Recovery of Workloads on AWS</a>: Whitepaper chính thức phân tích chi tiết 4 chiến lược DR cùng kiến trúc tham khảo.</li>
+<li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html" target="_blank" rel="noopener">AWS IAM Policy Evaluation Logic</a>: Sơ đồ chính thức về thứ tự đánh giá SCP, Permission Boundary, Resource và Identity Policy.</li>
+<li><a href="https://docs.aws.amazon.com/vpc/latest/userguide/vpc-endpoints.html" target="_blank" rel="noopener">AWS VPC Endpoints Documentation</a>: Phân biệt Gateway Endpoint (S3, DynamoDB) và Interface Endpoint (PrivateLink).</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="debugging-performance.html">&larr; Debugging &amp; Performance</a><a class="fx-nav-next" href="supply-chain-security.html">Supply Chain &amp; Policy &rarr;</a></nav>
+  </div>
+</body>
+</html>

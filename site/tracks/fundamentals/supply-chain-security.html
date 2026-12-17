@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Supply Chain &amp; Policy | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Supply Chain &amp; Policy" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Deep Dive: bên trong hệ thống</div>
+    <h1 class="ed-h1">Supply Chain &amp; Policy</h1>
+    <p class="ed-lead">Bảo vệ chuỗi cung ứng phần mềm từ mã nguồn đến cụm Kubernetes bằng SBOM, Trivy, Cosign, SLSA, OIDC, Policy as Code (OPA/Kyverno), Pod Security Standards và Zero Trust.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-sbom-va-quet-lo-hong-syft-trivy-va-nghe-thuat-triage">2. SBOM và Quét lỗ hổng: Syft, Trivy và Nghệ thuật Triage</a></li><li><a href="#3-ky-image-provenance-slsa-va-pinning-by-digest">3. Ký Image, Provenance, SLSA và Pinning by Digest</a></li><li><a href="#4-minimal-base-images-va-bao-mat-secret-trong-cicd">4. Minimal Base Images và Bảo mật Secret trong CI/CD</a></li><li><a href="#5-policy-as-code-va-kubernetes-admission-control">5. Policy as Code và Kubernetes Admission Control</a></li><li><a href="#6-pod-security-standards-va-zero-trust-cho-workload">6. Pod Security Standards và Zero Trust cho Workload</a></li><li><a href="#7-chuan-muc-va-con-so-can-nho">7. Chuẩn mực và Con số cần nhớ</a></li><li><a href="#8-loi-hay-gap-va-cach-debug">8. Lỗi hay gặp và cách debug</a></li><li><a href="#9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#10-oc-them">10. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p><a href="security.html">Trang Security</a>, <a href="cicd-git.html">trang CI/CD &amp; Git</a> và <a href="docker.html">trang Docker</a> đã giới thiệu mã hóa, pipeline và cấu trúc container. Trang này tập trung vào <strong>Software Supply Chain Security</strong> (bảo mật chuỗi cung ứng phần mềm) và <strong>Policy as Code</strong>: làm sao chắc chắn rằng container đang chạy trên cụm production thực sự được build từ đúng mã nguồn đã review, không bị chèn mã độc dọc đường và tuân thủ chặt quy tắc bảo mật.</p>
+<p>Hãy hình dung chuỗi cung ứng thực phẩm: dù bếp nấu rất sạch, nếu nguyên liệu đầu vào bị tráo (thư viện độc hại) hoặc hộp hàng bị mở trên đường vận chuyển (build server bị chiếm), khách hàng vẫn bị ngộ độc. Vì vậy ta cần <strong>bảng thành phần (SBOM)</strong>, <strong>tem niêm phong chống giả (image signing)</strong> và <strong>hải quan kiểm tra tại cổng vào (Admission Control)</strong>.</p>
+<pre><code class="language-text">  [Mã nguồn Git] --&gt; [Thư viện mở] --&gt; [CI/CD Build] --&gt; [Registry] --&gt; [K8s Cluster]
+       |                  |                 |                |               |
+  gitleaks/OIDC     SBOM + Trivy      SLSA + Cosign     Pin Digest    Kyverno/OPA + PSS
+</code></pre>
+<h3 id="bon-dang-tan-cong-chuoi-cung-ung-ien-hinh">Bốn dạng tấn công chuỗi cung ứng điển hình</h3>
+<ol>
+<li><strong>Typosquatting:</strong> Kẻ tấn công đăng gói độc hại có tên gần giống thư viện phổ biến (ví dụ <code>reqeusts</code> thay vì <code>requests</code>) chờ lập trình viên gõ nhầm.</li>
+<li><strong>Dependency Confusion:</strong> Công ty dùng gói nội bộ tên <code>auth-utils</code> trên registry riêng; kẻ tấn công đăng gói cùng tên với số phiên bản cực cao (<code>99.0.0</code>) lên public registry để trình quản lý gói tải nhầm bản công khai.</li>
+<li><strong>Compromised Build:</strong> Mã nguồn sạch, nhưng máy chủ CI/CD bị xâm nhập và chèn cửa hậu (backdoor) ngay lúc biên dịch binary.</li>
+<li><strong>Malicious Maintainer:</strong> Tài khoản người duy trì thư viện mã nguồn mở bị chiếm đoạt hoặc chính maintainer chèn mã độc vào bản cập nhật mới.</li>
+</ol>
+<hr />
+<h2 id="2-sbom-va-quet-lo-hong-syft-trivy-va-nghe-thuat-triage">2. SBOM và Quét lỗ hổng: Syft, Trivy và Nghệ thuật Triage</h2>
+<h3 id="sbom-software-bill-of-materials">SBOM (Software Bill of Materials)</h3>
+<p><strong>SBOM</strong> là bảng kê khai chi tiết mọi gói phần mềm, thư viện và phiên bản nằm bên trong một ứng dụng hoặc container image. Khi một lỗ hổng nghiêm trọng toàn cầu (zero-day) nổ ra, thay vì phải lục tìm từng repo xem dịch vụ nào có dùng thư viện đó không, bạn chỉ cần truy vấn kho SBOM trong vài giây.</p>
+<p>Hai định dạng chuẩn mở phổ biến nhất là <strong>SPDX</strong> (của Linux Foundation, mạnh về tuân thủ giấy phép mã nguồn) và <strong>CycloneDX</strong> (của OWASP, gọn nhẹ và thiết kế chuyên cho phân tích bảo mật).</p>
+<p>Ví dụ tạo SBOM bằng <strong>Syft</strong> (của Anchore):</p>
+<pre><code class="language-bash">syft alpine:3.20 -o table | head -n 8
+# Xuất định dạng CycloneDX JSON để lưu kèm artifact:
+# syft alpine:3.20 -o cyclonedx-json &gt; sbom.cdx.json
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">NAME              VERSION      TYPE
+alpine-baselayout 3.6.5-r0     apk
+alpine-keys       2.4-r1       apk
+apk-tools         2.14.4-r0    apk
+busybox           1.36.1-r29   apk
+ca-certificates   20240705-r0  apk
+libcrypto3        3.3.1-r3     apk
+musl              1.2.5-r0     apk
+</code></pre>
+<p><strong>Đọc output:</strong> Syft liệt kê chính xác từng gói OS (<code>apk</code>), phiên bản và có thể đọc cả thư viện ứng dụng (<code>go.mod</code>, <code>package-lock.json</code>, <code>requirements.txt</code>).</p>
+<h3 id="quet-lo-hong-voi-trivy-va-cach-triage-thong-minh">Quét lỗ hổng với Trivy và cách Triage thông minh</h3>
+<pre><code class="language-bash">trivy image --severity HIGH,CRITICAL --ignore-unfixed python:3.12-slim
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">python:3.12-slim (debian 12.6)
+Total: 2 (HIGH: 1, CRITICAL: 1)
+
+┌──────────┬────────────────┬──────────┬───────────────────┬───────────────┬─────────────────────────────┐
+│ Library  │ Vulnerability  │ Severity │ Installed Version │ Fixed Version │ Title                       │
+├──────────┼────────────────┼──────────┼───────────────────┼───────────────┼─────────────────────────────┤
+│ openssl  │ CVE-2024-XXXX  │ CRITICAL │ 3.0.11-1~deb12u2  │ 3.0.13-1~deb12│ Buffer overread in TLS...   │
+│ zlib1g   │ CVE-2023-YYYY  │ HIGH     │ 1:1.2.13.dfsg-1   │ 1:1.2.13.dfsg-3│ Memory corruption in inflate│
+└──────────┴────────────────┴──────────┴───────────────────┴───────────────┴─────────────────────────────┘
+</code></pre>
+<p><strong>Đọc output:</strong> Cờ <code>--ignore-unfixed</code> giúp lọc bớt tiếng ồn từ những CVE chưa có bản vá để đội ngũ tập trung vào lỗ hổng xử lý được ngay.</p>
+<p>Một lỗi hay gặp là chặn CI ngay khi có bất kỳ CVE nào có điểm <strong>CVSS</strong> (thang 0 đến 10) cao. Trong thực tế, <strong>CVSS không bằng rủi ro thực tế</strong>. Khi <strong>triage</strong> (phân loại ưu tiên) hàng trăm CVE, hãy hỏi 4 câu theo thứ tự:
+1. <strong>Đã có Fixed Version chưa?</strong> Nếu có bản vá, nâng cấp base image hoặc dependency ngay.
+2. <strong>Reachability (Khả năng chạm tới):</strong> Ứng dụng có thực sự gọi hàm bị lỗi đó không? Ví dụ lỗi nằm trong công cụ dòng lệnh <code>curl</code> hoặc <code>libxml</code> nằm thừa trong base image mà ứng dụng không bao giờ đụng tới -&gt; xóa công cụ đó hoặc đổi sang minimal image.
+3. <strong>Exploitability (Khả năng bị khai thác thật):</strong> CVE có nằm trong danh sách bị khai thác ngoài thực tế (<strong>CISA KEV</strong>) hoặc có điểm <strong>EPSS</strong> cao không?
+4. <strong>Exposure (Mức độ lộ diện):</strong> Dịch vụ có tiếp nhận traffic từ Internet công khai hay chỉ chạy batch nội bộ?</p>
+<p><strong>Thử ở nhà:</strong> Nếu đã cài <code>trivy</code> (hoặc chạy qua Docker <code>docker run --rm aquasec/trivy image --severity CRITICAL alpine:3.20</code>), quét thử một image <code>alpine:3.20</code> và so sánh số lượng CVE với <code>ubuntu:22.04</code> hoặc <code>python:3.12</code>. Kết quả mong đợi: <code>alpine</code> có ít CVE hơn rất nhiều vì chứa ít gói cài sẵn.</p>
+<hr />
+<h2 id="3-ky-image-provenance-slsa-va-pinning-by-digest">3. Ký Image, Provenance, SLSA và Pinning by Digest</h2>
+<h3 id="tai-sao-phai-pin-by-digest-thay-vi-tag">Tại sao phải Pin by Digest thay vì Tag?</h3>
+<p>Tag Docker như <code>nginx:1.27</code> hay <code>myapp:v1.0</code> chỉ là một <strong>nhãn có thể thay đổi (mutable pointer)</strong>. Kẻ tấn công chiếm được quyền push lên registry có thể ghi đè tag <code>v1.0</code> bằng một image chứa mã độc. Ngược lại, <strong>digest</strong> (<code>@sha256:...</code>) là mã băm mật mã của toàn bộ manifest và layers; nếu nội dung thay đổi dù chỉ 1 bit, digest sẽ khác hoàn toàn. Vì vậy trong Dockerfile và Kubernetes manifest production, luôn cố định bằng digest:</p>
+<pre><code class="language-yaml">image: ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...
+</code></pre>
+<h3 id="ky-image-khong-can-quan-ly-khoa-dai-han-voi-cosign-sigstore">Ký Image không cần quản lý khóa dài hạn với Cosign (Sigstore)</h3>
+<p>Trước đây, ký phần mềm rất khó vì phải tạo cặp khóa GPG/RSA và lo bảo vệ private key khỏi bị lộ. <strong>Cosign</strong> (thuộc dự án <strong>Sigstore</strong>) giải quyết bằng cơ chế <strong>keyless signing</strong>:
+1. Pipeline CI/CD (ví dụ GitHub Actions) lấy một <strong>OIDC token</strong> chứng minh danh tính ("tôi là workflow build repo X ở nhánh <code>main</code>").
+2. Cosign tạo cặp khóa tạm trong RAM, gửi OIDC token lên <strong>Fulcio</strong> (CA của Sigstore) để nhận chứng chỉ ngắn hạn (chỉ sống vài phút).
+3. Cosign ký digest của image, ghi bằng chứng chữ ký cùng mốc thời gian lên sổ cái công khai chỉ-thêm (<strong>Rekor transparency log</strong>), rồi <strong>hủy ngay private key</strong>.</p>
+<pre><code class="language-bash"># Ký image theo digest (trong CI/CD có hỗ trợ OIDC)
+cosign sign --yes ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...
+
+# Xác minh chữ ký: đúng danh tính repo và đúng OIDC issuer
+cosign verify \
+  --certificate-identity=&quot;https://github.com/org/checkout/.github/workflows/release.yml@refs/tags/v1.2.0&quot; \
+  --certificate-oidc-issuer=&quot;https://token.actions.githubusercontent.com&quot; \
+  ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...
+</code></pre>
+<p>Output (<code>cosign verify</code>):</p>
+<pre><code class="language-text">Verification for ghcr.io/org/checkout@sha256:4f8a9c2d1e7b... --
+The following checks were performed on each of these signatures:
+  - The cosign claims were validated
+  - Existence of the claims in the transparency log was verified offline
+  - The code-signing certificate was verified using trusted certificate authority certificates
+</code></pre>
+<p><strong>Đọc output:</strong> <code>cosign verify</code> không chỉ xác nhận image chưa bị sửa đổi, mà còn chứng minh nó được build bởi <strong>đúng workflow <code>release.yml</code> tại tag <code>v1.2.0</code></strong>, không phải do ai đó build trên laptop cá nhân rồi push lên.</p>
+<h3 id="slsa-levels-va-provenance">SLSA Levels và Provenance</h3>
+<p><strong>SLSA</strong> (Supply-chain Levels for Software Artifacts, phát âm là "salsa") là khung chuẩn do OpenSSF phát triển nhằm chống giả mạo trong quá trình build thông qua <strong>Provenance</strong> (tài liệu chứng thực nguồn gốc ghi rõ: mã nguồn commit nào, chạy trên hệ thống build nào, với tham số nào).
+- <strong>SLSA Build L1:</strong> Quá trình build có sinh ra file provenance mô tả cách tạo artifact.
+- <strong>SLSA Build L2:</strong> Build chạy trên nền tảng dịch vụ (hosted CI, không build tay trên máy cá nhân) và provenance được ký số bởi chính nền tảng đó.
+- <strong>SLSA Build L3:</strong> Nền tảng build cô lập từng job (ephemeral, isolated runner) và bản thân người viết pipeline cũng không thể giả mạo hay chỉnh sửa chữ ký provenance.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>docker inspect --format='{{index .RepoDigests 0}}' alpine:3.20</code> (sau khi <code>docker pull alpine:3.20</code>) để lấy chuỗi digest bất biến của image. Kết quả mong đợi: in ra dạng <code>alpine@sha256:...</code>.</p>
+<hr />
+<h2 id="4-minimal-base-images-va-bao-mat-secret-trong-cicd">4. Minimal Base Images và Bảo mật Secret trong CI/CD</h2>
+<h3 id="minimal-base-images-distroless-scratch-va-multi-stage-build">Minimal Base Images (<code>distroless</code>, <code>scratch</code>) và Multi-Stage Build</h3>
+<p>Image càng lớn càng chứa nhiều gói OS thừa (<code>bash</code>, <code>curl</code>, <code>apt</code>, <code>python</code>), nghĩa là bề mặt tấn công (attack surface) càng rộng và lượng CVE cần vá càng nhiều. Kỹ thuật chuẩn là <strong>multi-stage build</strong>: giai đoạn 1 dùng image đầy đủ để biên dịch, giai đoạn 2 chỉ chép đúng binary đã biên dịch sang <strong><code>gcr.io/distroless/static-debian12</code></strong> (chỉ có chứng chỉ CA và múi giờ, <strong>không có shell, không có package manager</strong>) hoặc <strong><code>scratch</code></strong> (hoàn toàn trống rỗng cho binary tĩnh Go/Rust). Khi kẻ tấn công khai thác được lỗ hổng trong app, chúng cũng không có <code>/bin/sh</code> hay <code>curl</code> để tải mã độc về.</p>
+<h3 id="quan-ly-secret-trong-cicd-va-phat-hien-ro-ri-git">Quản lý Secret trong CI/CD và phát hiện rò rỉ Git</h3>
+<ol>
+<li><strong>OIDC thay cho Long-Lived Keys:</strong> Thay vì lưu <code>AWS_ACCESS_KEY_ID</code> và <code>AWS_SECRET_ACCESS_KEY</code> cố định trong GitHub Secrets (dễ lộ, khó xoay vòng), hãy cấu hình <strong>OIDC Federation</strong> để runner CI tự đổi OIDC token lấy STS credential sống 15 phút.</li>
+<li><strong>Không bao giờ nhúng secret vào image:</strong> Ngay cả khi bạn dùng <code>COPY .env .</code> ở một tầng <code>RUN</code> rồi xóa ở tầng <code>RUN rm .env</code> tiếp theo, file <code>.env</code> vẫn nằm nguyên vẹn trong layer cũ và ai cũng đọc được qua <code>docker history</code> hoặc giải nén image! Hãy dùng BuildKit secret mount (<code>RUN --mount=type=secret,id=token ...</code>) lúc build và truyền secret lúc runtime qua Kubernetes Secret / External Secrets Operator.</li>
+<li><strong>Lịch sử Git không tự quên (<code>git log -p</code>):</strong> Xóa API key rồi commit mới không làm mất key đó; nó vẫn nằm trong lịch sử Git. Khi lỡ đẩy secret lên repo, <strong>thu hồi (revoke) và xoay vòng (rotate) key ngay lập tức</strong>, sau đó mới dọn lịch sử Git nếu cần.</li>
+</ol>
+<p>Chặn rò rỉ trước khi đẩy lên remote bằng <strong>gitleaks</strong> (chạy trong pre-commit hook và CI):</p>
+<pre><code class="language-bash">gitleaks detect --source . --no-banner --redact
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">Finding:     AWS_ACCESS_KEY_ID=REDACTED
+Secret:      REDACTED
+RuleID:      aws-access-token
+File:        deploy/dev.env
+Line:        4
+Commit:      8a4e21c9f01b3d7a...
+WRN leaks found: 1
+</code></pre>
+<p><strong>Đọc output:</strong> <code>gitleaks</code> quét cả lịch sử commit, chỉ rõ file, dòng và mã commit chứa khóa bị lộ, đồng thời cờ <code>--redact</code> che giá trị thật khỏi log CI để không làm lộ thêm lần hai.</p>
+<p><strong>Thử ở nhà:</strong> Trong một thư mục tạm <code>/tmp/test-git-leak</code>, chạy <code>git init</code>, tạo file chứa chuỗi giả <code>API_KEY=demo_123</code>, commit, rồi xóa file đó và commit lần 2. Chạy <code>git log -p</code> để tự thấy chuỗi bí mật vẫn hiển thị rõ trong lịch sử. Sau đó dọn bằng <code>rm -rf /tmp/test-git-leak</code>.</p>
+<hr />
+<h2 id="5-policy-as-code-va-kubernetes-admission-control">5. Policy as Code và Kubernetes Admission Control</h2>
+<p>Dù bạn quét Trivy và ký Cosign rất kỹ trong CI, chuyện gì xảy ra nếu một ai đó tự <code>kubectl apply</code> một Pod chạy <code>privileged: true</code> dùng image <code>nginx:latest</code> chưa ký? <strong>Policy as Code</strong> (chính sách dạng mã) kết hợp <strong>Kubernetes Admission Control</strong> đóng vai trò chốt chặn tự động tại cổng API Server.</p>
+<h3 id="luong-i-cua-mot-request-vao-kubernetes-api-server">Luồng đi của một request vào Kubernetes API Server</h3>
+<pre><code class="language-text">  kubectl apply --&gt; [1. AuthN] --&gt; [2. AuthZ (RBAC)] --&gt; [3. Mutating Admission] --&gt; [4. Validating Admission] --&gt; [etcd]
+                    (Bạn là ai?)   (Có quyền tạo Pod?)    (Tự điền mặc định)         (OPA / Kyverno chặn nếu sai)
+</code></pre>
+<ul>
+<li><strong>Mutating Admission Webhook:</strong> Có thể sửa đổi manifest trước khi lưu (ví dụ tự gắn sidecar proxy hoặc thêm label mặc định).</li>
+<li><strong>Validating Admission Webhook:</strong> Chỉ trả lời <code>Allow</code> hoặc <code>Deny</code> (ví dụ từ chối Pod chạy <code>root</code> hoặc image chưa có chữ ký Cosign).</li>
+</ul>
+<h3 id="vi-du-1-opa-rego-tong-quat-cho-k8s-terraform-api">Ví dụ 1: OPA / Rego (tổng quát cho K8s, Terraform, API)</h3>
+<p><strong>OPA (Open Policy Agent)</strong> dùng ngôn ngữ khai báo <strong>Rego</strong>, dùng được cả trên Kubernetes (Gatekeeper) lẫn kiểm tra file Terraform plan trong CI (<code>conftest</code>):</p>
+<pre><code class="language-rego">package kubernetes.admission
+
+deny contains msg if {
+    input.request.kind.kind == &quot;Pod&quot;
+    container := input.request.object.spec.containers[_]
+    endswith(container.image, &quot;:latest&quot;)
+    msg := sprintf(&quot;Container '%s' must not use ':latest' tag&quot;, [container.name])
+}
+</code></pre>
+<p><strong>Đọc output (Rego):</strong> Nếu bất kỳ container nào trong Pod có tên image kết thúc bằng <code>:latest</code>, rule <code>deny</code> sinh ra thông báo lỗi và API Server từ chối tạo Pod.</p>
+<h3 id="vi-du-2-kyverno-clusterpolicy-thuan-yaml-cho-kubernetes">Ví dụ 2: Kyverno ClusterPolicy (thuần YAML cho Kubernetes)</h3>
+<p><strong>Kyverno</strong> được viết riêng cho Kubernetes nên chính sách là YAML quen thuộc, lại hỗ trợ sẵn xác minh chữ ký <strong>Cosign</strong> mà không cần viết code Rego.</p>
+<pre><code class="language-yaml">apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: prod-supply-chain-guardrails
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: require-owner-label
+      match:
+        any:
+          - resources:
+              kinds: [&quot;Pod&quot;]
+      validate:
+        message: &quot;Label 'owner' is required on all Pods.&quot;
+        pattern:
+          metadata:
+            labels:
+              owner: &quot;?*&quot;
+    - name: disallow-privileged
+      match:
+        any:
+          - resources:
+              kinds: [&quot;Pod&quot;]
+      validate:
+        message: &quot;Privileged containers are not allowed.&quot;
+        pattern:
+          spec:
+            containers:
+              - =(securityContext):
+                  =(privileged): false
+    - name: verify-cosign-signature
+      match:
+        any:
+          - resources:
+              kinds: [&quot;Pod&quot;]
+      verifyImages:
+        - imageReferences: [&quot;ghcr.io/org/*&quot;]
+          attestors:
+            - entries:
+                - keyless:
+                    subject: &quot;https://github.com/org/*&quot;
+                    issuer: &quot;https://token.actions.githubusercontent.com&quot;
+</code></pre>
+<p><strong>Đọc output (Kyverno):</strong> Một file YAML duy nhất thực thi 3 rào chắn: (1) bắt buộc gắn nhãn <code>owner</code>, (2) cấm container chạy <code>privileged: true</code>, và (3) mọi image từ <code>ghcr.io/org/*</code> phải có chữ ký Cosign keyless hợp lệ.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">OPA / Gatekeeper (Rego)</th>
+<th style="text-align: left;">Kyverno</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Ngôn ngữ</strong></td>
+<td style="text-align: left;">Rego (linh hoạt, cần học cú pháp mới)</td>
+<td style="text-align: left;">YAML thuần Kubernetes (dễ đọc với DevOps)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Phạm vi</strong></td>
+<td style="text-align: left;">Đa năng (K8s, Terraform, Envoy, CI)</td>
+<td style="text-align: left;">Chuyên sâu cho Kubernetes</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Tính năng nổi bật</strong></td>
+<td style="text-align: left;">Logic phức tạp, dùng chung 1 engine nhiều nơi</td>
+<td style="text-align: left;">Verify Cosign/SBOM, tự động mutate và generate resource</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Thử ở nhà:</strong> Dùng công cụ <code>kyverno</code> CLI (hoặc chạy trên cụm <code>kind</code> có cài Kyverno) đặt <code>validationFailureAction: Audit</code> trước khi chuyển sang <code>Enforce</code>, rồi thử apply một Pod thiếu label <code>owner</code> để xem PolicyReport ghi nhận vi phạm mà chưa làm gián đoạn workload đang chạy.</p>
+<hr />
+<h2 id="6-pod-security-standards-va-zero-trust-cho-workload">6. Pod Security Standards và Zero Trust cho Workload</h2>
+<h3 id="pod-security-standards-pss">Pod Security Standards (PSS)</h3>
+<p>Từ Kubernetes 1.25+, PodSecurityPolicy cũ đã bị gỡ bỏ và thay bằng <strong>Pod Security Admission (PSA)</strong> tích hợp sẵn trong API Server, áp dụng theo 3 mức chuẩn (profile) ở cấp Namespace:
+- <strong><code>privileged</code>:</strong> Không giới hạn (chỉ dành cho namespace hạ tầng như <code>kube-system</code> hoặc CNI).
+- <strong><code>baseline</code>:</strong> Chặn các leo thang đặc quyền rõ ràng (cấm <code>privileged</code>, cấm <code>hostNetwork</code>, <code>hostPID</code>, <code>hostPath</code>). Phù hợp làm mức tối thiểu cho hầu hết ứng dụng.
+- <strong><code>restricted</code>:</strong> Mức bảo mật chặt nhất: bắt buộc <code>runAsNonRoot: true</code>, <code>allowPrivilegeEscalation: false</code>, drop toàn bộ Linux capabilities (<code>ALL</code>), bật <code>seccompProfile: RuntimeDefault</code>.</p>
+<p>Bật PSS cho một namespace cực kỳ đơn giản bằng 3 nhãn (<code>enforce</code> để chặn, <code>audit</code> để ghi log, <code>warn</code> để cảnh báo người dùng):</p>
+<pre><code class="language-bash">kubectl label namespace payments \
+  pod-security.kubernetes.io/enforce=restricted \
+  pod-security.kubernetes.io/warn=restricted \
+  pod-security.kubernetes.io/audit=restricted
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">namespace/payments labeled
+</code></pre>
+<p><strong>Đọc output:</strong> Từ thời điểm này, mọi Pod mới tạo trong namespace <code>payments</code> không thỏa chuẩn <code>restricted</code> sẽ bị API Server từ chối ngay lập tức.</p>
+<h3 id="zero-trust-cho-he-thong-hien-ai">Zero Trust cho hệ thống hiện đại</h3>
+<p>Mô hình bảo mật cũ kiểu "lâu đài và hào nước" (castle-and-moat) tin tưởng mọi lưu lượng đã đi vào bên trong mạng nội bộ VPC. Nếu kẻ tấn công chiếm được 1 pod ít quan trọng, chúng có thể di chuyển ngang (lateral movement) sang database hoặc dịch vụ thanh toán.</p>
+<p><strong>Zero Trust</strong> đảo ngược giả định đó với nguyên tắc <strong>"Never trust, always verify"</strong> dựa trên 3 trụ cột thực hành:
+1. <strong>Identity per Workload (Định danh riêng cho từng dịch vụ):</strong> Không dựa vào địa chỉ IP (vì IP pod thay đổi liên tục). Mỗi workload có định danh mật mã riêng, ví dụ <strong>SPIFFE/SPIRE</strong> (chứng chỉ X.509 SVID ngắn hạn) hoặc AWS IAM Roles for Service Accounts (IRSA).
+2. <strong>mTLS everywhere (Mã hóa và xác thực hai chiều):</strong> Cả client và server đều trình chứng chỉ để chứng minh danh tính (thường triển khai tự động qua Service Mesh như Istio, Linkerd hoặc Cilium) và mã hóa toàn bộ lưu lượng nội bộ.
+3. <strong>Least Privilege (Quyền tối thiểu ở mọi tầng):</strong> Mặc định chặn toàn bộ (default-deny) bằng Kubernetes <code>NetworkPolicy</code> và RBAC, chỉ mở đúng port và đúng API mà dịch vụ đó thực sự cần.</p>
+<p><strong>Thử ở nhà:</strong> Trên cụm <code>kind</code>, tạo namespace <code>test-pss</code>, gắn nhãn <code>enforce=restricted</code> như lệnh trên, rồi chạy <code>kubectl run bad --image=nginx -n test-pss</code>. Kết quả mong đợi: lệnh bị API Server từ chối kèm thông báo chi tiết các trường <code>securityContext</code> còn thiếu.</p>
+<hr />
+<h2 id="7-chuan-muc-va-con-so-can-nho">7. Chuẩn mực và Con số cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Chuẩn / Công cụ</th>
+<th style="text-align: left;">Điểm cốt lõi cần nhớ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>SBOM Formats</strong></td>
+<td style="text-align: left;"><strong>SPDX</strong> (Linux Foundation, mạnh về license) và <strong>CycloneDX</strong> (OWASP, chuyên security)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Digest Pinning</strong></td>
+<td style="text-align: left;"><code>@sha256:...</code> là bất biến; tag như <code>:latest</code> hoặc <code>:v1.0</code> có thể bị ghi đè</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>SLSA Build L1 / L2 / L3</strong></td>
+<td style="text-align: left;">L1: có provenance; L2: hosted CI ký; L3: runner cô lập, chống giả mạo provenance</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Cosign Keyless</strong></td>
+<td style="text-align: left;">OIDC token + Fulcio (cert sống vài phút) + Rekor (transparency log công khai)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>PSS 3 mức</strong></td>
+<td style="text-align: left;"><code>privileged</code> (mở) -&gt; <code>baseline</code> (chặn leo thang cơ bản) -&gt; <code>restricted</code> (non-root, drop ALL caps)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Admission Control</strong></td>
+<td style="text-align: left;">AuthN -&gt; AuthZ -&gt; Mutating Admission -&gt; Validating Admission -&gt; etcd</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="8-loi-hay-gap-va-cach-debug">8. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong>Bật <code>Enforce</code> trên Kyverno/OPA hoặc PSS <code>restricted</code> ngay lập tức ở Production:</strong> Làm các Deployment đang chạy không thể tự tạo lại Pod khi node restart hoặc scale up. Luôn chạy ở chế độ <strong><code>Audit</code> và <code>Warn</code></strong> trước 1 đến 2 tuần để sửa hết vi phạm rồi mới bật <code>Enforce</code>.</li>
+<li><strong>Chặn CI vì mọi CVE điểm CVSS &gt;= 7:</strong> Khiến cả đội ngừng deploy vì các CVE chưa có bản vá hoặc nằm trong gói không dùng tới. Hãy bật <code>--ignore-unfixed</code>, dùng minimal base image (<code>distroless</code>) và ưu tiên theo reachability + KEV/EPSS.</li>
+<li><strong>Chỉ xóa secret trong commit mới mà không revoke key:</strong> Kẻ tấn công vẫn lấy được key cũ qua <code>git log -p</code> hoặc bot quét công khai trong vài giây. Quy tắc bắt buộc: <strong>revoke và rotate trước</strong>, dọn lịch sử Git sau.</li>
+<li><strong>Dùng tag <code>:latest</code> hoặc tag phiên bản rời rạc trong production:</strong> Hai pod cùng Deployment có thể kéo về hai bản image khác nhau nếu tag bị push đè. Luôn pin theo <code>@sha256:...</code> digest.</li>
+</ol>
+<hr />
+<h2 id="9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-what-is-a-software-supply-chain-attack-give-two-examples-and-how-you-defend-against-them">Q: What is a software supply chain attack? Give two examples and how you defend against them.</h3>
+<p>Ý chính: Tấn công vào mã nguồn, thư viện phụ thuộc hoặc hệ thống build thay vì tấn công trực tiếp ứng dụng đang chạy. Ví dụ dependency confusion và compromised build; phòng thủ bằng lockfile/private proxy, SBOM, SLSA provenance và Cosign.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A software supply chain attack targets dependencies, build pipelines, or registries rather than the running app directly. Two common examples are dependency confusion, where a public package overrides an internal package name, and a compromised CI runner injecting malware during compilation. We defend against them using private package proxies with lockfiles, SBOMs, isolated builds with SLSA provenance, and image signing with Cosign.</p>
+</blockquote>
+<h3 id="q-why-should-we-pin-container-images-by-digest-instead-of-by-tag-in-production">Q: Why should we pin container images by digest instead of by tag in production?</h3>
+<p>Ý chính: Tag có thể bị ghi đè (mutable), còn SHA256 digest là mã băm mật mã bất biến đảm bảo mọi node đều kéo chính xác cùng một nội dung.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Image tags like latest or v1.2 are mutable pointers that can be overwritten by a new push or a compromised account. A SHA256 digest is a cryptographic hash of the exact image content, so pinning by digest guarantees immutability and repeatable deployments across all nodes.</p>
+</blockquote>
+<h3 id="q-how-does-cosign-keyless-signing-work-without-storing-a-long-lived-private-key">Q: How does Cosign keyless signing work without storing a long-lived private key?</h3>
+<p>Ý chính: CI/CD dùng OIDC token xác thực với Fulcio để lấy chứng chỉ ngắn hạn cho một cặp khóa tạo tạm trong RAM, ký image, ghi bằng chứng lên sổ cái Rekor rồi hủy khóa.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> In Cosign keyless signing, the CI pipeline presents an OIDC identity token to Fulcio, which issues a short-lived certificate for an ephemeral key pair generated in memory. Cosign signs the image digest, records the signature and timestamp in the Rekor transparency log, and discards the private key immediately, eliminating long-lived key management.</p>
+</blockquote>
+<h3 id="q-trivy-reports-150-vulnerabilities-in-a-container-image-how-do-you-triage-them">Q: Trivy reports 150 vulnerabilities in a container image. How do you triage them?</h3>
+<p>Ý chính: Không chỉ nhìn CVSS. Lọc theo bản có fix (<code>--ignore-unfixed</code>), chuyển sang base image tối giản (<code>distroless</code>) để bỏ gói thừa, kiểm tra reachability, mức độ lộ diện ra Internet và khả năng bị khai thác thực tế (KEV/EPSS).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I do not treat CVSS scores in isolation. First, I filter for vulnerabilities that actually have a fixed version and check if switching to a minimal or distroless base image removes unused OS packages. Next, I prioritize fixes based on reachability, whether the service is internet-facing, and real-world exploitability such as CISA KEV or EPSS scores.</p>
+</blockquote>
+<h3 id="q-why-should-cicd-pipelines-use-oidc-instead-of-static-cloud-access-keys">Q: Why should CI/CD pipelines use OIDC instead of static cloud access keys?</h3>
+<p>Ý chính: OIDC cấp credential tạm thời hết hạn sau vài phút và gắn chặt với đúng repo/branch cụ thể, loại bỏ rủi ro lộ static key dài hạn.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Static cloud keys are long-lived, hard to rotate, and dangerous if leaked from CI secrets. With OIDC federation, the CI runner exchanges a signed identity token for short-lived cloud credentials scoped strictly to a specific repository and branch, leaving no permanent secrets to steal.</p>
+</blockquote>
+<h3 id="q-explain-how-kubernetes-admission-control-enforces-policy-as-code-with-kyverno-or-opa">Q: Explain how Kubernetes Admission Control enforces Policy as Code with Kyverno or OPA.</h3>
+<p>Ý chính: Sau bước AuthN và AuthZ, API Server gửi manifest qua Mutating và Validating Admission Webhook (Kyverno/OPA) trước khi lưu vào etcd để tự động chặn cấu hình sai chuẩn như privileged container hoặc image chưa ký.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> After authentication and RBAC authorization, the Kubernetes API server passes every resource request through Mutating and Validating Admission Webhooks before writing to etcd. Tools like Kyverno or OPA Gatekeeper act as webhooks to automatically reject non-compliant manifests, such as privileged pods or unsigned images, before they ever run in the cluster.</p>
+</blockquote>
+<h3 id="q-what-are-the-three-kubernetes-pod-security-standards-profiles">Q: What are the three Kubernetes Pod Security Standards profiles?</h3>
+<p>Ý chính: <code>privileged</code> (không hạn chế), <code>baseline</code> (chặn leo thang đặc quyền rõ ràng như privileged/hostNetwork), và <code>restricted</code> (chặt nhất: non-root, không leo thang đặc quyền, drop ALL capabilities).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The three Pod Security Standards profiles are Privileged, Baseline, and Restricted. Privileged is unrestricted for system workloads, Baseline blocks known privilege escalations like hostNetwork or privileged containers, and Restricted enforces strict hardening including running as non-root and dropping all Linux capabilities.</p>
+</blockquote>
+<h3 id="q-what-does-zero-trust-mean-for-microservices-running-in-kubernetes">Q: What does Zero Trust mean for microservices running in Kubernetes?</h3>
+<p>Ý chính: Không tin tưởng mặc định theo mạng nội bộ hay địa chỉ IP; mỗi workload có định danh mật mã riêng, giao tiếp qua mTLS hai chiều và áp dụng quyền tối thiểu bằng NetworkPolicy và RBAC.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Zero Trust means we never trust a request just because it comes from inside the cluster network or a specific IP address. Instead, every workload gets a cryptographic identity, all service-to-service traffic uses mutual TLS, and access is locked down with least-privilege RBAC and default-deny NetworkPolicies.</p>
+</blockquote>
+<hr />
+<h2 id="10-oc-them">10. Đọc thêm</h2>
+<ul>
+<li><a href="https://slsa.dev/" target="_blank" rel="noopener">SLSA Specification</a>: Đặc tả chính thức về các cấp độ bảo mật chuỗi cung ứng và Build Provenance.</li>
+<li><a href="https://docs.sigstore.dev/" target="_blank" rel="noopener">Sigstore Documentation</a>: Tài liệu hướng dẫn chi tiết Cosign, Fulcio và Rekor cho ký số không cần quản lý khóa.</li>
+<li><a href="https://kyverno.io/docs/" target="_blank" rel="noopener">Kyverno Documentation</a>: Thư viện hàng trăm chính sách YAML mẫu cho bảo mật và vận hành Kubernetes.</li>
+<li><a href="https://openssf.org/" target="_blank" rel="noopener">OpenSSF (Open Source Security Foundation)</a>: Các hướng dẫn thực hành tốt nhất và công cụ (như Scorecard) bảo vệ chuỗi cung ứng mã nguồn mở.</li>
+<li><a href="https://kubernetes.io/docs/concepts/security/pod-security-standards/" target="_blank" rel="noopener">Kubernetes Pod Security Standards</a>: Tài liệu chính thức về 3 mức <code>privileged</code>, <code>baseline</code> và <code>restricted</code>.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="cloud-architecture.html">&larr; Cloud Architecture</a><a class="fx-nav-next" href="go-for-infra.html">Go for Infrastructure &rarr;</a></nav>
+  </div>
+</body>
+</html>

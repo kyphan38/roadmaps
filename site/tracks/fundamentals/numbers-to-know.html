@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Numbers to Know | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Numbers to Know" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Bắt đầu ở đây</div>
+    <h1 class="ed-h1">Numbers to Know</h1>
+    <p class="ed-lead">Bảng tra cứu nhanh các con số độ trễ, kích thước, băng thông, giới hạn Linux và kỹ thuật ước lượng nhanh mà kỹ sư SRE/DevOps nên thuộc lòng.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon-vi-sao-ky-su-can-thuoc-cac-con-so">1. Bức tranh lớn: Vì sao kỹ sư cần thuộc các con số?</a></li><li><a href="#2-o-tre-phan-cung-va-mang-latency-numbers">2. Độ trễ phần cứng và mạng (Latency Numbers)</a></li><li><a href="#3-luy-thua-cua-2-powers-of-two">3. Lũy thừa của 2 (Powers of Two)</a></li><li><a href="#4-kich-thuoc-chuan-trong-he-ieu-hanh-va-mang">4. Kích thước chuẩn trong Hệ điều hành và Mạng</a></li><li><a href="#5-bang-so-chin-o-san-sang-availability-nines">5. Bảng &quot;Số chín&quot; Độ sẵn sàng (Availability Nines)</a></li><li><a href="#6-quy-oi-thoi-gian-dung-e-tinh-qps-va-luu-tru">6. Quy đổi Thời gian (Dùng để tính QPS và Lưu trữ)</a></li><li><a href="#7-quy-tac-uoc-luong-thong-luong-throughput-rules-of-thumb">7. Quy tắc ước lượng Thông lượng (Throughput Rules of Thumb)</a></li><li><a href="#8-so-phep-toan-big-o-khi-n-1000000-106">8. Số phép toán Big-O khi n = 1,000,000 (10^6)</a></li><li><a href="#9-cong-mang-pho-bien-common-ports">9. Cổng mạng phổ biến (Common Ports)</a></li><li><a href="#10-ma-trang-thai-http-can-phan-xa-ngay">10. Mã trạng thái HTTP cần phản xạ ngay</a></li><li><a href="#11-signal-va-ma-thoat-exit-codes-tren-linux">11. Signal và Mã thoát (Exit Codes) trên Linux</a></li><li><a href="#12-gioi-han-mac-inh-hay-gay-su-co-tren-linux">12. Giới hạn mặc định hay gây sự cố trên Linux</a></li><li><a href="#13-thuc-hanh-uoc-luong-nhanh-back-of-the-envelope-estimation">13. Thực hành ước lượng nhanh (Back-of-the-Envelope Estimation)</a></li><li><a href="#14-oc-them">14. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon-vi-sao-ky-su-can-thuoc-cac-con-so">1. Bức tranh lớn: Vì sao kỹ sư cần thuộc các con số?</h2>
+<p>Khi hệ thống chậm hoặc bạn đang thiết kế một dịch vụ mới, bạn không thể lúc nào cũng dựng hệ thống thật lên để đo thử. Thuộc lòng các con số nền tảng giúp bạn làm hai việc trong vài giây: <strong>phát hiện điều vô lý</strong> (ví dụ một câu truy vấn đọc RAM không thể mất 500 ms) và <strong>ước lượng nhanh trên giấy</strong> (<strong>back-of-the-envelope estimation</strong>) xem cần bao nhiêu ổ đĩa, băng thông hay máy chủ.</p>
+<p><strong>Lưu ý quan trọng:</strong> Các con số về độ trễ và thông lượng trong trang này là <strong>ước lượng bậc độ lớn</strong> (<strong>rough orders of magnitude</strong>), có thể xê dịch 2 đến 3 lần tùy phần cứng và tải thực tế. Bạn không cần nhớ lẻ tới từng mili-giây; chỉ cần nhớ đúng bậc 10 (nano-giây, micro-giây hay mili-giây). Trang này bổ trợ trực tiếp cho <a href="request-journey.html">The Life of a Request</a>, <a href="computer-architecture.html">Computer Architecture</a> và <a href="observability-sre.html">Observability &amp; SRE</a>.</p>
+<hr />
+<h2 id="2-o-tre-phan-cung-va-mang-latency-numbers">2. Độ trễ phần cứng và mạng (Latency Numbers)</h2>
+<p><em>Các con số dưới đây là ước lượng bậc độ lớn trên máy chủ hiện đại.</em> Để dễ cảm nhận khoảng cách khủng khiếp giữa CPU và mạng, cột thứ ba nhân tất cả lên <strong>1 tỷ lần</strong> (coi 1 lần đọc L1 cache bằng <strong>1 giây</strong>):</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thao tác</th>
+<th style="text-align: left;">Độ trễ thực tế (ước lượng)</th>
+<th style="text-align: left;">Nhân lên thành giây (L1 = 1s)</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Đọc <strong>L1 cache</strong></td>
+<td style="text-align: left;">~1 ns</td>
+<td style="text-align: left;">1 giây</td>
+<td style="text-align: left;">Nhanh nhất trong máy tính, nằm sát lõi CPU.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Đọc <strong>L2 cache</strong></td>
+<td style="text-align: left;">~4 ns</td>
+<td style="text-align: left;">4 giây</td>
+<td style="text-align: left;">Chậm hơn L1 khoảng 4 lần nhưng dung lượng lớn hơn.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Đọc <strong>L3 cache</strong></td>
+<td style="text-align: left;">~12 ns</td>
+<td style="text-align: left;">12 giây</td>
+<td style="text-align: left;">Dùng chung giữa các lõi CPU trong cùng socket.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Khóa/mở <strong>Mutex</strong> (không tranh chấp)</td>
+<td style="text-align: left;">~20 ns</td>
+<td style="text-align: left;">20 giây</td>
+<td style="text-align: left;">Rẻ nếu không có nhiều thread giành nhau cùng lúc.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Đọc <strong>RAM</strong> (Main Memory)</td>
+<td style="text-align: left;">~100 ns</td>
+<td style="text-align: left;">1 phút 40 giây</td>
+<td style="text-align: left;">Chậm hơn L1 khoảng 100 lần; nền tảng của cache locality.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Context switch</strong> (trực tiếp + mất cache)</td>
+<td style="text-align: left;">~2 us</td>
+<td style="text-align: left;">~33 phút</td>
+<td style="text-align: left;">Quá nhiều thread tranh CPU sẽ đốt thời gian vào đây.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Đọc ngẫu nhiên <strong>NVMe SSD</strong> (4 KiB)</td>
+<td style="text-align: left;">~100 us (0.1 ms)</td>
+<td style="text-align: left;">~1.1 ngày</td>
+<td style="text-align: left;">Chậm hơn RAM 1,000 lần; lý do Page Cache cực kỳ quý.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Gửi khứ hồi trong cùng <strong>Datacenter</strong></td>
+<td style="text-align: left;">~0.5 ms</td>
+<td style="text-align: left;">~5.8 ngày</td>
+<td style="text-align: left;">Mạng nội cụm rất nhanh, nhưng vẫn chậm hơn RAM 5,000 lần.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Khứ hồi <strong>Cross-AZ</strong> (cùng Region)</td>
+<td style="text-align: left;">~1.5 ms</td>
+<td style="text-align: left;">~17 ngày</td>
+<td style="text-align: left;">Gọi dịch vụ qua lại giữa các AZ tăng độ trễ rõ rệt.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Đầu đọc tìm rãnh <strong>HDD</strong> (seek)</td>
+<td style="text-align: left;">~10 ms</td>
+<td style="text-align: left;">~116 ngày (~4 tháng)</td>
+<td style="text-align: left;">Quá chậm cho đọc ngẫu nhiên; chỉ phù hợp lưu trữ tuần tự.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Khứ hồi <strong>xuyên lục địa</strong> (VN - Mỹ / Mỹ - Âu)</td>
+<td style="text-align: left;">~150 ms</td>
+<td style="text-align: left;">~4.8 năm</td>
+<td style="text-align: left;">Bị giới hạn bởi tốc độ ánh sáng trong cáp quang; cần CDN.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Thử ở nhà:</strong> Chạy <code>ping -c 5 127.0.0.1</code> (loopback, ~0.05 ms), <code>ping -c 5 1.1.1.1</code> (CDN gần, ~5-25 ms) và <code>ping -c 5</code> một máy chủ ở châu Âu hoặc Mỹ (~180-250 ms) để cảm nhận trực tiếp độ trễ vật lý.</p>
+<hr />
+<h2 id="3-luy-thua-cua-2-powers-of-two">3. Lũy thừa của 2 (Powers of Two)</h2>
+<p>Máy tính đếm theo hệ nhị phân. Thuộc các mốc này giúp bạn quy đổi ngay giữa địa chỉ bộ nhớ, dung lượng lưu trữ và giới hạn kiểu số nguyên (xem thêm <a href="binary.html">Binary</a>).</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Lũy thừa</th>
+<th style="text-align: left;">Giá trị xấp xỉ</th>
+<th style="text-align: left;">Tên gọi</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>2^10</code></td>
+<td style="text-align: left;">1,024 (~1 nghìn)</td>
+<td style="text-align: left;">1 KiB</td>
+<td style="text-align: left;">Cơ sở quy đổi mọi bậc dung lượng nhị phân.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^20</code></td>
+<td style="text-align: left;">~1 triệu</td>
+<td style="text-align: left;">1 MiB</td>
+<td style="text-align: left;">Kích thước phổ biến của ảnh, gói log hoặc bộ đệm nhỏ.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^30</code></td>
+<td style="text-align: left;">~1 tỷ</td>
+<td style="text-align: left;">1 GiB</td>
+<td style="text-align: left;">Đơn vị đo RAM của container và máy ảo.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^40</code></td>
+<td style="text-align: left;">~1 nghìn tỷ</td>
+<td style="text-align: left;">1 TiB</td>
+<td style="text-align: left;">Đơn vị đo ổ đĩa máy chủ và kho dữ liệu.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^31 - 1</code></td>
+<td style="text-align: left;">2,147,483,647 (~2.1 tỷ)</td>
+<td style="text-align: left;">Max signed 32-bit int</td>
+<td style="text-align: left;">Trần ID bảng database <code>INT</code> và lỗi năm 2038 (Unix timestamp 32-bit).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^32</code></td>
+<td style="text-align: left;">~4.29 tỷ</td>
+<td style="text-align: left;">Max unsigned 32-bit</td>
+<td style="text-align: left;">Tổng số địa chỉ IPv4 toàn cầu; giới hạn RAM 32-bit (4 GiB).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^64</code></td>
+<td style="text-align: left;">~1.84 x 10^19</td>
+<td style="text-align: left;">Max unsigned 64-bit</td>
+<td style="text-align: left;">Không gian địa chỉ 64-bit; <code>BIGINT</code> hầu như không bao giờ tràn ID.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="4-kich-thuoc-chuan-trong-he-ieu-hanh-va-mang">4. Kích thước chuẩn trong Hệ điều hành và Mạng</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Khái niệm</th>
+<th style="text-align: left;">Giá trị</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>KB vs KiB</strong></td>
+<td style="text-align: left;">1,000 B vs 1,024 B</td>
+<td style="text-align: left;">Ổ cứng bán theo hệ 10 (TB), hệ điều hành báo hệ 2 (TiB), lệch ~7-10%.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Memory Page</strong> (Linux x86_64)</td>
+<td style="text-align: left;">4 KiB (4,096 B)</td>
+<td style="text-align: left;">Đơn vị nhỏ nhất hệ điều hành cấp phát RAM và quản lý Page Table.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>CPU Cache Line</strong></td>
+<td style="text-align: left;">64 B</td>
+<td style="text-align: left;">CPU luôn kéo cả khối 64 byte từ RAM; dễ gây <em>false sharing</em> đa luồng.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Ethernet MTU</strong></td>
+<td style="text-align: left;">1,500 B</td>
+<td style="text-align: left;">Gói IP lớn hơn mức này phải bị phân mảnh hoặc bị vứt nếu bật cờ DF.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>TCP MSS</strong> (IPv4 chuẩn)</td>
+<td style="text-align: left;">1,460 B</td>
+<td style="text-align: left;">Bằng MTU (1500) trừ 20 B IPv4 header và 20 B TCP header.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>IPv4 Header</strong> (tối thiểu)</td>
+<td style="text-align: left;">20 B</td>
+<td style="text-align: left;">Chi phí cố định cho mỗi gói tin IPv4; IPv6 header cố định là 40 B.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>UUID</strong> (128-bit)</td>
+<td style="text-align: left;">16 B (nhị phân) / 36 B (chuỗi)</td>
+<td style="text-align: left;">Lưu dạng chuỗi tốn hơn gấp đôi RAM và phình to index B+tree.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="5-bang-so-chin-o-san-sang-availability-nines">5. Bảng "Số chín" Độ sẵn sàng (Availability Nines)</h2>
+<p>Đây là bảng tính thời gian chết (<strong>downtime</strong>) cho phép theo từng mục tiêu <strong>SLO</strong> (xem thêm <a href="observability-sre.html">Observability &amp; SRE</a>). Mỗi khi thêm một số 9, ngân sách lỗi giảm đi 10 lần và chi phí hạ tầng tăng vọt.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Độ sẵn sàng</th>
+<th style="text-align: left;">Downtime / năm</th>
+<th style="text-align: left;">Downtime / tháng (30 ngày)</th>
+<th style="text-align: left;">Downtime / tuần</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>99%</strong> (2 nines)</td>
+<td style="text-align: left;">3.65 ngày</td>
+<td style="text-align: left;">7.2 giờ</td>
+<td style="text-align: left;">1.68 giờ</td>
+<td style="text-align: left;">Chấp nhận được cho công cụ nội bộ không khẩn cấp.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>99.9%</strong> (3 nines)</td>
+<td style="text-align: left;">8.76 giờ</td>
+<td style="text-align: left;">43.2 phút</td>
+<td style="text-align: left;">10.1 phút</td>
+<td style="text-align: left;">Mốc phổ biến cho dịch vụ web thương mại vừa.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>99.95%</strong> (3.5 nines)</td>
+<td style="text-align: left;">4.38 giờ</td>
+<td style="text-align: left;">21.6 phút</td>
+<td style="text-align: left;">5.0 phút</td>
+<td style="text-align: left;">Thường gặp ở dịch vụ cloud được quản lý (managed DB).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>99.99%</strong> (4 nines)</td>
+<td style="text-align: left;">52.6 phút</td>
+<td style="text-align: left;">4.32 phút</td>
+<td style="text-align: left;">1.0 phút</td>
+<td style="text-align: left;">Phải có failover tự động; con người không kịp xử lý bằng tay.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>99.999%</strong> (5 nines)</td>
+<td style="text-align: left;">5.26 phút</td>
+<td style="text-align: left;">25.9 giây</td>
+<td style="text-align: left;">6.0 giây</td>
+<td style="text-align: left;">Hệ thống thanh toán/hạ tầng lõi; đòi hỏi multi-region active-active.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="6-quy-oi-thoi-gian-dung-e-tinh-qps-va-luu-tru">6. Quy đổi Thời gian (Dùng để tính QPS và Lưu trữ)</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Khoảng thời gian</th>
+<th style="text-align: left;">Giá trị chính xác</th>
+<th style="text-align: left;">Giá trị làm tròn khi nhẩm</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">1 ngày</td>
+<td style="text-align: left;">86,400 giây</td>
+<td style="text-align: left;">~10^5 giây (100,000)</td>
+<td style="text-align: left;">Chia tổng request/ngày cho <code>10^5</code> ra ngay QPS trung bình.</td>
+</tr>
+<tr>
+<td style="text-align: left;">1 tháng (30 ngày)</td>
+<td style="text-align: left;">2,592,000 giây</td>
+<td style="text-align: left;">~2.5 x 10^6 giây</td>
+<td style="text-align: left;">Tính nhanh lưu lượng hoặc dung lượng log theo tháng.</td>
+</tr>
+<tr>
+<td style="text-align: left;">1 năm (365 ngày)</td>
+<td style="text-align: left;">31,536,000 giây</td>
+<td style="text-align: left;">~3 x 10^7 giây</td>
+<td style="text-align: left;">Ước lượng dung lượng ổ đĩa cần giữ cho 1 đến 3 năm.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="7-quy-tac-uoc-luong-thong-luong-throughput-rules-of-thumb">7. Quy tắc ước lượng Thông lượng (Throughput Rules of Thumb)</h2>
+<p><em>Các con số dưới đây là ước lượng bậc độ lớn để kiểm tra tính hợp lý của thiết kế:</em></p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thành phần</th>
+<th style="text-align: left;">Thông lượng ước lượng</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>1 Gbps mạng</strong></td>
+<td style="text-align: left;">125 MB/s (thực tế ~110 MB/s)</td>
+<td style="text-align: left;">Nhớ chia 8 để đổi từ bit sang byte, trừ hao header giao thức.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>10 Gbps mạng</strong></td>
+<td style="text-align: left;">1.25 GB/s</td>
+<td style="text-align: left;">Băng thông phổ biến của máy chủ cloud trung cấp và card NIC nội bộ.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>1 lõi CPU</strong> (API đơn giản, không chạm đĩa)</td>
+<td style="text-align: left;">~10,000 - 50,000 QPS</td>
+<td style="text-align: left;">Nếu API đơn giản chỉ đạt 50 QPS/core, chắc chắn đang bị nghẽn I/O hoặc lock.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Redis</strong> (1 lõi đơn, GET/SET nhỏ)</td>
+<td style="text-align: left;">~100,000 ops/giây</td>
+<td style="text-align: left;">Rất nhanh nhờ lưu RAM và dùng <code>epoll</code>; nút thắt thường là mạng hoặc key quá lớn.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>PostgreSQL</strong> (1 máy chủ vừa, truy vấn có index)</td>
+<td style="text-align: left;">~5,000 - 20,000 QPS đọc</td>
+<td style="text-align: left;">Đọc nhiều gấp nhiều lần ghi; ghi bị giới hạn bởi <code>fsync()</code> xuống đĩa (WAL).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>NVMe SSD</strong> (đọc/ghi tuần tự)</td>
+<td style="text-align: left;">~3 - 7 GB/s</td>
+<td style="text-align: left;">Đọc tuần tự (như Kafka, backup) nhanh gấp nhiều lần đọc ngẫu nhiên.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="8-so-phep-toan-big-o-khi-n-1000000-106">8. Số phép toán Big-O khi <code>n = 1,000,000</code> (10^6)</h2>
+<p>Một lõi CPU hiện đại chạy khoảng <strong>10^8 đến 10^9</strong> thao tác đơn giản mỗi giây. Nhìn bảng này bạn sẽ biết ngay thuật toán nào chạy trong chớp mắt và thuật toán nào treo máy (xem thêm <a href="algorithms.html">Algorithms</a>):</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Độ phức tạp</th>
+<th style="text-align: left;">Số phép toán với <code>n = 10^6</code></th>
+<th style="text-align: left;">Thời gian ước lượng</th>
+<th style="text-align: left;">Ví dụ và vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>O(1)</code></td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">&lt; 1 us</td>
+<td style="text-align: left;">Tra Hash Table, truy cập mảng theo chỉ số.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>O(log n)</code></td>
+<td style="text-align: left;">~20</td>
+<td style="text-align: left;">&lt; 1 us</td>
+<td style="text-align: left;">Tìm kiếm nhị phân, duyệt cây B+tree (1 triệu dòng chỉ ~20 bước).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>O(n)</code></td>
+<td style="text-align: left;">1,000,000</td>
+<td style="text-align: left;">~1 - 10 ms</td>
+<td style="text-align: left;">Quét tuyến tính một mảng hoặc lọc một file log vừa.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>O(n log n)</code></td>
+<td style="text-align: left;">~20,000,000</td>
+<td style="text-align: left;">~50 - 200 ms</td>
+<td style="text-align: left;">Sắp xếp (<code>sort</code>), trộn dữ liệu lớn.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>O(n^2)</code></td>
+<td style="text-align: left;">10^12 (1 nghìn tỷ)</td>
+<td style="text-align: left;">Vài chục phút đến giờ</td>
+<td style="text-align: left;">Vòng lặp lồng nhau không tối ưu; sập ngay khi dữ liệu lên hàng trăm nghìn.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="9-cong-mang-pho-bien-common-ports">9. Cổng mạng phổ biến (Common Ports)</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Port</th>
+<th style="text-align: left;">Giao thức / Dịch vụ</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>22</strong></td>
+<td style="text-align: left;">SSH (TCP)</td>
+<td style="text-align: left;">Truy cập quản trị máy chủ Linux; mục tiêu quét tự động số một.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>53</strong></td>
+<td style="text-align: left;">DNS (UDP / TCP)</td>
+<td style="text-align: left;">UDP cho truy vấn thường; TCP khi gói trả lời lớn hoặc zone transfer.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>80 / 443</strong></td>
+<td style="text-align: left;">HTTP / HTTPS (TCP, UDP cho QUIC)</td>
+<td style="text-align: left;">Lưu lượng web và API chuẩn; 443 gần như luôn được mở qua tường lửa.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>2379 / 2380</strong></td>
+<td style="text-align: left;">etcd client / peer (TCP)</td>
+<td style="text-align: left;">Trái tim lưu trạng thái của Kubernetes Control Plane.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>3306 / 5432</strong></td>
+<td style="text-align: left;">MySQL / PostgreSQL (TCP)</td>
+<td style="text-align: left;">Hai cơ sở dữ liệu quan hệ phổ biến nhất; không bao giờ mở ra Internet.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>6379</strong></td>
+<td style="text-align: left;">Redis (TCP)</td>
+<td style="text-align: left;">Bộ nhớ đệm trong RAM; mặc định không bật TLS nếu không cấu hình.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>6443</strong></td>
+<td style="text-align: left;">Kubernetes API Server (TCP)</td>
+<td style="text-align: left;">Điểm vào duy nhất để <code>kubectl</code> và các thành phần cụm nói chuyện.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>9090 / 3000</strong></td>
+<td style="text-align: left;">Prometheus / Grafana (TCP)</td>
+<td style="text-align: left;">Cổng mặc định của bộ đôi giám sát phổ biến nhất.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="10-ma-trang-thai-http-can-phan-xa-ngay">10. Mã trạng thái HTTP cần phản xạ ngay</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mã</th>
+<th style="text-align: left;">Tên</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>200 / 201 / 204</strong></td>
+<td style="text-align: left;">OK / Created / No Content</td>
+<td style="text-align: left;">Thành công: trả dữ liệu / tạo mới tài nguyên / thành công không cần body.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>301 / 302</strong></td>
+<td style="text-align: left;">Moved Permanently / Found</td>
+<td style="text-align: left;">Chuyển hướng vĩnh viễn (trình duyệt cache lâu) vs tạm thời.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>304</strong></td>
+<td style="text-align: left;">Not Modified</td>
+<td style="text-align: left;">Dữ liệu chưa đổi theo <code>ETag</code>/<code>If-Modified-Since</code>, dùng lại cache client.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>400</strong></td>
+<td style="text-align: left;">Bad Request</td>
+<td style="text-align: left;">Client gửi JSON sai cú pháp hoặc thiếu tham số bắt buộc.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>401 vs 403</strong></td>
+<td style="text-align: left;">Unauthorized vs Forbidden</td>
+<td style="text-align: left;">401: chưa đăng nhập/token sai; 403: đã biết bạn là ai nhưng không có quyền.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>404</strong></td>
+<td style="text-align: left;">Not Found</td>
+<td style="text-align: left;">Sai đường dẫn, sai Ingress rule hoặc tài nguyên không tồn tại.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>429</strong></td>
+<td style="text-align: left;">Too Many Requests</td>
+<td style="text-align: left;">Dính giới hạn tốc độ (<strong>rate limit</strong>); cần backoff trước khi thử lại.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>500</strong></td>
+<td style="text-align: left;">Internal Server Error</td>
+<td style="text-align: left;">Lỗi chưa bắt được (exception/panic) trong code ứng dụng.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>502</strong></td>
+<td style="text-align: left;">Bad Gateway</td>
+<td style="text-align: left;">Proxy/LB không nối được backend hoặc backend đóng kết nối đột ngột.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>503</strong></td>
+<td style="text-align: left;">Service Unavailable</td>
+<td style="text-align: left;">Backend quá tải hoặc không còn Pod nào qua được <code>readinessProbe</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>504</strong></td>
+<td style="text-align: left;">Gateway Timeout</td>
+<td style="text-align: left;">Backend xử lý quá lâu vượt ngưỡng chờ của Load Balancer/Ingress.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="11-signal-va-ma-thoat-exit-codes-tren-linux">11. Signal và Mã thoát (Exit Codes) trên Linux</h2>
+<p>Khi một tiến trình bị giết bởi tín hiệu số <code>n</code>, shell và Kubernetes báo mã thoát là <strong><code>128 + n</code></strong> (xem thêm <a href="linux.html">Linux</a> và <a href="operating-systems.html">Operating Systems</a>):</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mã thoát</th>
+<th style="text-align: left;">Signal / Ý nghĩa</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>0</strong></td>
+<td style="text-align: left;">Thành công</td>
+<td style="text-align: left;">Quy ước chuẩn Unix: khác 0 nghĩa là có lỗi.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>1</strong></td>
+<td style="text-align: left;">Lỗi chung</td>
+<td style="text-align: left;">Lỗi logic ứng dụng hoặc cờ lệnh sai.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>126 / 127</strong></td>
+<td style="text-align: left;">Không chạy được / Không tìm thấy lệnh</td>
+<td style="text-align: left;">126: thiếu quyền thực thi (<code>+x</code>); 127: thiếu trong <code>$PATH</code> hoặc sai đường dẫn.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>130</strong></td>
+<td style="text-align: left;"><code>SIGINT</code> (128 + 2)</td>
+<td style="text-align: left;">Người dùng nhấn <code>Ctrl+C</code> để ngắt chương trình.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>137</strong></td>
+<td style="text-align: left;"><code>SIGKILL</code> (128 + 9)</td>
+<td style="text-align: left;">Bị giết cưỡng bức không kịp dọn dẹp; trong Kubernetes hầu như luôn là <strong>OOMKilled</strong>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>139</strong></td>
+<td style="text-align: left;"><code>SIGSEGV</code> (128 + 11)</td>
+<td style="text-align: left;">Lỗi truy cập vùng nhớ trái phép (<strong>Segmentation Fault</strong>) ở chương trình C/C++.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>143</strong></td>
+<td style="text-align: left;"><code>SIGTERM</code> (128 + 15)</td>
+<td style="text-align: left;">Yêu cầu tắt êm đẹp (<strong>graceful shutdown</strong>); Kubernetes gửi mã này trước khi gửi SIGKILL.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="12-gioi-han-mac-inh-hay-gay-su-co-tren-linux">12. Giới hạn mặc định hay gây sự cố trên Linux</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Giới hạn</th>
+<th style="text-align: left;">Giá trị mặc định phổ biến</th>
+<th style="text-align: left;">Vì sao quan trọng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>ulimit -n</code> (open files)</td>
+<td style="text-align: left;"><code>1024</code> (soft limit)</td>
+<td style="text-align: left;">Mỗi socket TCP là 1 file descriptor; server chịu tải cao chạm 1024 sẽ báo <code>Too many open files</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>net.ipv4.ip_local_port_range</code></td>
+<td style="text-align: left;"><code>32768</code> - <code>60999</code> (~28,232 cổng)</td>
+<td style="text-align: left;">Proxy mở nhiều kết nối tới cùng 1 IP:port đích có thể cạn cổng tạm (<strong>ephemeral port exhaustion</strong>).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>net.core.somaxconn</code></td>
+<td style="text-align: left;"><code>4096</code> (kernel 5.4+; cũ là <code>128</code>)</td>
+<td style="text-align: left;">Chiều dài tối đa của hàng đợi kết nối chờ <code>accept()</code>; quá nhỏ gây rớt gói khi traffic tăng đột biến.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>net.netfilter.nf_conntrack_max</code></td>
+<td style="text-align: left;">Phụ thuộc RAM (thường ~65,536 đến 262,144)</td>
+<td style="text-align: left;">Đầy bảng trên NAT node/K8s node làm kernel vứt gói kết nối mới.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fs.inotify.max_user_watches</code></td>
+<td style="text-align: left;"><code>65536</code> (hoặc thấp hơn)</td>
+<td style="text-align: left;">Kubernetes node chạy nhiều Pod đọc log dễ chạm trần và báo <code>no space left on device</code> (dù đĩa còn trống).</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Thử ở nhà:</strong> Chạy <code>ulimit -n</code> và <code>sysctl net.ipv4.ip_local_port_range net.core.somaxconn</code> trên máy Linux của bạn để xem giới hạn thực tế đang được đặt là bao nhiêu.</p>
+<hr />
+<h2 id="13-thuc-hanh-uoc-luong-nhanh-back-of-the-envelope-estimation">13. Thực hành ước lượng nhanh (Back-of-the-Envelope Estimation)</h2>
+<p>Trong phỏng vấn thiết kế hệ thống hoặc khi lập kế hoạch dung lượng (<strong>capacity planning</strong>), hãy luôn làm tròn số để tính nhẩm thật nhanh rồi ghi rõ giả định.</p>
+<h3 id="vi-du-1-dung-luong-luu-tru-log-moi-ngay">Ví dụ 1: Dung lượng lưu trữ Log mỗi ngày</h3>
+<p><strong>Bài toán:</strong> Hệ thống có 500 QPS trung bình, mỗi request ghi 2 dòng log, mỗi dòng trung bình 500 byte. Cần bao nhiêu dung lượng lưu trữ cho 30 ngày?</p>
+<ul>
+<li>Số byte mỗi giây: <code>500 QPS * 2 dòng * 500 B = 500,000 B/s = 0.5 MB/s</code>.</li>
+<li>Một ngày có <code>~10^5</code> giây (chính xác 86,400 giây): <code>0.5 MB/s * 86,400 s = 43.2 GB/ngày</code> (nhẩm nhanh <code>~50 GB/ngày</code>).</li>
+<li>Lưu 30 ngày chưa nén: <code>43.2 GB * 30 ≈ 1.3 TB</code>.</li>
+<li>Nếu nén <code>gzip</code>/<code>zstd</code> (log văn bản thường nén được 5x đến 10x): chỉ còn khoảng <strong>150 - 260 GB/tháng</strong> trên object storage (như S3).</li>
+</ul>
+<h3 id="vi-du-2-tinh-qps-tu-so-nguoi-dung-hang-ngay-dau">Ví dụ 2: Tính QPS từ số người dùng hằng ngày (DAU)</h3>
+<p><strong>Bài toán:</strong> Một ứng dụng có 10 triệu người dùng hoạt động mỗi ngày (<strong>DAU</strong>). Trung bình mỗi người gọi 20 API request/ngày. Hỏi QPS trung bình và QPS giờ cao điểm (<strong>peak QPS</strong>)?</p>
+<ul>
+<li>Tổng request/ngày: <code>10,000,000 * 20 = 200,000,000</code> (<code>2 * 10^8</code> request/ngày).</li>
+<li>QPS trung bình (chia cho <code>10^5</code> giây/ngày): <code>2 * 10^8 / 10^5 = 2,000 QPS</code> (chính xác: <code>2,315 QPS</code>).</li>
+<li>Giờ cao điểm thường gấp <strong>3x đến 5x</strong> trung bình: <strong>Peak QPS ≈ 7,000 - 10,000 QPS</strong>.</li>
+<li>Từ đây suy ngược lại: nếu mỗi Pod xử lý an toàn 500 QPS ở 60% CPU, ta cần khoảng 15 đến 20 Pod vào giờ cao điểm (chưa kể dự phòng khi rớt 1 AZ).</li>
+</ul>
+<h3 id="vi-du-3-bang-thong-cho-dich-vu-phat-video">Ví dụ 3: Băng thông cho dịch vụ phát Video</h3>
+<p><strong>Bài toán:</strong> Hệ thống phát video 1080p có bitrate 5 Mbps (megabit/giây) phục vụ đồng thời 10,000 người xem. Cần bao nhiêu băng thông đường truyền?</p>
+<ul>
+<li>Tổng băng thông theo bit: <code>10,000 * 5 Mbps = 50,000 Mbps = 50 Gbps</code>.</li>
+<li>Đổi sang byte (chia 8): <code>50 Gbps / 8 = 6.25 GB/s</code>.</li>
+<li>Nếu mỗi ngày duy trì trung bình 1/4 mức cao điểm này (~12.5 Gbps, tức ~1.56 GB/s), lượng dữ liệu egress mỗi ngày là: <code>1.56 GB/s * 86,400 s ≈ 135 TB/ngày</code>.</li>
+<li><strong>Kết luận thiết kế ngay lập tức:</strong> Không bao giờ đẩy 50 Gbps video trực tiếp từ origin cloud (tiền egress khổng lồ); bắt buộc phải đặt <strong>CDN</strong> ở phía trước để gánh 95%+ lưu lượng.</li>
+</ul>
+<hr />
+<h2 id="14-oc-them">14. Đọc thêm</h2>
+<ul>
+<li><a href="https://gist.github.com/jboner/2841832" target="_blank" rel="noopener">Latency Numbers Every Programmer Should Know (Jeff Dean - GitHub Gist)</a>: Bảng con số độ trễ kinh điển của Jeff Dean đã truyền cảm hứng cho nhiều thế hệ kỹ sư hệ thống.</li>
+<li><a href="https://colin-scott.github.io/personal_website/research/interactive_latency.html" target="_blank" rel="noopener">Interactive Latency Numbers by Year (Colin Scott)</a>: Công cụ tương tác cho thấy các con số độ trễ phần cứng và mạng đã thay đổi ra sao qua từng năm.</li>
+<li><a href="https://uptime.is/" target="_blank" rel="noopener">Uptime.is - SLA &amp; Uptime Calculator</a>: Công cụ tra cứu nhanh thời gian downtime theo từng mức "số chín" từ 99% tới 99.9999%.</li>
+<li><a href="https://www.brendangregg.com/systems-performance-2nd-edition-book.html" target="_blank" rel="noopener">Brendan Gregg - Systems Performance</a>: Tài liệu chuẩn mực về phương pháp đo đạc hiệu năng và hiểu các con số hệ thống Linux.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="request-journey.html">&larr; The Life of a Request</a><a class="fx-nav-next" href="kubernetes.html">Kubernetes &rarr;</a></nav>
+  </div>
+</body>
+</html>

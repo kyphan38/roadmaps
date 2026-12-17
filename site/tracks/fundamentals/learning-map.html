@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Learning Map | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Learning Map" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Bắt đầu ở đây</div>
+    <h1 class="ed-h1">Learning Map</h1>
+    <p class="ed-lead">Bản đồ liên kết toàn bộ các trang lý thuyết, cách học kết hợp thẻ ghi nhớ Anki và lộ trình 12 tháng lên Platform/SRE và DevSecOps.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-cach-dung-track-nay">1. Cách dùng track này</a></li><li><a href="#2-ban-o-phu-thuoc-cac-trang-dependency-map">2. Bản đồ phụ thuộc các trang (Dependency Map)</a></li><li><a href="#3-lo-trinh-12-thang-tu-devops-len-platformsre-va-devsecops">3. Lộ trình 12 tháng: Từ DevOps lên Platform/SRE và DevSecOps</a></li><li><a href="#4-dau-hieu-ban-ang-tien-bo">4. Dấu hiệu bạn đang tiến bộ</a></li><li><a href="#5-khi-i-xa-chi-co-ien-thoai">5. Khi đi xa chỉ có điện thoại</a></li><li><a href="#6-oc-them">6. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-cach-dung-track-nay">1. Cách dùng track này</h2>
+<p>Lộ trình này gồm 31 trang lý thuyết chia làm 4 tầng từ tổng quan đến chuyên sâu. Nguyên tắc học rất đơn giản: <strong>đọc kỹ một trang để hiểu bản chất, sau đó học bộ thẻ Anki (flashcard) tương ứng ngay trong ngày</strong> để khóa kiến thức vào trí nhớ dài hạn. Đừng cố học thuộc lòng ngay lần đọc đầu; hãy hiểu bức tranh lớn và để thuật toán lặp lại ngắt quãng (<strong>spaced repetition</strong>) lo phần ghi nhớ.</p>
+<p>Các bộ thẻ được chia thành 5 dạng chính:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Loại thẻ</th>
+<th style="text-align: left;">Mục tiêu rèn luyện</th>
+<th style="text-align: left;">Cách ôn hiệu quả</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>MCQ</strong></td>
+<td style="text-align: left;">Kiểm tra nhanh khái niệm, phân biệt các thuật ngữ dễ nhầm.</td>
+<td style="text-align: left;">Giải thích vì sao các đáp án khác sai trước khi lật thẻ.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Spoken answer</strong></td>
+<td style="text-align: left;">Luyện phản xạ trình bày kỹ thuật bằng tiếng Anh khi phỏng vấn.</td>
+<td style="text-align: left;"><strong>Nói thành tiếng bằng tiếng Anh khoảng 60 giây TRƯỚC khi lật thẻ.</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Read the output</strong></td>
+<td style="text-align: left;">Đọc hiểu output thật của <code>strace</code>, <code>ss</code>, <code>dig</code>, <code>kubectl</code>, <code>EXPLAIN</code>.</td>
+<td style="text-align: left;">Chỉ ra đúng con số hoặc dòng bất thường nói lên nguyên nhân.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Debug steps</strong></td>
+<td style="text-align: left;">Hình thành quy trình khoanh vùng sự cố có hệ thống.</td>
+<td style="text-align: left;">Nêu thứ tự kiểm tra từ trên xuống dưới, không đoán mò.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Numbers</strong></td>
+<td style="text-align: left;">Nhớ bậc độ lớn độ trễ, kích thước, giới hạn Linux và mã thoát.</td>
+<td style="text-align: left;">Liên hệ con số với hệ quả thực tế (xem <a href="numbers-to-know.html">Numbers to Know</a>).</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="quy-tac-cham-iem-trong-anki">Quy tắc chấm điểm trong Anki</h3>
+<p>Đừng nương tay khi tự chấm điểm, vì chấm quá dễ sẽ làm khoảng cách ôn tập giãn quá xa trước khi bạn thật sự thuộc:
+- <strong>Again:</strong> Trả lời sai, quên sạch hoặc đoán trúng nhờ may mắn.
+- <strong>Hard:</strong> Nhớ mang máng, trả lời còn ấp úng hoặc thiếu ý quan trọng.
+- <strong>Good:</strong> Chắc chắn câu trả lời và có thể giải thích lại rõ ràng bằng lời của mình. (Chỉ dùng <code>Easy</code> khi kiến thức đã thành phản xạ quá quen thuộc.)</p>
+<p>Riêng với thẻ <strong>Spoken answer</strong>, thói quen đọc thầm trong đầu không giúp bạn nói trôi chảy. Hãy luôn mở miệng nói thành tiếng khoảng 60 giây bằng tiếng Anh trước khi xem đáp án mẫu, rồi so sánh xem mình thiếu từ khóa kỹ thuật nào.</p>
+<hr />
+<h2 id="2-ban-o-phu-thuoc-cac-trang-dependency-map">2. Bản đồ phụ thuộc các trang (Dependency Map)</h2>
+<p>Sơ đồ dưới đây chỉ ra thứ tự đọc tối ưu: mũi tên <code>A -&gt; B</code> nghĩa là <strong>nên đọc A trước B</strong> để không bị ngợp khái niệm nền tảng.</p>
+<pre><code class="language-text">[START HERE]
+  learning-map ---&gt; request-journey ---&gt; numbers-to-know
+                          |
+                          v
+[CS BASE]
+  binary ---&gt; computer-architecture ---&gt; operating-systems
+                                                |
+  data-structures ---&gt; algorithms               +---&gt; networking-internals
+         |                                      |              |
+         v                                      v              v
+[DEVOPS &amp; CLOUD]
+  scripting     linux --------&gt; docker -------&gt; kubernetes     networking
+                  |                |                |              |
+                  |                |                +---&gt; observability-sre
+                  |                |                +---&gt; security
+                  |                |                +---&gt; cicd-git
+                  +--&gt; terraform -&gt; aws             +---&gt; devops-general / ai
+                                     |
+                                     v
+[DEEP DIVE]
+  operating-systems + docker      ---&gt; container-internals
+  kubernetes + container-internals --&gt; kubernetes-internals
+  networking-internals + linux    ---&gt; linux-networking
+  data-structures + OS            ---&gt; databases-storage ---&gt; distributed-systems
+  observability-sre + OS          ---&gt; sre-practice &amp; debugging-performance
+  aws + networking + distributed  ---&gt; cloud-architecture
+  security + cicd-git + k8s       ---&gt; supply-chain-security
+  scripting + linux + k8s         ---&gt; go-for-infra
+</code></pre>
+<h3 id="danh-muc-ay-u-toan-bo-31-trang">Danh mục đầy đủ toàn bộ 31 trang</h3>
+<p><strong>Start Here (Đọc trước tiên):</strong>
+- <a href="learning-map.html">Learning Map</a> (trang này), <a href="request-journey.html">The Life of a Request</a>, <a href="numbers-to-know.html">Numbers to Know</a>.</p>
+<p><strong>CS Base (Nền tảng Khoa học Máy tính):</strong>
+- <a href="binary.html">Binary</a>, <a href="computer-architecture.html">Computer Architecture</a>, <a href="operating-systems.html">Operating Systems</a>, <a href="data-structures.html">Data Structures</a>, <a href="algorithms.html">Algorithms</a>, <a href="networking-internals.html">Networking Internals</a>.</p>
+<p><strong>DevOps &amp; Cloud (Kiến thức vận hành cốt lõi):</strong>
+- <a href="linux.html">Linux</a>, <a href="networking.html">Networking</a>, <a href="docker.html">Docker</a>, <a href="kubernetes.html">Kubernetes</a>, <a href="terraform.html">Terraform</a>, <a href="aws.html">AWS</a>, <a href="cicd-git.html">CI/CD &amp; Git</a>, <a href="observability-sre.html">Observability &amp; SRE</a>, <a href="security.html">Security</a>, <a href="scripting.html">Scripting</a>, <a href="devops-general.html">DevOps General</a>, <a href="ai.html">AI</a>.</p>
+<p><strong>Deep Dive (Đi sâu bên trong hệ thống và cách trace lỗi):</strong>
+- <a href="container-internals.html">Container Internals</a>, <a href="kubernetes-internals.html">Kubernetes Internals</a>, <a href="linux-networking.html">Linux Networking</a>, <a href="distributed-systems.html">Distributed Systems</a>, <a href="databases-storage.html">Databases &amp; Storage</a>, <a href="sre-practice.html">SRE Practice</a>, <a href="debugging-performance.html">Debugging &amp; Performance</a>, <a href="cloud-architecture.html">Cloud Architecture</a>, <a href="supply-chain-security.html">Supply Chain Security</a>, <a href="go-for-infra.html">Go for Infra</a>.</p>
+<hr />
+<h2 id="3-lo-trinh-12-thang-tu-devops-len-platformsre-va-devsecops">3. Lộ trình 12 tháng: Từ DevOps lên Platform/SRE và DevSecOps</h2>
+<p>Lộ trình này thiết kế cho quỹ thời gian khoảng <strong>20 giờ mỗi tuần</strong>, chia theo tỷ lệ cố định để vừa có nền tảng sâu, vừa có dự án thật và chứng chỉ:
+- <strong>9 giờ/tuần:</strong> Học chứng chỉ và làm lab thực hành.
+- <strong>5 giờ/tuần:</strong> Đọc các trang nền tảng (CS Base + Deep Dive) và ôn thẻ Anki.
+- <strong>4 giờ/tuần:</strong> Tự xây dựng dự án cá nhân bằng Go/Linux/Kubernetes.
+- <strong>2 giờ/tuần:</strong> Luyện nói tiếng Anh kỹ thuật (thẻ Spoken answer, tóm tắt bài đọc).</p>
+<p><strong>Quy tắc bền bỉ:</strong> Cứ sau mỗi <strong>8 tuần</strong> học tập trung, <strong>nghỉ trọn 1 tuần</strong> (chỉ ôn Anki nhẹ nhàng 15 phút/ngày, không học bài mới) để tránh kiệt sức và cho não bộ củng cố kiến thức.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Giai đoạn</th>
+<th style="text-align: left;">Trọng tâm &amp; Trang cần đọc</th>
+<th style="text-align: left;">Dự án thực hành (4h/tuần)</th>
+<th style="text-align: left;">Chứng chỉ mục tiêu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Tháng 1 - 3</strong></td>
+<td style="text-align: left;"><strong>Linux Internals &amp; Containers:</strong> <a href="request-journey.html">The Life of a Request</a>, <a href="binary.html">Binary</a>, <a href="computer-architecture.html">Computer Architecture</a>, <a href="operating-systems.html">Operating Systems</a>, <a href="linux.html">Linux</a>, <a href="docker.html">Docker</a>, <a href="container-internals.html">Container Internals</a>, <a href="go-for-infra.html">Go for Infra</a>.</td>
+<td style="text-align: left;">Viết một <strong>mini container runtime bằng Go</strong> (~200 dòng) tự dùng Linux namespaces, cgroups v2 và <code>pivot_root</code>.</td>
+<td style="text-align: left;">Ôn và thi <strong>CKA</strong> (Certified Kubernetes Administrator).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Tháng 3 - 5</strong></td>
+<td style="text-align: left;"><strong>Mạng chuyên sâu:</strong> <a href="networking.html">Networking</a>, <a href="networking-internals.html">Networking Internals</a>, <a href="linux-networking.html">Linux Networking</a>, <a href="kubernetes.html">Kubernetes</a>, <a href="kubernetes-internals.html">Kubernetes Internals</a>.</td>
+<td style="text-align: left;">Dựng cụm <code>kind</code>, <strong>cố tình phá mạng</strong> (sai CNI, chặn NetworkPolicy, đầy conntrack, lệch Service selector) rồi tự trace bằng <code>tcpdump</code>, <code>ss</code>, <code>ip route</code>.</td>
+<td style="text-align: left;">Ôn và thi <strong>CKS</strong> (Certified Kubernetes Security Specialist).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Tháng 5 - 8</strong></td>
+<td style="text-align: left;"><strong>Hệ thống phân tán &amp; Lưu trữ:</strong> <a href="data-structures.html">Data Structures</a>, <a href="algorithms.html">Algorithms</a>, <a href="databases-storage.html">Databases &amp; Storage</a>, <a href="distributed-systems.html">Distributed Systems</a>, <a href="terraform.html">Terraform</a>, <a href="aws.html">AWS</a>, <a href="cicd-git.html">CI/CD &amp; Git</a>.</td>
+<td style="text-align: left;">Đọc cuốn <em>Designing Data-Intensive Applications</em> (DDIA) song song với việc viết một <strong>Kubernetes Operator nhỏ bằng Go</strong> (controller-runtime).</td>
+<td style="text-align: left;">Ôn và thi <strong>AWS SAA</strong> (Solutions Architect Associate).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Tháng 8 - 12</strong></td>
+<td style="text-align: left;"><strong>SRE, Hiệu năng, Kiến trúc &amp; Bảo mật:</strong> <a href="observability-sre.html">Observability &amp; SRE</a>, <a href="sre-practice.html">SRE Practice</a>, <a href="debugging-performance.html">Debugging &amp; Performance</a>, <a href="cloud-architecture.html">Cloud Architecture</a>, <a href="security.html">Security</a>, <a href="supply-chain-security.html">Supply Chain Security</a>, <a href="scripting.html">Scripting</a>, <a href="devops-general.html">DevOps General</a>, <a href="ai.html">AI</a>.</td>
+<td style="text-align: left;"><strong>Tự phá dự án của chính mình</strong> (bơm tải, gây OOM, nghẽn DB, rớt node), đo bằng Prometheus/Grafana và viết một bản <strong>postmortem</strong> hoàn chỉnh.</td>
+<td style="text-align: left;">Tùy chọn: <strong>CNPE</strong> và <strong>AWS Security Specialty</strong>.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="thu-tu-uu-tien-chung-chi">Thứ tự ưu tiên chứng chỉ</h3>
+<p>Thứ tự nên đi là: <strong>CKA -&gt; CKS -&gt; AWS SAA</strong>, sau đó nếu còn dư thời gian mới làm tiếp <strong>CNPE</strong> và <strong>AWS Security Specialty</strong>. Nguyên tắc vàng: <strong>nếu bị trễ tiến độ, hãy bỏ các chứng chỉ tùy chọn, tuyệt đối không bao giờ cắt bỏ phần nền tảng (foundations)</strong>. Chứng chỉ giúp hồ sơ qua vòng lọc, nhưng chính phần nền tảng CS, Linux và Networking mới giúp bạn vượt qua vòng phỏng vấn kỹ thuật và xử lý sự cố ngoài thực tế.</p>
+<hr />
+<h2 id="4-dau-hieu-ban-ang-tien-bo">4. Dấu hiệu bạn đang tiến bộ</h2>
+<p>Tiến bộ của kỹ sư hạ tầng không đo bằng số công cụ bạn từng cài thử. Dấu hiệu rõ nhất là <strong>khi gặp một lỗi hoàn toàn lạ chưa từng thấy bao giờ, bạn không còn đoán mò hay copy-paste ngẫu nhiên từ Internet nữa</strong>.</p>
+<p>Thay vào đó, bạn bình tĩnh lần theo một chuỗi nhân quả rõ ràng: từ <strong>ứng dụng</strong> (log, metrics, mã HTTP) -&gt; xuống <strong>Pod/Container</strong> (<code>kubectl describe</code>, cgroup OOM, <code>readinessProbe</code>) -&gt; ra <strong>mạng</strong> (DNS, Service Endpoint, <code>tcpdump</code>, <code>ss</code>, <code>conntrack</code>) -&gt; rồi xuống thẳng <strong>kernel</strong> (<code>strace</code>, <code>dmesg</code>, <code>ulimit</code>, CPU/Page Cache). Khi bạn giải thích được <em>tại sao</em> một bản sửa lỗi lại có tác dụng trước cả khi gõ lệnh, bạn đã thật sự lên một bậc mới.</p>
+<hr />
+<h2 id="5-khi-i-xa-chi-co-ien-thoai">5. Khi đi xa chỉ có điện thoại</h2>
+<p>Nếu bạn đang đi công tác hoặc di chuyển dài ngày và chỉ mang theo điện thoại, lộ trình này vẫn chạy trọn vẹn:</p>
+<ol>
+<li><strong>Ưu tiên đọc nhóm Start Here và CS Base trước:</strong> <a href="request-journey.html">The Life of a Request</a>, <a href="numbers-to-know.html">Numbers to Know</a>, <a href="operating-systems.html">Operating Systems</a>, <a href="networking-internals.html">Networking Internals</a> và <a href="computer-architecture.html">Computer Architecture</a> được viết để đọc liền mạch như sách, không cần mở terminal ngay.</li>
+<li><strong>Tập trung ôn thẻ Spoken answer và Numbers trên Anki:</strong> Đây là hai loại thẻ không cần máy tính nhưng đem lại giá trị cao nhất cho phỏng vấn. Hãy tận dụng lúc đi bộ hoặc ở phòng riêng để tập nói thành tiếng 60 giây cho mỗi thẻ Spoken.</li>
+<li><strong>Ghi chú lại các mục "Thử ở nhà":</strong> Đừng dừng đọc chỉ vì chưa có Linux VM trước mặt. Hãy đánh dấu lại các bài lab ngắn ở cuối mỗi mục để làm dồn vào cuối tuần khi ngồi trước máy tính.</li>
+</ol>
+<hr />
+<h2 id="6-oc-them">6. Đọc thêm</h2>
+<ul>
+<li><a href="https://docs.ankiweb.net/studying.html" target="_blank" rel="noopener">Anki Manual - Studying &amp; Spaced Repetition</a>: Hướng dẫn chính thức cách chấm điểm <code>Again</code>/<code>Hard</code>/<code>Good</code> để thuật toán FSRS hoạt động chính xác nhất.</li>
+<li><a href="https://sre.google/sre-book/table-of-contents/" target="_blank" rel="noopener">Google SRE Book (Miễn phí trực tuyến)</a>: Tài liệu nền tảng định nghĩa tư duy vận hành, SLO, Error Budget và văn hóa Postmortem không đổ lỗi.</li>
+<li><a href="https://dataintensive.net/" target="_blank" rel="noopener">Designing Data-Intensive Applications (O'Reilly / Martin Kleppmann)</a>: Cuốn sách quan trọng nhất cho giai đoạn tháng 5 - 8 về lưu trữ, sao chép dữ liệu và hệ thống phân tán.</li>
+<li><a href="https://github.com/cncf/curriculum" target="_blank" rel="noopener">CNCF Certification Curriculum (CKA / CKS)</a>: Danh sách phạm vi kiến thức chính thức của các kỳ thi Kubernetes để đối chiếu khi ôn tập.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-next" href="request-journey.html">The Life of a Request &rarr;</a></nav>
+  </div>
+</body>
+</html>

@@ -15,6 +15,27 @@
     <p class="ed-lead">Lý thuyết nền tảng cho DevOps, SRE và Computer Science, viết cho người mới bắt đầu:
     mỗi khái niệm đều có ví dụ thật (lệnh, output, code), độ phức tạp, lỗi hay gặp và câu hỏi phỏng vấn
     kèm cách trả lời bằng tiếng Anh.</p>
+    <h2 class="fx-group">Bắt đầu ở đây</h2>
+    <div class="fx-grid">
+      <a class="fx-card" href="learning-map.html">
+        <span class="fx-num">01</span>
+        <span class="fx-card-body"><strong>Learning Map</strong>
+        <span>Bản đồ liên kết toàn bộ các trang lý thuyết, cách học kết hợp thẻ ghi nhớ Anki và lộ trình 12 tháng lên Platform/SRE và DevSecOps.</span>
+        <em>~8 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="request-journey.html">
+        <span class="fx-num">02</span>
+        <span class="fx-card-body"><strong>The Life of a Request</strong>
+        <span>Hành trình trọn vẹn từ lúc gõ curl https://example.com trên bàn phím, đi qua kernel, mạng Internet, TLS, Kubernetes, database, rồi quay về màn hình.</span>
+        <em>~30 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="numbers-to-know.html">
+        <span class="fx-num">03</span>
+        <span class="fx-card-body"><strong>Numbers to Know</strong>
+        <span>Bảng tra cứu nhanh các con số độ trễ, kích thước, băng thông, giới hạn Linux và kỹ thuật ước lượng nhanh mà kỹ sư SRE/DevOps nên thuộc lòng.</span>
+        <em>~16 phút đọc</em></span>
+      </a>
+    </div>
     <h2 class="fx-group">DevOps & Cloud</h2>
     <div class="fx-grid">
       <a class="fx-card" href="kubernetes.html">
@@ -127,6 +148,69 @@
         <span class="fx-card-body"><strong>Networking Internals</strong>
         <span>Cách gói tin thật sự di chuyển trên mạng: encapsulation, switch vs router, nội tại TCP và congestion control, BDP, chuỗi phân giải DNS, TLS 1.3, HTTP/1.1 vs 2 vs 3, luồng xử lý URL, NAT/conntrack, BGP/Anycast và L4 DSR vs L7.</span>
         <em>~37 phút đọc</em></span>
+      </a>
+    </div>
+    <h2 class="fx-group">Deep Dive: bên trong hệ thống</h2>
+    <div class="fx-grid">
+      <a class="fx-card" href="container-internals.html">
+        <span class="fx-num">01</span>
+        <span class="fx-card-body"><strong>Container Internals</strong>
+        <span>Giải phẫu cách container vận hành bên trong nhân Linux: namespaces, cgroups v2, OverlayFS, chuỗi runtime OCI và tiến trình PID 1.</span>
+        <em>~21 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="kubernetes-internals.html">
+        <span class="fx-num">02</span>
+        <span class="fx-card-body"><strong>Kubernetes Internals</strong>
+        <span>Giải phẫu cách Kubernetes vận hành bên trong: API server, vòng lặp reconcile, hành trình kubectl apply, Informer, QoS, Operator và điều gì xảy ra khi Control Plane sập.</span>
+        <em>~23 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="linux-networking.html">
+        <span class="fx-num">03</span>
+        <span class="fx-card-body"><strong>Linux Networking Stack</strong>
+        <span>Giải phẫu đường đi của gói tin trong nhân Linux: Netfilter, iptables/nftables, conntrack, veth, bridge, network namespace, Docker/Kubernetes networking, tcpdump và eBPF.</span>
+        <em>~24 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="distributed-systems.html">
+        <span class="fx-num">04</span>
+        <span class="fx-card-body"><strong>Distributed Systems</strong>
+        <span>Những nguyên lý cốt lõi của hệ thống phân tán: chế độ lỗi, retry + jitter, idempotency, quorum, CAP/PACELC, Raft trong etcd, đồng hồ, consistent hashing và cơ chế chống quá tải.</span>
+        <em>~24 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="databases-storage.html">
+        <span class="fx-num">05</span>
+        <span class="fx-card-body"><strong>Databases &amp; Storage</strong>
+        <span>Giải phẫu bên trong cơ sở dữ liệu và hạ tầng lưu trữ: B+tree, EXPLAIN ANALYZE, ACID, MVCC, VACUUM, WAL, replication, PgBouncer, LSM-tree, EBS/EFS/S3, iostat, RAID và PITR.</span>
+        <em>~23 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="sre-practice.html">
+        <span class="fx-num">06</span>
+        <span class="fx-card-body"><strong>SRE in Practice</strong>
+        <span>Vận hành độ tin cậy hệ thống bằng Error Budget, Burn Rate Alert, Incident Response, Blameless Postmortem và Capacity Planning.</span>
+        <em>~22 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="debugging-performance.html">
+        <span class="fx-num">07</span>
+        <span class="fx-card-body"><strong>Debugging &amp; Performance</strong>
+        <span>Phương pháp truy vết sự cố có hệ thống từ triệu chứng người dùng xuống kernel Linux bằng USE/RED, 60-second analysis, strace, perf, Flame Graph và cgroup.</span>
+        <em>~24 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="cloud-architecture.html">
+        <span class="fx-num">08</span>
+        <span class="fx-card-body"><strong>Cloud Architecture</strong>
+        <span>Thiết kế kiến trúc đám mây chịu lỗi, mở rộng và tối ưu chi phí với Multi-AZ, Disaster Recovery, VPC ở quy mô lớn, Multi-Account, IAM nâng cao và FinOps cơ bản.</span>
+        <em>~23 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="supply-chain-security.html">
+        <span class="fx-num">09</span>
+        <span class="fx-card-body"><strong>Supply Chain &amp; Policy</strong>
+        <span>Bảo vệ chuỗi cung ứng phần mềm từ mã nguồn đến cụm Kubernetes bằng SBOM, Trivy, Cosign, SLSA, OIDC, Policy as Code (OPA/Kyverno), Pod Security Standards và Zero Trust.</span>
+        <em>~20 phút đọc</em></span>
+      </a>
+      <a class="fx-card" href="go-for-infra.html">
+        <span class="fx-num">10</span>
+        <span class="fx-card-body"><strong>Go for Infrastructure</strong>
+        <span>Nền tảng Go 1.22+ cho kỹ sư hạ tầng để đọc hiểu mã nguồn Kubernetes và tự viết công cụ CLI, worker pool đồng thời và HTTP service gọn nhẹ.</span>
+        <em>~18 phút đọc</em></span>
       </a>
     </div>
   </div>

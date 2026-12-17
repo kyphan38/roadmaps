@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Distributed Systems | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Distributed Systems" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Deep Dive: bên trong hệ thống</div>
+    <h1 class="ed-h1">Distributed Systems</h1>
+    <p class="ed-lead">Những nguyên lý cốt lõi của hệ thống phân tán: chế độ lỗi, retry + jitter, idempotency, quorum, CAP/PACELC, Raft trong etcd, đồng hồ, consistent hashing và cơ chế chống quá tải.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-cac-che-o-loi-failure-modes-va-co-che-retry-an-toan">2. Các chế độ lỗi (Failure Modes) và cơ chế Retry an toàn</a></li><li><a href="#3-idempotency-va-ngu-nghia-gui-tin-delivery-semantics">3. Idempotency và Ngữ nghĩa gửi tin (Delivery Semantics)</a></li><li><a href="#4-replication-quorum-w-r-n-va-mo-hinh-nhat-quan">4. Replication, Quorum (W + R &amp;gt; N) và Mô hình Nhất quán</a></li><li><a href="#5-inh-ly-cap-va-pacelc">5. Định lý CAP và PACELC</a></li><li><a href="#6-ong-thuan-consensus-voi-thuat-toan-raft-trong-etcd">6. Đồng thuận (Consensus) với thuật toán Raft trong etcd</a></li><li><a href="#7-ong-ho-vat-ly-ntp-va-ong-ho-logic">7. Đồng hồ vật lý, NTP và Đồng hồ Logic</a></li><li><a href="#8-partitioning-sharding-va-consistent-hashing">8. Partitioning (Sharding) và Consistent Hashing</a></li><li><a href="#9-chong-qua-tai-load-shedding-backpressure-va-circuit-breaker">9. Chống quá tải: Load Shedding, Backpressure và Circuit Breaker</a></li><li><a href="#10-con-so-va-quy-tac-can-nho">10. Con số và quy tắc cần nhớ</a></li><li><a href="#11-loi-hay-gap-va-cach-debug">11. Lỗi hay gặp và cách debug</a></li><li><a href="#12-cau-hoi-phong-van-hay-gap">12. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#13-oc-them">13. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Một máy chủ đơn lẻ dù mạnh tới đâu cũng có hai giới hạn vật lý: nó không thể mở rộng vô hạn (scale) và nó có thể chết bất cứ lúc nào (single point of failure). <strong>Hệ thống phân tán (Distributed System)</strong> ghép nhiều máy chủ nối với nhau qua mạng để cùng giải quyết bài toán quy mô lớn và tính sẵn sàng cao (High Availability).</p>
+<p>Nhưng cái giá phải trả là rất lớn: trong một máy đơn, gọi hàm hoặc là chạy xong hoặc là crash cả chương trình; còn trên nhiều máy, mạng ở giữa có thể chậm, mất gói hoặc đứt đôi, tạo ra <strong>lỗi cục bộ (partial failure)</strong> mà bạn không thể biết chắc phía bên kia đã chết hay chỉ đang chậm.</p>
+<p>8 ngộ nhận kinh điển về hệ thống phân tán (<strong>8 Fallacies of Distributed Computing</strong>) tóm gọn những giả định sai lầm mà kỹ sư hay mắc phải:
+1. Mạng luôn đáng tin cậy.
+2. Độ trễ bằng 0.
+3. Băng thông vô hạn.
+4. Mạng luôn an toàn.
+5. Topology không đổi.
+6. Chỉ có một quản trị viên.
+7. Chi phí truyền tải bằng 0.
+8. Mạng là đồng nhất.</p>
+<p>Nếu cần ôn lại TCP/IP và SLO/SLI, hãy xem <a href="networking-internals.html">trang Networking Internals</a> và <a href="observability-sre.html">trang Observability &amp; SRE</a>. Trang này đi sâu vào cơ chế giúp <code>etcd</code>, Kafka hay microservices sống sót khi mạng và máy chủ gặp lỗi.</p>
+<h2 id="2-cac-che-o-loi-failure-modes-va-co-che-retry-an-toan">2. Các chế độ lỗi (Failure Modes) và cơ chế Retry an toàn</h2>
+<p>Trong hệ thống phân tán, lỗi hiếm khi gọn gàng. Có 4 chế độ lỗi thực tế cần phân biệt:
+- <strong>Crash-stop (chết hẳn):</strong> node tắt nguồn hoặc tiến trình crash đột ngột. Đây thực ra là loại lỗi dễ xử lý nhất.
+- <strong>Network partition (chia cắt mạng):</strong> hai nhóm node vẫn sống khỏe nhưng không gửi được gói tin cho nhau, dễ dẫn tới <strong>split-brain</strong> (hai bên cùng tưởng mình là leader).
+- <strong>Slow node (node chậm):</strong> đĩa bị lỗi sector hoặc GC pause kéo dài khiến node mất 15 giây mới trả lời một request đáng lẽ chỉ tốn 10 ms.
+- <strong>Gray failure (lỗi xám):</strong> node vẫn trả <code>200 OK</code> cho healthcheck đơn giản nhưng lại thất bại 30% request thực tế (ví dụ mất kết nối tới một shard DB hoặc lỗi card mạng nhẹ).</p>
+<h3 id="timeouts-exponential-backoff-jitter-va-retry-storms">Timeouts, Exponential Backoff, Jitter và Retry Storms</h3>
+<p>Khi gọi một dịch vụ qua mạng, <strong>không bao giờ được để timeout vô hạn</strong>. Nhưng nếu chỉ đặt timeout ngắn rồi retry ngay lập tức, bạn sẽ gây ra <strong>Retry Storm (bão thử lại)</strong>: dịch vụ đích vừa hơi chậm vì quá tải, hàng nghìn client đồng loạt retry cùng một giây, nhân lưu lượng lên gấp 3 đến 5 lần và đánh sập hoàn toàn dịch vụ đang cố hồi phục.</p>
+<p>Giải pháp chuẩn là <strong>Exponential Backoff kèm Jitter (ngẫu nhiên hóa)</strong> và giới hạn số lần retry (retry budget):</p>
+<pre><code class="language-python">import random
+
+def retry_delays(max_attempts: int = 5, base: float = 0.2, cap: float = 5.0):
+    delays = []
+    for attempt in range(max_attempts):
+        exp_delay = min(cap, base * (2 ** attempt))
+        # Full jitter: chọn ngẫu nhiên trong khoảng [0, exp_delay]
+        jittered = random.uniform(0, exp_delay)
+        delays.append(round(jittered, 3))
+    return delays
+
+random.seed(42)
+print(&quot;Delays (s):&quot;, retry_delays())
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">Delays (s): [0.128, 0.01, 0.22, 0.357, 2.357]
+</code></pre>
+<p><strong>Đọc output:</strong> Thay vì 10,000 client cùng thức dậy đúng các mốc <code>0.2s</code>, <code>0.4s</code>, <code>0.8s</code>, <code>1.6s</code> (hiện tượng thundering herd), <strong>full jitter</strong> rải đều các lần thử lại trên trục thời gian để server đích kịp thở và hồi phục.</p>
+<p><strong>Thử ở nhà:</strong> Chạy đoạn Python trên với <code>python3</code>, thay đổi <code>random.seed</code> vài lần để thấy hai client khác nhau sẽ chọn các khoảng chờ hoàn toàn lệch pha nhau.</p>
+<h2 id="3-idempotency-va-ngu-nghia-gui-tin-delivery-semantics">3. Idempotency và Ngữ nghĩa gửi tin (Delivery Semantics)</h2>
+<p>Khi client gửi yêu cầu thanh toán 100 USD rồi bị <strong>timeout</strong>, client không biết tiền đã bị trừ chưa hay gói tin bị rớt giữa đường. Nếu client retry mù quáng, khách hàng có thể bị trừ tiền hai lần.</p>
+<p>Để retry an toàn, API ghi phải đạt tính <strong>Idempotency (lũy đẳng)</strong>: thực hiện cùng một yêu cầu 1 lần hay 5 lần đều chỉ tạo ra đúng một kết quả duy nhất. Cách làm tiêu chuẩn là dùng <strong>Idempotency Key</strong>:
+1. Client tạo một UUID duy nhất (<code>Idempotency-Key: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d</code>) trước khi gửi request đầu tiên.
+2. Server lưu key này cùng kết quả trong cùng một transaction database với lệnh trừ tiền (ràng buộc <code>UNIQUE</code> trên cột <code>idempotency_key</code>).
+3. Nếu client retry với cùng key đó, server thấy key đã tồn tại và trả về đúng kết quả đã lưu mà không trừ tiền lại.</p>
+<h3 id="3-muc-delivery-semantics-trong-message-queue-rpc">3 mức Delivery Semantics trong Message Queue / RPC</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mức độ</th>
+<th style="text-align: left;">Cơ chế</th>
+<th style="text-align: left;">Hệ quả thực tế</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>At-most-once</strong></td>
+<td style="text-align: left;">Gửi rồi quên (không retry).</td>
+<td style="text-align: left;">Không bao giờ trùng lặp, nhưng có thể <strong>mất tin</strong> khi lỗi mạng. Hợp với log/metric không quan trọng.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>At-least-once</strong></td>
+<td style="text-align: left;">Retry cho đến khi nhận được <code>ACK</code>.</td>
+<td style="text-align: left;">Không mất tin, nhưng có thể <strong>nhận trùng</strong> nếu <code>ACK</code> bị rớt. Đây là mặc định thực tế của hầu hết hệ thống.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Exactly-once</strong></td>
+<td style="text-align: left;">Thực tế là <strong>At-least-once + Idempotent consumer / Deduplication</strong>.</td>
+<td style="text-align: left;">Không mất và không xử lý trùng (chi phí cao hơn vì phải lưu trạng thái đã xử lý trong transaction).</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Thử ở nhà:</strong> Trên một database SQLite cục bộ, tạo bảng <code>payments(id TEXT PRIMARY KEY, amount INT)</code> và chạy <code>INSERT OR IGNORE INTO payments VALUES ('key-1', 100)</code> hai lần liên tiếp để thấy cách khóa chính giúp thao tác trở nên idempotent.</p>
+<h2 id="4-replication-quorum-w-r-n-va-mo-hinh-nhat-quan">4. Replication, Quorum (<code>W + R &gt; N</code>) và Mô hình Nhất quán</h2>
+<p>Để chịu lỗi mất máy và tăng năng lực đọc, dữ liệu được sao chép (replicate) sang nhiều node theo 3 kiến trúc chính:
+1. <strong>Leader-Follower (Primary-Replica):</strong> Mọi lệnh ghi đi qua 1 Leader duy nhất rồi sao chép xuống các Follower (đọc có thể san tải sang Follower). Phổ biến nhất (PostgreSQL, MySQL, etcd).
+2. <strong>Multi-Leader:</strong> Nhiều Leader nhận ghi độc lập (ví dụ mỗi châu lục một Leader). Ghi nhanh nhưng phải giải quyết <strong>xung đột ghi (write conflict)</strong> rất phức tạp.
+3. <strong>Leaderless (Dynamo-style, như Cassandra, DynamoDB):</strong> Client gửi lệnh ghi/đọc song song tới nhiều bản sao (<code>N</code> node) và dùng <strong>Quorum</strong> để đảm bảo đọc được bản mới nhất.</p>
+<h3 id="toan-hoc-quorum-w-r-n">Toán học Quorum: <code>W + R &gt; N</code></h3>
+<p>Giả sử mỗi khóa dữ liệu được lưu trên <code>N</code> bản sao. Mỗi lệnh ghi thành công khi ít nhất <code>W</code> bản sao xác nhận; mỗi lệnh đọc hỏi <code>R</code> bản sao và lấy bản có số phiên bản (version) lớn nhất. Nếu <strong><code>W + R &gt; N</code></strong>, tập <code>W</code> node vừa ghi và tập <code>R</code> node được đọc <strong>bắt buộc phải giao nhau ít nhất 1 node</strong>, nên bạn luôn nhìn thấy dữ liệu mới nhất.</p>
+<p>Ví dụ với <strong><code>N = 3</code></strong>:
+- <code>W = 2, R = 2</code>: <code>2 + 2 = 4 &gt; 3</code>. Chịu được 1 node chết cho cả đọc và ghi, đảm bảo giao nhau.
+- <code>W = 3, R = 1</code>: <code>3 + 1 = 4 &gt; 3</code>. Đọc cực nhanh, nhưng chỉ cần 1 node chết là không ghi được.
+- <code>W = 1, R = 1</code>: <code>1 + 1 = 2 &lt;= 3</code>. Nhanh nhất, chịu được 2 node chết, nhưng có thể đọc phải dữ liệu cũ (eventual consistency).</p>
+<h3 id="cac-mo-hinh-nhat-quan-consistency-models">Các mô hình nhất quán (Consistency Models)</h3>
+<ul>
+<li><strong>Strong Consistency / Linearizability:</strong> Ngay khi lệnh ghi <code>X = 5</code> trả về thành công, mọi lệnh đọc sau đó trên bất kỳ node nào đều chắc chắn thấy <code>5</code> (cảm giác như chỉ có một bản sao duy nhất). Trả giá bằng độ trễ mạng đồng bộ.</li>
+<li><strong>Eventual Consistency:</strong> Nếu ngừng ghi mới, sau một khoảng thời gian (vài mili-giây đến vài giây) mọi bản sao sẽ hội tụ về cùng một giá trị. Ví dụ thực tế: bạn đổi ảnh đại diện trên mạng xã hội, nhưng 1 giây sau tải lại trang từ replica khác vẫn thấy ảnh cũ.</li>
+<li><strong>Read-Your-Writes (Session Consistency):</strong> Người dùng A vừa sửa bài viết sẽ luôn thấy bài mới của chính mình (nhờ định tuyến request của user A vào Leader trong vài giây sau khi ghi), trong khi người dùng B có thể thấy chậm hơn một chút.</li>
+</ul>
+<p><strong>Thử ở nhà:</strong> Tự kiểm tra công thức <code>W + R &gt; N</code> với cụm <code>N = 5</code>: hãy chọn cặp <code>(W, R)</code> tối ưu cho hệ thống đọc nhiều hơn ghi (<code>W = 4, R = 2</code>) và tính xem hệ thống chịu được tối đa bao nhiêu node chết khi ghi (1 node) và khi đọc (3 node).</p>
+<h2 id="5-inh-ly-cap-va-pacelc">5. Định lý CAP và PACELC</h2>
+<p><strong>Định lý CAP</strong> phát biểu rằng trong một hệ thống lưu trữ phân tán, <strong>khi xảy ra chia cắt mạng (Partition - P)</strong>, bạn chỉ được chọn một trong hai:
+- <strong>C (Consistency - Linearizability):</strong> Từ chối phục vụ (trả lỗi) ở nhánh bị cô lập để tránh trả về dữ liệu cũ hoặc gây xung đột. Ví dụ: <code>etcd</code>, ZooKeeper.
+- <strong>A (Availability):</strong> Mọi node không chết vẫn tiếp tục trả lời request, chấp nhận nguy cơ dữ liệu hai nhánh tạm thời lệch nhau. Ví dụ: DNS, Cassandra (cấu hình <code>ONE</code>).</p>
+<p>Sai lầm phổ biến nhất là nghĩ "hệ thống chọn CA và bỏ P". Trên thực tế, <strong>chia cắt mạng (P) là điều không thể tránh khỏi</strong> trong mọi mạng thật, nên bài toán thực sự là <strong>CP hay AP khi có P</strong>.</p>
+<p>Tuy nhiên, phần lớn thời gian mạng <strong>không bị chia cắt</strong>. <strong>Định lý PACELC</strong> bổ sung phần còn thiếu của CAP:
+- <strong>If P (Partition):</strong> chọn giữa <strong>A</strong> (Availability) và <strong>C</strong> (Consistency).
+- <strong>Else (E - khi mạng bình thường):</strong> chọn giữa <strong>L</strong> (Latency - độ trễ thấp) và <strong>C</strong> (Consistency - đồng bộ chặt).</p>
+<p>Ví dụ: <code>etcd</code> là <strong>PC/EC</strong> (luôn ưu tiên nhất quán dù phải chịu trễ đồng bộ), còn DynamoDB/Cassandra mặc định là <strong>PA/EL</strong> (ưu tiên sẵn sàng và độ trễ thấp).</p>
+<p><strong>Thử ở nhà:</strong> Thử phân loại 3 hệ thống quen thuộc bạn đang dùng (PostgreSQL streaming async, <code>etcd</code>, Redis Cluster) vào 4 nhóm của PACELC (<code>PC/EC</code>, <code>PC/EL</code>, <code>PA/EC</code>, <code>PA/EL</code>) và giải thích lý do.</p>
+<h2 id="6-ong-thuan-consensus-voi-thuat-toan-raft-trong-etcd">6. Đồng thuận (Consensus) với thuật toán Raft trong <code>etcd</code></h2>
+<p>Làm sao 3 hoặc 5 máy chủ trên mạng không đáng tin cậy có thể thống nhất tuyệt đối một giá trị duy nhất (như "ai là leader", hay "Pod A chạy trên node nào") mà không bao giờ xảy ra split-brain? Đó là bài toán <strong>Consensus</strong>, và thuật toán phổ biến nhất hiện nay là <strong>Raft</strong> (dùng trong <code>etcd</code>, Consul, CockroachDB).</p>
+<p>Raft chia thời gian thành các nhiệm kỳ gọi là <strong>Term</strong> (số nguyên tăng dần: Term 1, Term 2...) và hoạt động qua hai cơ chế chính:
+1. <strong>Leader Election (Bầu chọn Leader):</strong> Mỗi node ở một trong 3 trạng thái: <code>Leader</code>, <code>Follower</code>, hoặc <code>Candidate</code>. Leader định kỳ gửi heartbeat cho Follower. Nếu một Follower không nhận được heartbeat quá thời gian <strong>election timeout</strong> (chọn ngẫu nhiên, ví dụ 150 đến 300 ms để tránh hòa phiếu), nó tăng Term lên 1, chuyển thành <code>Candidate</code>, tự bầu cho mình và xin phiếu các node khác. Ai nhận được <strong>đa số tuyệt đối (Quorum = <code>floor(N/2) + 1</code>)</strong> trở thành Leader mới.
+2. <strong>Log Replication (Sao chép nhật ký):</strong> Mọi lệnh ghi từ client đều đi tới Leader. Leader ghi vào log của mình ở trạng thái chưa commit, gửi <code>AppendEntries</code> tới các Follower. Ngay khi <strong>đa số (<code>Quorum</code>)</strong> xác nhận đã ghi xuống đĩa, Leader đánh dấu mục đó là <strong>committed</strong>, áp dụng vào state machine và trả về thành công cho client.</p>
+<h3 id="tai-sao-cum-etcd-luon-dung-so-le-3-hoac-5-node">Tại sao cụm <code>etcd</code> luôn dùng số lẻ (3 hoặc 5 node)?</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tổng số node (<code>N</code>)</th>
+<th style="text-align: left;">Quorum cần thiết (<code>floor(N/2) + 1</code>)</th>
+<th style="text-align: left;">Số node chết chịu được (<code>N - Quorum</code>)</th>
+<th style="text-align: left;">Nhận xét</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">Không HA</td>
+</tr>
+<tr>
+<td style="text-align: left;">2</td>
+<td style="text-align: left;">2</td>
+<td style="text-align: left;">0</td>
+<td style="text-align: left;">Tệ hơn 1 node (chết 1 là sập cả cụm)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>3</strong></td>
+<td style="text-align: left;"><strong>2</strong></td>
+<td style="text-align: left;"><strong>1</strong></td>
+<td style="text-align: left;">Chuẩn tối thiểu cho production</td>
+</tr>
+<tr>
+<td style="text-align: left;">4</td>
+<td style="text-align: left;">3</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">Tốn thêm 1 máy nhưng vẫn chỉ chịu được 1 node chết</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>5</strong></td>
+<td style="text-align: left;"><strong>3</strong></td>
+<td style="text-align: left;"><strong>2</strong></td>
+<td style="text-align: left;">Chịu được 1 node bảo trì + 1 node chết bất ngờ</td>
+</tr>
+</tbody>
+</table></div>
+<p>Nếu cụm 5 node có <strong>2 node chết</strong>, vẫn còn 3 node sống (<code>3 &gt;= Quorum 3</code>) nên cụm hoạt động bình thường. Nhưng nếu chết tới 3 node, chỉ còn 2 node (<code>2 &lt; 3</code>), cụm mất quorum và tự động chuyển sang từ chối ghi để bảo vệ tính nhất quán (CP).</p>
+<p>Đọc trạng thái thực tế của một cụm <code>etcd</code> 3 node:</p>
+<pre><code class="language-bash">etcdctl endpoint status --cluster -w table
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">+-----------------------+------------------+---------+---------+-----------+------------+-----------+------------+--------------------+--------+
+|       ENDPOINT        |        ID        | VERSION | DB SIZE | IS LEADER | IS LEARNER | RAFT TERM | RAFT INDEX | RAFT APPLIED INDEX | ERRORS |
++-----------------------+------------------+---------+---------+-----------+------------+-----------+------------+--------------------+--------+
+| https://10.0.1.1:2379 | 8e9e05c52164694d |  3.5.15 |   42 MB |      true |      false |         7 |     184220 |             184220 |        |
+| https://10.0.1.2:2379 | 91bc3c398fb3c146 |  3.5.15 |   42 MB |     false |      false |         7 |     184220 |             184220 |        |
+| https://10.0.1.3:2379 | fd422379fda50e48 |  3.5.15 |   42 MB |     false |      false |         7 |     184220 |             184220 |        |
++-----------------------+------------------+---------+---------+-----------+------------+-----------+------------+--------------------+--------+
+</code></pre>
+<p><strong>Đọc output:</strong> Cả 3 node ở <code>RAFT TERM = 7</code>, node <code>10.0.1.1</code> là <code>IS LEADER = true</code>, <code>RAFT INDEX</code> khớp <code>RAFT APPLIED INDEX</code> (<code>184220</code>) nên hai Follower không có độ trễ. Nếu <code>RAFT TERM</code> tăng liên tục, cụm đang bị mất ổn định mạng hoặc đĩa fsync quá chậm.</p>
+<p>Xem minh họa tương tác từng bước tại <a href="https://thesecretlivesofdata.com/raft/" target="_blank" rel="noopener">thesecretlivesofdata.com/raft</a> và trang tổng hợp <a href="https://raft.github.io/" target="_blank" rel="noopener">raft.github.io</a>.</p>
+<p><strong>Thử ở nhà:</strong> Mở <a href="https://thesecretlivesofdata.com/raft/" target="_blank" rel="noopener">thesecretlivesofdata.com/raft</a> và thử kịch bản chia cắt mạng (network partition) để thấy nhóm thiểu số không thể commit dữ liệu.</p>
+<h2 id="7-ong-ho-vat-ly-ntp-va-ong-ho-logic">7. Đồng hồ vật lý, NTP và Đồng hồ Logic</h2>
+<p>Trong máy tính có hai loại đồng hồ bạn tuyệt đối không được nhầm lẫn:
+- <strong>Wall-clock (Time-of-day clock, ví dụ <code>CLOCK_REALTIME</code>):</strong> cho biết ngày giờ hiện tại (UTC). Đồng hồ này đồng bộ với <strong>NTP (Network Time Protocol)</strong> nên có thể <strong>nhảy cóc về phía trước hoặc nhảy lùi về quá khứ</strong> nếu máy bị lệch giờ.
+- <strong>Monotonic clock (ví dụ <code>CLOCK_MONOTONIC</code>):</strong> đếm số giây/nano-giây trôi qua từ lúc khởi động, <strong>chỉ tăng đều và không bao giờ nhảy lùi</strong>. Luôn dùng monotonic clock để đo thời gian chạy (duration) và tính timeout; dùng wall-clock để đo timeout có thể làm phép trừ ra số âm hoặc timeout sai!</p>
+<h3 id="tai-sao-last-write-wins-lww-bang-timestamp-de-lam-mat-du-lieu">Tại sao "Last Write Wins" (LWW) bằng timestamp dễ làm mất dữ liệu?</h3>
+<p>Ngay cả khi chạy NTP tốt, đồng hồ giữa hai máy chủ vẫn có thể lệch nhau (<strong>clock skew</strong>) vài mili-giây đến vài chục mili-giây. Giả sử máy A chạy nhanh hơn máy B đúng <code>15 ms</code>:
+1. User 1 ghi <code>X = "A"</code> tại máy A lúc <code>10:00:00.020</code> (giờ thật là <code>.005</code>).
+2. 5 ms sau (giờ thật <code>.010</code>), User 2 ghi <code>X = "B"</code> tại máy B lúc <code>10:00:00.010</code>.
+3. Nếu hệ thống giải quyết xung đột theo quy tắc <strong>Last Write Wins</strong> dựa trên timestamp gắn ở client/node, nó thấy <code>.020 &gt; .010</code> nên giữ <code>"A"</code> và <strong>âm thầm vứt bỏ lệnh ghi mới hơn <code>"B"</code></strong>.</p>
+<p>Để xác định thứ tự nhân quả (happens-before) mà không phụ thuộc đồng hồ vật lý, hệ thống phân tán dùng <strong>Logical Clocks (Đồng hồ logic)</strong>:
+- <strong>Lamport Clock:</strong> mỗi node giữ một bộ đếm số nguyên; mỗi sự kiện nội bộ tăng lên 1, khi nhận tin nhắn kèm timestamp <code>T</code> thì cập nhật <code>local = max(local, T) + 1</code>.
+- <strong>Vector Clock:</strong> lưu một mảng bộ đếm cho từng node, giúp phân biệt được hai sự kiện cái nào xảy ra trước cái nào, hay chúng xảy ra <strong>đồng thời (concurrent)</strong> để báo xung đột.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>chronyc tracking</code> (hoặc <code>timedatectl timesync-status</code>) trên máy Linux để xem độ lệch đồng hồ (<code>System time</code>) hiện tại so với máy chủ NTP.</p>
+<h2 id="8-partitioning-sharding-va-consistent-hashing">8. Partitioning (Sharding) và Consistent Hashing</h2>
+<p>Khi dữ liệu vượt quá dung lượng RAM/đĩa của một máy chủ, bạn phải chia nhỏ dữ liệu ra nhiều node (<strong>Sharding / Partitioning</strong>). Cách đơn giản nhất là <code>node = hash(key) % N</code>. Nhưng cách này có một thảm họa: khi cụm mở rộng từ <code>N = 3</code> lên <code>N = 4</code>, gần như <strong>toàn bộ khóa bị đổi vị trí</strong> (ví dụ <code>hash % 3</code> khác <code>hash % 4</code> ở 75% trường hợp), gây bão di chuyển dữ liệu hoặc cache miss toàn diện.</p>
+<p><strong>Consistent Hashing (Băm nhất quán)</strong> giải quyết bài toán này bằng cách ánh xạ cả <strong>node</strong> và <strong>key</strong> lên cùng một vòng tròn số (Hash Ring, ví dụ từ <code>0</code> đến <code>2^32 - 1</code>). Một key được lưu ở node đầu tiên gặp phải khi đi theo chiều kim đồng hồ trên vòng tròn.</p>
+<pre><code class="language-text">                 0 / 360
+             (Node A: 30)
+           /              \
+  key3(320)                key1(45) -&gt; về Node B
+         |                  |
+   (Node C: 260)      (Node B: 140)
+           \              /
+             key2(190) -&gt; về Node C
+</code></pre>
+<p><strong>Ví dụ (vòng 0..359):</strong>
+- 3 node đặt tại <code>Node A = 30</code>, <code>Node B = 140</code>, <code>Node C = 260</code>.
+- <code>key1 (45)</code> -&gt; <code>Node B (140)</code>; <code>key2 (190)</code> -&gt; <code>Node C (260)</code>; <code>key3 (320)</code> -&gt; <code>Node A (30)</code>.
+- Thêm <strong><code>Node D (210)</code></strong>: chỉ key trong đoạn <code>(140, 210]</code> (như <code>key2</code>) chuyển từ <code>Node C</code> sang <code>Node D</code>; <code>key1</code>, <code>key3</code> đứng yên. Trung bình chỉ <strong><code>1/N</code></strong> dữ liệu di chuyển.
+- Thực tế mỗi node vật lý được gán nhiều <strong>Virtual Nodes (vnodes)</strong> rải đều trên vòng tròn để cân tải.</p>
+<p><strong>Thử ở nhà:</strong> Viết 15 dòng Python dùng <code>hashlib.md5</code> và <code>bisect</code> để mô phỏng 1,000 key trên 3 node rồi thêm node thứ 4, đếm tỷ lệ key phải đổi node với <code>hash % N</code> (~75%) so với Consistent Hashing (~25%).</p>
+<h2 id="9-chong-qua-tai-load-shedding-backpressure-va-circuit-breaker">9. Chống quá tải: Load Shedding, Backpressure và Circuit Breaker</h2>
+<p>Một lỗi nhỏ ở một dịch vụ hạ nguồn (downstream) có thể lan ngược lên đánh sập toàn bộ hệ thống (<strong>cascading failure</strong>). Ba cơ chế bảo vệ cốt lõi là:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Cơ chế</th>
+<th style="text-align: left;">Vị trí áp dụng</th>
+<th style="text-align: left;">Cách hoạt động</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Backpressure</strong></td>
+<td style="text-align: left;">Giữa Producer và Consumer</td>
+<td style="text-align: left;">Khi hàng đợi/consumer đầy, nó báo hiệu cho producer giảm tốc độ gửi (ví dụ TCP window = 0, HTTP/2 flow control, bounded queue) thay vì để tràn RAM.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Load Shedding</strong></td>
+<td style="text-align: left;">Tại Server (Upstream nhận tải)</td>
+<td style="text-align: left;">Khi hàng đợi quá dài hoặc CPU quá tải, server chủ động từ chối sớm request ưu tiên thấp (trả nhanh <code>503 Service Unavailable</code> hoặc <code>429 Too Many Requests</code>) để bảo vệ phần tải còn lại vẫn chạy mượt.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Circuit Breaker</strong></td>
+<td style="text-align: left;">Tại Client gọi Downstream</td>
+<td style="text-align: left;">Giống cầu dao điện gồm 3 trạng thái: <code>Closed</code> (chạy bình thường) -&gt; khi tỷ lệ lỗi vượt ngưỡng chuyển sang <code>Open</code> (trả lỗi ngay lập tức không gọi mạng để downstream hồi phục) -&gt; sau timeout chuyển sang <code>Half-Open</code> (thả vài request thăm dò, nếu thành công mới đóng lại <code>Closed</code>).</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Thử ở nhà:</strong> Quan sát cấu hình <code>outlierDetection</code> (Circuit Breaker của Envoy/Istio) hoặc <code>limit_req</code> (Load Shedding của Nginx) trong tài liệu chính thức để thấy các tham số thực tế như <code>consecutive5xxErrors</code> và <code>baseEjectionTime</code>.</p>
+<h2 id="10-con-so-va-quy-tac-can-nho">10. Con số và quy tắc cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Giá trị / Công thức</th>
+<th style="text-align: left;">Ý nghĩa</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Quorum Raft (<code>N</code> node)</td>
+<td style="text-align: left;"><code>floor(N/2) + 1</code></td>
+<td style="text-align: left;">3 node chịu mất 1; 5 node chịu mất 2; không dùng cụm 2 hoặc 4 node</td>
+</tr>
+<tr>
+<td style="text-align: left;">Quorum đọc/ghi Leaderless</td>
+<td style="text-align: left;"><code>W + R &gt; N</code></td>
+<td style="text-align: left;">Đảm bảo tập đọc và tập ghi giao nhau ít nhất 1 node</td>
+</tr>
+<tr>
+<td style="text-align: left;">Tỷ lệ di chuyển khóa Consistent Hashing</td>
+<td style="text-align: left;"><code>~1/N</code></td>
+<td style="text-align: left;">So với <code>~(N-1)/N</code> của phép chia lấy dư <code>hash % N</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Thời gian bầu cử <code>etcd</code> mặc định</td>
+<td style="text-align: left;">Heartbeat <code>100 ms</code>, Election timeout <code>1000 ms</code></td>
+<td style="text-align: left;">Đĩa fsync chậm hơn <code>100 ms</code> dễ gây mất leader</td>
+</tr>
+<tr>
+<td style="text-align: left;">Clock skew NTP thông thường</td>
+<td style="text-align: left;"><code>1 ms</code> đến vài chục <code>ms</code></td>
+<td style="text-align: left;">Đủ lớn để phá hỏng thứ tự Last Write Wins</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="11-loi-hay-gap-va-cach-debug">11. Lỗi hay gặp và cách debug</h2>
+<h3 id="1-cum-etcd-lien-tuc-mat-leader-leader-changed-va-api-cham">1. Cụm <code>etcd</code> liên tục mất Leader (<code>leader changed</code>) và API chậm</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Log <code>etcd</code> xuất hiện <code>failed to send out heartbeat on time</code>, <code>took too long</code> hoặc <code>RAFT TERM</code> tăng liên tục.</li>
+<li><strong>Kiểm tra:</strong> <code>etcdctl endpoint status --cluster -w table</code> và đo tốc độ <code>fsync</code> đĩa bằng <code>fio</code> (metric <code>etcd_disk_wal_fsync_duration_seconds</code>).</li>
+<li><strong>Ý nghĩa:</strong> Raft yêu cầu ghi WAL xuống đĩa cứng (<code>fsync</code>) trước khi trả lời. Nếu đặt <code>etcd</code> trên ổ HDD chậm hoặc ổ đĩa mạng chia sẻ bị nghẽn IOPS, heartbeat bị trễ quá election timeout và kích hoạt bầu cử liên tục.</li>
+</ul>
+<h3 id="2-hieu-ung-domino-cascading-failure-khi-mot-microservice-cham">2. Hiệu ứng Domino (Cascading Failure) khi một microservice chậm</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Một dịch vụ phụ chậm 5 giây, kéo theo toàn bộ API Gateway cạn thread pool và trả về <code>504 Gateway Timeout</code>.</li>
+<li><strong>Kiểm tra:</strong> Xem biểu đồ request rate nội bộ (có tăng đột biến gấp 3 đến 5 lần do retry storm không?) và trạng thái thread/connection pool của upstream.</li>
+<li><strong>Xử lý:</strong> Đặt timeout chặt, bật Exponential Backoff + Jitter, giới hạn retry budget và gắn Circuit Breaker.</li>
+</ul>
+<h3 id="3-du-lieu-bi-tru-tien-hoac-tao-on-hang-hai-lan">3. Dữ liệu bị trừ tiền hoặc tạo đơn hàng hai lần</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Xuất hiện 2 giao dịch giống hệt nhau cách nhau vài giây đúng lúc mạng chập chờn.</li>
+<li><strong>Kiểm tra:</strong> Đối chiếu log API gateway xem client có retry sau lỗi <code>504</code> hoặc <code>connection reset</code> không.</li>
+<li><strong>Xử lý:</strong> Bắt buộc dùng <code>Idempotency-Key</code> với ràng buộc <code>UNIQUE</code> trong database cho mọi thao tác tạo/ghi tiền.</li>
+</ul>
+<h2 id="12-cau-hoi-phong-van-hay-gap">12. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-why-do-retries-need-exponential-backoff-and-jitter">Q: Why do retries need exponential backoff and jitter?</h3>
+<p>Nếu không có backoff và jitter, hàng nghìn client bị lỗi sẽ đồng loạt retry vào cùng một thời điểm, tạo ra retry storm nhân tải lên gấp nhiều lần và đánh sập hoàn toàn dịch vụ đang quá tải. Exponential backoff giãn khoảng cách thử lại, còn jitter phân tán thời điểm gọi ra ngẫu nhiên.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Without backoff and jitter, thousands of failing clients retry in lockstep, creating a retry storm that amplifies load on an already struggling service. Exponential backoff slows down the retry rate, and random jitter spreads retries across time so the downstream service can recover.</p>
+</blockquote>
+<h3 id="q-how-do-you-achieve-exactly-once-processing-in-practice">Q: How do you achieve "exactly-once" processing in practice?</h3>
+<p>Trong hệ thống mạng không đáng tin cậy, tầng truyền tải hầu như chỉ đạt at-least-once. "Exactly-once" thực chất đạt được bằng cách kết hợp giao hàng at-least-once với xử lý <strong>idempotent</strong> ở phía nhận (dùng Idempotency Key lưu kèm trong cùng transaction DB để khử trùng lặp).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> True exactly-once delivery over an unreliable network is impractical on its own. In practice, you achieve effectively-once processing by pairing at-least-once delivery with an idempotent consumer that deduplicates requests using an idempotency key stored inside the same database transaction.</p>
+</blockquote>
+<h3 id="q-explain-the-quorum-formula-w-r-n-with-a-concrete-example">Q: Explain the quorum formula <code>W + R &gt; N</code> with a concrete example.</h3>
+<p>Với <code>N</code> bản sao, nếu mỗi lần ghi cần <code>W</code> xác nhận và mỗi lần đọc hỏi <code>R</code> node sao cho <code>W + R &gt; N</code>, tập đọc và tập ghi chắc chắn giao nhau ít nhất 1 node nên luôn thấy bản ghi mới nhất theo số phiên bản. Ví dụ với <code>N = 3</code>, chọn <code>W = 2, R = 2</code> vừa đảm bảo giao nhau vừa chịu được 1 node chết.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> With <code>N</code> replicas, choosing write quorum <code>W</code> and read quorum <code>R</code> such that <code>W + R &gt; N</code> guarantees that the read set and write set overlap by at least one node. For example, with <code>N = 3</code>, <code>W = 2</code>, and <code>R = 2</code>, every read sees at least one up-to-date replica while still tolerating one node failure.</p>
+</blockquote>
+<h3 id="q-explain-cap-theorem-and-how-pacelc-extends-it">Q: Explain CAP theorem and how PACELC extends it.</h3>
+<p>CAP nói rằng khi xảy ra chia cắt mạng (P), hệ thống phải chọn giữa Nhất quán mạnh (C) hoặc Sẵn sàng (A). PACELC mở rộng thêm: khi mạng bình thường (không có P), hệ thống vẫn phải đánh đổi giữa Độ trễ thấp (L) và Nhất quán mạnh (C).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The CAP theorem states that during a network partition (P), a distributed system must choose between strong consistency (C) and availability (A). PACELC extends this by noting that even when there is no partition (E), you still trade off between low latency (L) and consistency (C).</p>
+</blockquote>
+<h3 id="q-why-do-raft-clusters-like-etcd-use-3-or-5-nodes-instead-of-2-or-4">Q: Why do Raft clusters like <code>etcd</code> use 3 or 5 nodes instead of 2 or 4?</h3>
+<p>Raft cần đa số tuyệt đối <code>floor(N/2) + 1</code>. Cụm 2 node không chịu được node nào chết (tệ hơn 1 node), cụm 4 node cần 3 phiếu nên vẫn chỉ chịu được 1 node chết giống cụm 3 node nhưng lại tăng chi phí và độ trễ đồng bộ. Cụm 5 node cần 3 phiếu nên chịu được tối đa 2 node chết.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Raft requires a strict majority (<code>floor(N/2) + 1</code>) to make progress. A 2-node cluster cannot tolerate any failure, and a 4-node cluster still only tolerates 1 failure just like a 3-node cluster while adding extra replication overhead. Odd sizes like 3 (tolerates 1 failure) or 5 (tolerates 2 failures) maximize fault tolerance per node.</p>
+</blockquote>
+<h3 id="q-why-is-wall-clock-time-unsafe-for-measuring-timeouts-and-ordering-events-across-machines">Q: Why is wall-clock time unsafe for measuring timeouts and ordering events across machines?</h3>
+<p>Wall-clock có thể nhảy tiến hoặc nhảy lùi khi NTP đồng bộ giờ, nên đo timeout phải dùng monotonic clock. Giữa các máy khác nhau luôn có clock skew vài mili-giây, nên dựa vào wall-clock để phân xử Last Write Wins có thể âm thầm xóa mất dữ liệu mới hơn.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Wall-clock time can jump forward or backward during NTP adjustments, so timeouts and durations must use a monotonic clock. Across machines, NTP still leaves milliseconds of clock skew, which means relying on wall-clock timestamps for Last Write Wins can silently drop newer writes.</p>
+</blockquote>
+<h3 id="q-how-does-consistent-hashing-solve-the-reshuffling-problem-of-hashkey-n">Q: How does consistent hashing solve the reshuffling problem of <code>hash(key) % N</code>?</h3>
+<p>Với <code>hash(key) % N</code>, thêm 1 node làm đổi vị trí gần như toàn bộ key. Consistent hashing đặt cả node (kèm virtual nodes) và key lên cùng một vòng tròn băm; khi thêm hoặc bớt 1 node, trung bình chỉ có khoảng <code>1/N</code> số key nằm ở đoạn kế cận bị di chuyển.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> With <code>hash(key) % N</code>, adding or removing a node remaps almost every key. Consistent hashing maps both nodes (using virtual nodes for balance) and keys onto a hash ring, so adding or removing a node only moves roughly <code>1/N</code> of the keys belonging to its adjacent range.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-a-circuit-breaker-load-shedding-and-backpressure">Q: What is the difference between a Circuit Breaker, Load Shedding, and Backpressure?</h3>
+<p>Backpressure truyền tín hiệu làm chậm ngược về phía gửi khi hàng đợi đầy. Load Shedding là server chủ động vứt bỏ sớm request ưu tiên thấp khi quá tải để tự cứu mình. Circuit Breaker nằm ở phía client, tự động ngắt gọi mạng sang downstream đang lỗi nặng để tránh chờ timeout và giúp downstream hồi phục.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Backpressure signals upstream producers to slow down when downstream buffers fill up. Load shedding drops excess or low-priority requests early at the server to protect healthy traffic. A circuit breaker sits on the client side and trips open when a downstream service fails repeatedly, failing fast instead of piling up timeouts.</p>
+</blockquote>
+<h2 id="13-oc-them">13. Đọc thêm</h2>
+<ul>
+<li><a href="https://dataintensive.net/" target="_blank" rel="noopener">Designing Data-Intensive Applications (DDIA) - Martin Kleppmann</a>: sách nền tảng tốt nhất về hệ thống phân tán; đọc đặc biệt Chương 5 (Replication), Chương 6 (Partitioning), Chương 8 (The Trouble with Distributed Systems) và Chương 9 (Consistency and Consensus).</li>
+<li><a href="https://thesecretlivesofdata.com/raft/" target="_blank" rel="noopener">The Secret Lives of Data: Raft Visualization</a>: minh họa tương tác từng bước về bầu cử Leader, sao chép log và chia cắt mạng trong Raft.</li>
+<li><a href="https://raft.github.io/" target="_blank" rel="noopener">Raft Consensus Algorithm (raft.github.io)</a>: trang chính thức chứa bài báo Raft dễ đọc và các bản triển khai mẫu.</li>
+<li><a href="https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/" target="_blank" rel="noopener">AWS Builders' Library: Timeouts, Retries, and Backoff with Jitter</a>: bài phân tích sâu thực chiến về bão retry và cách thiết kế backoff.</li>
+<li><a href="https://etcd.io/docs/latest/op-guide/" target="_blank" rel="noopener">etcd Official Docs: Operations &amp; Tuning</a>: hướng dẫn vận hành cụm Raft <code>etcd</code> trong production.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="linux-networking.html">&larr; Linux Networking Stack</a><a class="fx-nav-next" href="databases-storage.html">Databases &amp; Storage &rarr;</a></nav>
+  </div>
+</body>
+</html>

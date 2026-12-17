@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Container Internals | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Container Internals" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Deep Dive: bên trong hệ thống</div>
+    <h1 class="ed-h1">Container Internals</h1>
+    <p class="ed-lead">Giải phẫu cách container vận hành bên trong nhân Linux: namespaces, cgroups v2, OverlayFS, chuỗi runtime OCI và tiến trình PID 1.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-7-loai-linux-namespaces-co-lap-goc-nhin">2. 7 loại Linux Namespaces: Cô lập góc nhìn</a></li><li><a href="#3-cgroups-v2-gioi-han-cpu-va-ram-duoi-nen">3. Cgroups v2: Giới hạn CPU và RAM dưới nền</a></li><li><a href="#4-overlayfs-image-layers-va-copy-up">4. OverlayFS, Image Layers và Copy-up</a></li><li><a href="#5-chroot-va-pivot_root">5. chroot và pivot_root</a></li><li><a href="#6-capabilities-seccomp-va-rootless">6. Capabilities, Seccomp và Rootless</a></li><li><a href="#7-chuoi-runtime-chuan-oci-va-cri">7. Chuỗi Runtime, chuẩn OCI và CRI</a></li><li><a href="#8-pid-1-trong-container-tin-hieu-va-zombie">8. PID 1 trong container: Tín hiệu và Zombie</a></li><li><a href="#9-tu-dung-mini-container-trong-60-dong-go">9. Tự dựng mini container trong ~60 dòng Go</a></li><li><a href="#10-con-so-va-mac-inh-can-nho">10. Con số và mặc định cần nhớ</a></li><li><a href="#11-loi-hay-gap-va-cach-debug">11. Lỗi hay gặp và cách debug</a></li><li><a href="#12-cau-hoi-phong-van-hay-gap">12. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#13-oc-them">13. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Trong nhân Linux (Linux kernel) <strong>không hề có khái niệm "container"</strong>. Container chỉ là một tiến trình (process) bình thường chạy trên máy host và dùng chung nhân Linux với mọi tiến trình khác.</p>
+<p>Tiến trình đó khác tiến trình thường nhờ ba lớp cơ chế của nhân Linux:
+1. <strong>Namespaces:</strong> giới hạn những gì tiến trình <em>nhìn thấy</em> (PID, mạng, cây thư mục, hostname).
+2. <strong>Cgroups v2:</strong> giới hạn lượng tài nguyên tiến trình <em>được dùng</em> (CPU, RAM, I/O, số tiến trình).
+3. <strong>Filesystem và bảo mật:</strong> OverlayFS ghép các lớp ảnh (image layer), <code>pivot_root</code> khóa thư mục gốc, cùng Capabilities và Seccomp giới hạn quyền gọi system call.</p>
+<p>Hãy tưởng tượng một sàn văn phòng lớn (máy host). Máy ảo (VM) giống như xây nhiều ngôi nhà riêng biệt có móng và đường điện riêng (hypervisor + guest OS). Container giống như ngăn sàn văn phòng thành nhiều phòng bằng vách kính mờ (namespaces), lắp đồng hồ điện nước riêng (cgroups) và phát thẻ từ chỉ mở đúng cửa phòng đó (capabilities + seccomp).</p>
+<pre><code class="language-text">+---------------------------------------------------------------+
+|                       Linux Host Kernel                       |
+|  [ Namespaces ]   [ Cgroups v2 ]   [ OverlayFS + Seccomp ]    |
++------------------------------+--------------------------------+
+                               |
+             +-----------------+-----------------+
+             v                                   v
+   Container A (host PID 4120)         Container B (host PID 4388)
+   - Thấy mình là PID 1                - Thấy mình là PID 1
+   - memory.max = 256 MiB              - memory.max = 512 MiB
+   - Rootfs riêng (OverlayFS)          - Rootfs riêng (OverlayFS)
+</code></pre>
+<p>Nếu bạn cần ôn lại cách dùng Docker, tiến trình Linux và system call, hãy xem trước <a href="docker.html">trang Docker</a>, <a href="operating-systems.html">trang Operating Systems</a> và <a href="linux.html">trang Linux</a>. Trang này đi sâu vào bên trong nhân để bạn hiểu rõ nguyên lý và tự truy vết sự cố.</p>
+<h2 id="2-7-loai-linux-namespaces-co-lap-goc-nhin">2. 7 loại Linux Namespaces: Cô lập góc nhìn</h2>
+<p>Khi tạo tiến trình mới bằng system call <code>clone()</code>, runtime truyền các cờ (flag) như <code>CLONE_NEWPID</code> hay <code>CLONE_NEWNET</code> để đưa tiến trình con vào namespace mới. Có 7 namespace cốt lõi cho container (Linux 5.6 thêm <code>time</code> namespace cho đồng hồ riêng):</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Namespace</th>
+<th style="text-align: left;">Cờ <code>clone()</code></th>
+<th style="text-align: left;">Tài nguyên được cô lập</th>
+<th style="text-align: left;">Tác dụng trong container</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>mnt</code></td>
+<td style="text-align: left;"><code>CLONE_NEWNS</code></td>
+<td style="text-align: left;">Điểm mount (mount point)</td>
+<td style="text-align: left;">Cây thư mục <code>/</code> riêng</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pid</code></td>
+<td style="text-align: left;"><code>CLONE_NEWPID</code></td>
+<td style="text-align: left;">Bảng Process ID</td>
+<td style="text-align: left;">Tiến trình đầu tiên là PID 1</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>net</code></td>
+<td style="text-align: left;"><code>CLONE_NEWNET</code></td>
+<td style="text-align: left;">NIC, IP, route, port, iptables</td>
+<td style="text-align: left;">IP riêng, mở port 80 riêng</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>uts</code></td>
+<td style="text-align: left;"><code>CLONE_NEWUTS</code></td>
+<td style="text-align: left;">Hostname và domain name</td>
+<td style="text-align: left;">Hostname riêng</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ipc</code></td>
+<td style="text-align: left;"><code>CLONE_NEWIPC</code></td>
+<td style="text-align: left;">Shared memory, message queue</td>
+<td style="text-align: left;">Không đọc trộm bộ nhớ chia sẻ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>user</code></td>
+<td style="text-align: left;"><code>CLONE_NEWUSER</code></td>
+<td style="text-align: left;">Ánh xạ UID và GID</td>
+<td style="text-align: left;"><code>root</code> trong container là user thường trên host</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cgroup</code></td>
+<td style="text-align: left;"><code>CLONE_NEWCGROUP</code></td>
+<td style="text-align: left;">Góc nhìn <code>/sys/fs/cgroup</code></td>
+<td style="text-align: left;">Chỉ thấy nhánh cgroup của mình</td>
+</tr>
+</tbody>
+</table></div>
+<p>Mỗi namespace có một số inode duy nhất hiển thị tại <code>/proc/&lt;pid&gt;/ns/</code>. Hai tiến trình có cùng số inode ở một loại namespace nghĩa là đang dùng chung namespace đó.</p>
+<p>Ví dụ tạo một shell trong <code>pid</code>, <code>uts</code>, <code>mnt</code> namespace mới bằng <code>unshare</code>:</p>
+<pre><code class="language-bash">sudo unshare --pid --fork --mount-proc --uts bash
+hostname mini-box &amp;&amp; hostname
+ps aux
+</code></pre>
+<p>Output bên trong namespace mới:</p>
+<pre><code class="language-text">mini-box
+USER  PID %CPU %MEM   VSZ  RSS TTY   STAT TIME COMMAND
+root    1  0.0  0.1  8560 4120 pts/0 S    0:00 bash
+root    6  0.0  0.0 10068 3380 pts/0 R+   0:00 ps aux
+</code></pre>
+<p>Từ terminal khác trên máy host, kiểm tra tiến trình <code>bash</code> (giả sử PID trên host là <code>18422</code>):</p>
+<pre><code class="language-bash">sudo ls -l /proc/18422/ns/
+sudo lsns -p 18422
+</code></pre>
+<p>Output trên host:</p>
+<pre><code class="language-text">lrwxrwxrwx 1 root root 0 Dec 17 10:15 cgroup -&gt; 'cgroup:[4026531835]'
+lrwxrwxrwx 1 root root 0 Dec 17 10:15 mnt -&gt; 'mnt:[4026532510]'
+lrwxrwxrwx 1 root root 0 Dec 17 10:15 net -&gt; 'net:[4026531840]'
+lrwxrwxrwx 1 root root 0 Dec 17 10:15 pid -&gt; 'pid:[4026532512]'
+lrwxrwxrwx 1 root root 0 Dec 17 10:15 uts -&gt; 'uts:[4026532511]'
+
+        NS TYPE   NPROCS   PID USER COMMAND
+4026531835 cgroup    118     1 root /sbin/init
+4026531840 net       118     1 root /sbin/init
+4026532510 mnt         1 18422 root bash
+4026532511 uts         1 18422 root bash
+4026532512 pid         1 18422 root bash
+</code></pre>
+<p><strong>Đọc output:</strong> <code>bash</code> thấy mình là PID 1 với hostname <code>mini-box</code>, nhưng host thấy nó là PID <code>18422</code>. Các inode của <code>mnt</code>, <code>uts</code>, <code>pid</code> tách riêng khỏi <code>/sbin/init</code>, còn <code>net</code> và <code>cgroup</code> vẫn dùng chung với host. Cờ <code>--mount-proc</code> gắn lại <code>/proc</code> mới; thiếu cờ này, <code>ps</code> sẽ vẫn đọc <code>/proc</code> của host.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>sudo unshare --uts --pid --fork --mount-proc bash</code>, đổi hostname rồi chạy <code>ps aux</code>. Ở terminal thứ hai chạy <code>sudo lsns -t pid</code> để thấy hai <code>pid</code> namespace song song. Gõ <code>exit</code> để thoát.</p>
+<h2 id="3-cgroups-v2-gioi-han-cpu-va-ram-duoi-nen">3. Cgroups v2: Giới hạn CPU và RAM dưới nền</h2>
+<p>Namespaces chỉ ẩn tài nguyên, không ngăn tiến trình ăn hết RAM/CPU host. Linux hiện đại (Ubuntu 22.04+, RHEL 9+, Kubernetes 1.25+) dùng <strong>cgroup v2</strong> với một cây phân cấp duy nhất tại <code>/sys/fs/cgroup</code>.</p>
+<p>Khi bạn chạy:</p>
+<pre><code class="language-bash">docker run -d --name demo-mem --memory 256m --cpus 0.5 alpine sleep 3600
+</code></pre>
+<p>Runtime tạo một thư mục cgroup v2 cho container, ghi PID của container vào <code>cgroup.procs</code> và ghi hạn mức vào các file điều khiển:</p>
+<pre><code class="language-bash">CID=$(docker inspect -f '{{.Id}}' demo-mem)
+CG=&quot;/sys/fs/cgroup/system.slice/docker-${CID}.scope&quot;
+cat &quot;$CG/cgroup.procs&quot; &quot;$CG/memory.max&quot; &quot;$CG/cpu.max&quot;
+grep -E '^(oom|oom_kill) ' &quot;$CG/memory.events&quot;
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">19204
+268435456
+50000 100000
+oom 0
+oom_kill 0
+</code></pre>
+<p><strong>Đọc output:</strong>
+- <code>cgroup.procs</code> chứa <code>19204</code> (PID trên host của <code>sleep</code>). Mọi tiến trình con sinh ra tự động kế thừa cgroup này.
+- <code>memory.max</code> là <code>268435456</code> byte (<code>256 MiB</code>). Khi tiến trình vượt ngưỡng và nhân không thu hồi kịp page cache, cgroup OOM killer giết tiến trình (exit code <code>137</code> = <code>128 + 9</code>), tăng <code>oom_kill</code> trong <code>memory.events</code>. Ngưỡng mềm <code>memory.high</code> giúp nhân ép thu hồi bộ nhớ và làm chậm tiến trình trước khi chạm ngưỡng cứng <code>memory.max</code>.
+- <code>cpu.max</code> là <code>50000 100000</code> (<code>&lt;quota&gt; &lt;period&gt;</code> theo microsecond): tiến trình được chạy tối đa <code>50 ms</code> trong mỗi chu kỳ <code>100 ms</code> (<code>0.5</code> CPU). Hết quota sớm thì bị nhân tạm dừng (<strong>CFS throttling</strong>) đến chu kỳ sau, ghi nhận trong <code>cpu.stat</code> (<code>nr_throttled</code>).</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>docker run --rm --memory 32m --memory-swap 32m alpine sh -c 'dd if=/dev/zero of=/dev/shm/x bs=1M count=64'</code>, kiểm tra <code>echo $?</code> (ra <code>137</code>) và xem <code>dmesg | tail -n 5</code> để thấy dòng <code>Memory cgroup out of memory</code>.</p>
+<h2 id="4-overlayfs-image-layers-va-copy-up">4. OverlayFS, Image Layers và Copy-up</h2>
+<p>Container image gồm nhiều <strong>layer chỉ đọc (read-only)</strong> xếp chồng nhau. Nhiều container từ cùng một image dùng chung các layer này trên đĩa và trong page cache. Nhân Linux ghép chúng thành một cây thư mục bằng <strong>OverlayFS</strong> gồm 4 thành phần:</p>
+<ul>
+<li><code>lowerdir</code>: danh sách các thư mục chỉ đọc (image layers, cách nhau bằng <code>:</code>, lớp bên trái ưu tiên cao hơn).</li>
+<li><code>upperdir</code>: một thư mục đọc/ghi duy nhất chứa mọi thay đổi của container.</li>
+<li><code>workdir</code>: thư mục tạm nội bộ (cùng filesystem với <code>upperdir</code>) để thực hiện thao tác nguyên tử.</li>
+<li><code>merged</code>: cây thư mục hợp nhất mà container thấy làm <code>/</code>.</li>
+</ul>
+<pre><code class="language-text">         merged/ (góc nhìn của container)
+           ^
+    +------+------+
+    |             |
+upperdir/     lowerdir/ (nhiều lớp read-only)
+- file mới    - Layer 2: /app/config.yaml
+- copy-up     - Layer 1: /bin, /lib, /etc
+- whiteout (.wh.file)
+</code></pre>
+<p>Cơ chế xử lý file của OverlayFS:
+- <strong>Đọc:</strong> tìm ở <code>upperdir</code> trước, không có mới tìm xuống <code>lowerdir</code>.
+- <strong>Sửa file ở <code>lowerdir</code> (Copy-up):</strong> vì <code>lowerdir</code> chỉ đọc, nhân phải sao chép <strong>toàn bộ file</strong> lên <code>upperdir</code> rồi mới ghi sửa đổi. Sửa 1 byte trong file 1 GB ở <code>lowerdir</code> buộc copy cả 1 GB, gây chậm và tốn đĩa. Vì vậy dữ liệu ghi nhiều luôn đặt trong Volume.
+- <strong>Xóa file ở <code>lowerdir</code> (Whiteout):</strong> nhân tạo một character device <code>0/0</code> cùng tên trong <code>upperdir</code> để che file ở dưới.</p>
+<p>Xem mount OverlayFS của container đang chạy:</p>
+<pre><code class="language-bash">mount | grep overlay | head -n 1
+</code></pre>
+<p>Output (đã ngắt dòng):</p>
+<pre><code class="language-text">overlay on /var/lib/docker/overlay2/8a4f.../merged type overlay
+(rw,relatime,
+ lowerdir=/var/lib/docker/overlay2/l/AB12...:/var/lib/docker/overlay2/l/CD34...,
+ upperdir=/var/lib/docker/overlay2/8a4f.../diff,
+ workdir=/var/lib/docker/overlay2/8a4f.../work)
+</code></pre>
+<p><strong>Đọc output:</strong> Container thấy thư mục <code>merged</code> làm gốc. Mọi file mới ghi hoặc bị copy-up đều nằm trong <code>diff</code> (<code>upperdir</code>). Khi <code>docker rm</code>, chỉ có <code>diff</code> và <code>work</code> bị xóa, còn các layer trong <code>lowerdir</code> giữ nguyên.</p>
+<p><strong>Thử ở nhà:</strong> Dựng OverlayFS thủ công không cần Docker:</p>
+<pre><code class="language-bash">mkdir -p /tmp/ovl/{lower,upper,work,merged}
+echo &quot;old&quot; &gt; /tmp/ovl/lower/a.txt
+sudo mount -t overlay overlay -o lowerdir=/tmp/ovl/lower,upperdir=/tmp/ovl/upper,workdir=/tmp/ovl/work /tmp/ovl/merged
+echo &quot;new&quot; &gt;&gt; /tmp/ovl/merged/a.txt
+cat /tmp/ovl/lower/a.txt &amp;&amp; cat /tmp/ovl/upper/a.txt
+sudo umount /tmp/ovl/merged &amp;&amp; rm -rf /tmp/ovl
+</code></pre>
+<p>File ở <code>lower/</code> vẫn là <code>old</code>, còn bản mới xuất hiện ở <code>upper/</code> nhờ copy-up.</p>
+<h2 id="5-chroot-va-pivot_root">5. <code>chroot</code> và <code>pivot_root</code></h2>
+<p>Để ép tiến trình coi <code>merged</code> là <code>/</code>, Linux có hai system call:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;"><code>chroot</code></th>
+<th style="text-align: left;"><code>pivot_root</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Phạm vi</td>
+<td style="text-align: left;">Chỉ đổi đường dẫn <code>/</code> của tiến trình</td>
+<td style="text-align: left;">Đổi root mount của cả mount namespace</td>
+</tr>
+<tr>
+<td style="text-align: left;">Rootfs cũ của host</td>
+<td style="text-align: left;">Vẫn còn được mount</td>
+<td style="text-align: left;">Chuyển sang <code>put_old</code> rồi <code>umount2(..., MNT_DETACH)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Rủi ro thoát ra ngoài</td>
+<td style="text-align: left;">Có thể escape nếu có <code>CAP_SYS_CHROOT</code></td>
+<td style="text-align: left;">Không còn đường trỏ về đĩa host</td>
+</tr>
+<tr>
+<td style="text-align: left;">Điều kiện</td>
+<td style="text-align: left;">Thư mục bất kỳ</td>
+<td style="text-align: left;"><code>new_root</code> phải là một mount point riêng</td>
+</tr>
+</tbody>
+</table></div>
+<p>Trong <code>chroot</code>, tiến trình có quyền root có thể thoát về <code>/</code> của host bằng cách gọi <code>chroot</code> vào thư mục con mà không <code>chdir</code> rồi đi ngược <code>cd ../../../..</code>. Ngược lại, <code>pivot_root</code> hoán đổi root mount của toàn bộ mount namespace rồi unmount hẳn rootfs cũ, nên <code>runc</code> luôn ưu tiên <code>pivot_root</code>.</p>
+<p><strong>Thử ở nhà:</strong> Xuất rootfs Alpine ra <code>/tmp/alpine-fs</code> bằng <code>mkdir -p /tmp/alpine-fs &amp;&amp; docker export $(docker create --name tmp-a alpine) | tar -C /tmp/alpine-fs -xf -</code>, chạy <code>sudo chroot /tmp/alpine-fs /bin/sh</code> rồi <code>ls /</code>. Xong thì thoát và dọn bằng <code>docker rm tmp-a &amp;&amp; rm -rf /tmp/alpine-fs</code>.</p>
+<h2 id="6-capabilities-seccomp-va-rootless">6. Capabilities, Seccomp và Rootless</h2>
+<p>Mặc định container chạy bằng UID 0 (<code>root</code>), nhưng vẫn không thể format đĩa host hay tải kernel module nhờ ba lớp khóa:</p>
+<h3 id="linux-capabilities">Linux Capabilities</h3>
+<p>Nhân Linux chia quyền của <code>root</code> thành hơn 40 mảnh nhỏ gọi là <strong>capabilities</strong> (ví dụ <code>CAP_NET_BIND_SERVICE</code> mở port dưới 1024, <code>CAP_NET_ADMIN</code> chỉnh mạng/iptables, <code>CAP_SYS_ADMIN</code> quyền rộng gần bằng root). Docker chỉ cấp mặc định ~14 capabilities an toàn.</p>
+<pre><code class="language-bash">docker run --rm alpine sh -c 'apk add -q libcap &amp;&amp; capsh --print | grep ^Current:'
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">Current: cap_chown,cap_dac_override,cap_fowner,cap_fsetid,cap_kill,cap_setgid,cap_setuid,cap_setpcap,cap_net_bind_service,cap_net_raw,cap_sys_chroot,cap_mknod,cap_audit_write,cap_setfcap=ep
+</code></pre>
+<p><strong>Đọc output:</strong> Thiếu <code>cap_net_admin</code> nên <code>ip route add</code> trong container sẽ báo <code>Operation not permitted</code>. Chuẩn production là <code>--cap-drop=ALL</code> rồi chỉ <code>--cap-add</code> đúng quyền cần thiết, tránh <code>--privileged</code>.</p>
+<h3 id="seccomp">Seccomp</h3>
+<p><strong>Seccomp</strong> (dùng bộ lọc BPF) là tường lửa cho <strong>system call</strong>. Profile mặc định của Docker/containerd chặn khoảng 44 syscall nguy hiểm (như <code>mount</code>, <code>reboot</code>, <code>kexec_load</code>, <code>bpf</code>) trên hơn 300 syscall của Linux, trả về <code>EPERM</code> nếu tiến trình gọi.</p>
+<h3 id="rootless-containers">Rootless Containers</h3>
+<p>Ngay cả khi cắt capabilities và bật Seccomp, tiến trình vẫn mang UID 0 trên bảng tiến trình host. <strong>Rootless mode</strong> (Docker Rootless, Podman) dùng <code>user</code> namespace (<code>CLONE_NEWUSER</code>) ánh xạ UID 0 trong container thành UID vô quyền trên host (ví dụ <code>100000</code>), cấu hình qua <code>/etc/subuid</code> và xem tại <code>/proc/&lt;pid&gt;/uid_map</code>:</p>
+<pre><code class="language-text">0     100000     65536
+</code></pre>
+<p>Nếu xảy ra container escape, tiến trình chỉ là user <code>100000</code> không có quyền trên host. Đánh đổi là mạng phức tạp hơn (dùng <code>slirp4netns</code> hoặc <code>pasta</code>).</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>docker run --rm --cap-drop=ALL alpine ping -c 1 1.1.1.1</code> để thấy lỗi <code>Operation not permitted</code>, rồi thêm <code>--cap-add=NET_RAW</code> để thấy ping thành công.</p>
+<h2 id="7-chuoi-runtime-chuan-oci-va-cri">7. Chuỗi Runtime, chuẩn OCI và CRI</h2>
+<p>Khi bạn chạy <code>docker run</code>, yêu cầu đi qua một chuỗi tách biệt:</p>
+<pre><code class="language-text">docker CLI -&gt; dockerd -&gt; containerd -&gt; containerd-shim -&gt; runc (thoát) -&gt; app (PID 1)
+</code></pre>
+<ul>
+<li><strong><code>dockerd</code>:</strong> cung cấp REST API cao cấp, build image, quản lý volume/network.</li>
+<li><strong><code>containerd</code>:</strong> kéo image, giải nén snapshot, quản lý vòng đời container.</li>
+<li><strong><code>runc</code>:</strong> low-level <strong>OCI runtime</strong>. Đọc <code>config.json</code> (OCI Runtime Spec) và <code>rootfs</code> (từ OCI Image Spec), gọi <code>clone()</code>, thiết lập cgroups/seccomp/<code>pivot_root</code>, rồi <code>execve()</code> thành tiến trình ứng dụng và biến mất.</li>
+<li><strong><code>containerd-shim</code>:</strong> đứng làm cha trực tiếp của tiến trình container để giữ stdin/stdout/stderr và báo exit code. Nhờ <code>shim</code>, bạn có thể <strong>restart hoặc nâng cấp <code>dockerd</code> và <code>containerd</code> mà không làm chết container đang chạy</strong>.</li>
+</ul>
+<p>Kiểm tra cây tiến trình thực tế trên host:</p>
+<pre><code class="language-bash">pstree -ps $(docker inspect -f '{{.State.Pid}}' demo-mem)
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">systemd(1)───containerd-shim(19183)───sleep(19204)
+</code></pre>
+<p><strong>Đọc output:</strong> Cha của <code>sleep(19204)</code> là <code>containerd-shim(19183)</code>, không phải <code>dockerd</code> hay <code>containerd</code>.</p>
+<h3 id="chuan-oci-va-ly-do-kubernetes-bo-dockershim">Chuẩn OCI và lý do Kubernetes bỏ <code>dockershim</code></h3>
+<p><strong>OCI (Open Container Initiative)</strong> gồm <strong>Image Spec</strong> (định dạng tar layer và manifest chuẩn) và <strong>Runtime Spec</strong> (<code>config.json</code> cho <code>runc</code>, <code>crun</code>, <code>gVisor</code>). <strong>CRI (Container Runtime Interface)</strong> là chuẩn gRPC của Kubernetes để <code>kubelet</code> gọi runtime.</p>
+<pre><code class="language-text">Trước K8s 1.24: kubelet -&gt; dockershim -&gt; dockerd -&gt; containerd -&gt; shim -&gt; runc
+Từ K8s 1.24+:   kubelet -&gt; (CRI gRPC) -&gt; containerd -&gt; shim -&gt; runc
+</code></pre>
+<p>Kubernetes bỏ <code>dockershim</code> từ bản 1.24 vì <code>dockerd</code> nằm giữa là thừa: <code>containerd</code> và <code>CRI-O</code> đã hỗ trợ CRI trực tiếp. Bỏ <code>dockershim</code> không làm mất khả năng chạy Docker image, vì mọi image do <code>docker build</code> tạo ra đều tuân thủ OCI Image Spec.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>docker run -d --name tree-demo alpine sleep 120</code>, rồi chạy <code>ps -ef | grep -E 'containerd-shim|sleep'</code> để thấy PPID của <code>sleep</code> trỏ về <code>containerd-shim</code>. Dọn bằng <code>docker rm -f tree-demo</code>.</p>
+<h2 id="8-pid-1-trong-container-tin-hieu-va-zombie">8. PID 1 trong container: Tín hiệu và Zombie</h2>
+<p>Nhân Linux áp dụng hai quy tắc đặc biệt cho PID 1 trong mỗi <code>pid</code> namespace:
+1. <strong>Bỏ qua tín hiệu không có handler:</strong> Khác tiến trình thường, PID 1 mặc định bỏ qua <code>SIGTERM</code> và <code>SIGINT</code> nếu chương trình không tự đăng ký signal handler.
+2. <strong>Phải thu gom zombie (reap zombies):</strong> Tiến trình con mồ côi được gán về làm con của PID 1. Nếu PID 1 không gọi <code>wait()</code> để đọc exit code, tiến trình trạng thái <code>Z</code> sẽ đầy bảng tiến trình cho tới khi chạm <code>pids.max</code>.</p>
+<p>Đây là bẫy kinh điển của Dockerfile:</p>
+<pre><code class="language-dockerfile"># Shell form: /bin/sh là PID 1, bỏ qua SIGTERM, không truyền xuống python3
+CMD python3 app.py
+
+# Exec form + tini: tini làm PID 1, chuyển tiếp signal và dọn zombie
+ENTRYPOINT [&quot;/sbin/tini&quot;, &quot;--&quot;]
+CMD [&quot;python3&quot;, &quot;app.py&quot;]
+</code></pre>
+<p>Khi dùng shell form, <code>docker stop</code> gửi <code>SIGTERM</code> cho <code>/bin/sh</code> (PID 1), <code>/bin/sh</code> phớt lờ, Docker chờ đúng 10 giây rồi gửi <code>SIGKILL</code> (exit code <code>137</code>) làm rơi request đang xử lý. Dùng <code>tini</code> (hoặc cờ <code>docker run --init</code>) giải quyết triệt để cả hai vấn đề.</p>
+<p><strong>Thử ở nhà:</strong> So sánh thời gian dừng giữa <code>docker run -d --name slow alpine sh -c 'sleep 300' &amp;&amp; time docker stop slow</code> (~10s) và <code>docker run -d --init --name fast alpine sh -c 'sleep 300' &amp;&amp; time docker stop fast</code> (&lt;1s). Dọn bằng <code>docker rm slow fast</code>.</p>
+<h2 id="9-tu-dung-mini-container-trong-60-dong-go">9. Tự dựng mini container trong ~60 dòng Go</h2>
+<p>Đoạn mã Go rút gọn dưới đây (theo ý tưởng bài nói chuyện của Liz Rice tại <a href="https://github.com/lizrice/containers-from-scratch" target="_blank" rel="noopener">github.com/lizrice/containers-from-scratch</a>) minh họa kỹ thuật <strong>re-exec chính mình</strong> (<code>/proc/self/exe</code>) để tự dựng container không cần Docker:</p>
+<pre><code class="language-go">package main
+
+import (
+    &quot;fmt&quot;
+    &quot;os&quot;
+    &quot;os/exec&quot;
+    &quot;path/filepath&quot;
+    &quot;syscall&quot;
+)
+
+func main() {
+    switch os.Args[1] {
+    case &quot;run&quot;:
+        parent()
+    case &quot;child&quot;:
+        child()
+    default:
+        panic(&quot;usage: mini run &lt;cmd&gt;&quot;)
+    }
+}
+
+func parent() {
+    cmd := exec.Command(&quot;/proc/self/exe&quot;, append([]string{&quot;child&quot;}, os.Args[2:]...)...)
+    cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+    cmd.SysProcAttr = &amp;syscall.SysProcAttr{
+        Cloneflags:   syscall.CLONE_NEWUTS | syscall.CLONE_NEWPID | syscall.CLONE_NEWNS,
+        Unshareflags: syscall.CLONE_NEWNS,
+    }
+    must(cmd.Run())
+}
+
+func child() {
+    must(syscall.Sethostname([]byte(&quot;mini-container&quot;)))
+    setupCgroupV2()
+    must(syscall.Chroot(&quot;/var/lib/mini-rootfs&quot;))
+    must(os.Chdir(&quot;/&quot;))
+    must(syscall.Mount(&quot;proc&quot;, &quot;proc&quot;, &quot;proc&quot;, 0, &quot;&quot;))
+    defer syscall.Unmount(&quot;proc&quot;, 0)
+
+    cmd := exec.Command(os.Args[2], os.Args[3:]...)
+    cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+    must(cmd.Run())
+}
+
+func setupCgroupV2() {
+    cg := &quot;/sys/fs/cgroup/mini-demo&quot;
+    os.MkdirAll(cg, 0755)
+    must(os.WriteFile(filepath.Join(cg, &quot;pids.max&quot;), []byte(&quot;20&quot;), 0644))
+    must(os.WriteFile(filepath.Join(cg, &quot;memory.max&quot;), []byte(&quot;67108864&quot;), 0644))
+    must(os.WriteFile(filepath.Join(cg, &quot;cgroup.procs&quot;), []byte(fmt.Sprint(os.Getpid())), 0644))
+}
+
+func must(err error) {
+    if err != nil {
+        panic(err)
+    }
+}
+</code></pre>
+<p><strong>Đọc code:</strong> <code>parent()</code> tự gọi lại chính binary này với <code>Cloneflags</code> để sinh namespace mới (<code>uts</code>, <code>pid</code>, <code>mnt</code>). <code>child()</code> chạy trong namespace mới, đặt hostname, ghi giới hạn <code>pids.max</code> và <code>memory.max</code> vào cgroup v2, đổi thư mục gốc và mount <code>/proc</code> rồi chạy lệnh người dùng. <code>runc</code> làm đúng các bước này nhưng thêm <code>pivot_root</code>, OverlayFS, <code>net</code>/<code>ipc</code>/<code>user</code> namespace, Capabilities và Seccomp.</p>
+<p><strong>Thử ở nhà:</strong> Xem mã nguồn đầy đủ tại <a href="https://github.com/lizrice/containers-from-scratch" target="_blank" rel="noopener">github.com/lizrice/containers-from-scratch</a>. Trên Linux VM có Go, giải nén Alpine minirootfs vào <code>/var/lib/mini-rootfs</code>, chạy <code>go build -o mini main.go &amp;&amp; sudo ./mini run /bin/sh</code> và kiểm tra <code>hostname</code> cùng <code>ps aux</code>.</p>
+<h2 id="10-con-so-va-mac-inh-can-nho">10. Con số và mặc định cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Hạng mục</th>
+<th style="text-align: left;">Giá trị mặc định</th>
+<th style="text-align: left;">Ý nghĩa thực tế</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Namespace cốt lõi</td>
+<td style="text-align: left;">7 (<code>mnt</code>, <code>pid</code>, <code>net</code>, <code>uts</code>, <code>ipc</code>, <code>user</code>, <code>cgroup</code>)</td>
+<td style="text-align: left;">Cộng thêm <code>time</code> từ Linux 5.6</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cpu.max</code> period</td>
+<td style="text-align: left;"><code>100000</code> us (100 ms)</td>
+<td style="text-align: left;"><code>--cpus 0.5</code> tương ứng <code>50000 100000</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Exit code OOM / SIGKILL</td>
+<td style="text-align: left;"><code>137</code> (<code>128 + 9</code>)</td>
+<td style="text-align: left;">Kiểm tra <code>OOMKilled</code> và <code>memory.events</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Exit code SIGTERM</td>
+<td style="text-align: left;"><code>143</code> (<code>128 + 15</code>)</td>
+<td style="text-align: left;">Thoát do nhận <code>SIGTERM</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Timeout <code>docker stop</code></td>
+<td style="text-align: left;"><code>10</code> giây</td>
+<td style="text-align: left;">Quá 10s Docker gửi <code>SIGKILL</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Capabilities mặc định</td>
+<td style="text-align: left;">~14 capabilities</td>
+<td style="text-align: left;">Cắt <code>CAP_SYS_ADMIN</code>, <code>CAP_NET_ADMIN</code>, <code>CAP_SYS_MODULE</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Syscalls Seccomp chặn</td>
+<td style="text-align: left;">~44 / 300+ syscalls</td>
+<td style="text-align: left;">Chặn <code>mount</code>, <code>reboot</code>, <code>kexec_load</code>, <code>bpf</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="11-loi-hay-gap-va-cach-debug">11. Lỗi hay gặp và cách debug</h2>
+<h3 id="1-container-chet-voi-exit-code-137-oom-killed">1. Container chết với Exit Code 137 (OOM Killed)</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> <code>docker ps -a</code> báo <code>Exited (137)</code>.</li>
+<li><strong>Kiểm tra:</strong> <code>docker inspect -f '{{.State.OOMKilled}}' &lt;cid&gt;</code> và <code>dmesg -T | grep -i oom | tail -n 5</code>.</li>
+<li><strong>Ý nghĩa:</strong> Nếu <code>OOMKilled</code> là <code>true</code>, container vượt <code>memory.max</code>. Chú ý các runtime cũ (JVM/Node) có thể đọc nhầm RAM của host thay vì cgroup v2.</li>
+</ul>
+<h3 id="2-cpu-thap-nhung-p99-latency-tang-vot-cfs-throttling">2. CPU thấp nhưng p99 latency tăng vọt (CFS Throttling)</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Biểu đồ CPU dưới 60% nhưng request bị chậm từng nhịp.</li>
+<li><strong>Kiểm tra:</strong> <code>cat /sys/fs/cgroup/system.slice/docker-&lt;cid&gt;.scope/cpu.stat</code>.</li>
+<li><strong>Ý nghĩa:</strong> Nếu <code>nr_throttled</code> và <code>throttled_usec</code> tăng nhanh, ứng dụng nhiều thread đang tiêu hết quota sớm trong chu kỳ 100 ms rồi bị nhân đóng băng phần thời gian còn lại.</li>
+</ul>
+<h3 id="3-ia-ay-bat-thuong-o-varlibdockeroverlay2">3. Đĩa đầy bất thường ở <code>/var/lib/docker/overlay2</code></h3>
+<ul>
+<li><strong>Triệu chứng:</strong> <code>No space left on device</code> dù ảnh nhỏ.</li>
+<li><strong>Kiểm tra:</strong> <code>docker system df -v</code> và <code>sudo lsof +L1 | grep deleted</code>.</li>
+<li><strong>Ý nghĩa:</strong> Ứng dụng ghi file lớn vào <code>upperdir</code> (gây copy-up hoặc phình writable layer), hoặc giữ file descriptor tới file đã xóa khiến nhân chưa trả dung lượng đĩa.</li>
+</ul>
+<h3 id="4-docker-stop-treo-ung-10-giay-hoac-nhieu-tien-trinh-defunct">4. <code>docker stop</code> treo đúng 10 giây hoặc nhiều tiến trình <code>&lt;defunct&gt;</code></h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Rolling update chậm, lỗi 502 lúc tắt container.</li>
+<li><strong>Kiểm tra:</strong> <code>docker exec &lt;cid&gt; ps -ef</code>.</li>
+<li><strong>Ý nghĩa:</strong> PID 1 là <code>/bin/sh</code> (shell form) hoặc app không xử lý <code>SIGTERM</code>/không <code>wait()</code> zombie. Chuyển sang exec form và thêm <code>tini</code>.</li>
+</ul>
+<h2 id="12-cau-hoi-phong-van-hay-gap">12. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-what-is-a-container-under-the-hood-in-linux-is-it-a-lightweight-vm">Q: What is a container under the hood in Linux? Is it a lightweight VM?</h3>
+<p>Container không có hypervisor và không có nhân riêng. Nó là một tiến trình Linux bình thường được cô lập bằng namespaces, giới hạn tài nguyên bằng cgroups và tách cây thư mục bằng OverlayFS + <code>pivot_root</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A container is not a lightweight VM because it has no hypervisor and shares the host Linux kernel. Under the hood, it is a regular process isolated by namespaces, resource-limited by cgroups, and given its own root filesystem via OverlayFS and pivot_root.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-namespaces-and-cgroups">Q: What is the difference between namespaces and cgroups?</h3>
+<p>Namespaces kiểm soát góc nhìn (tiến trình thấy gì: PID, mạng, mount). Cgroups kiểm soát hạn mức tiêu thụ (tiến trình dùng tối đa bao nhiêu CPU, RAM, I/O).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Namespaces control visibility and isolation, such as separate PID trees, network stacks, and mount points. Cgroups control resource limits and accounting, capping CPU, memory, and I/O usage. You need both to isolate processes and stop one container from starving the host.</p>
+</blockquote>
+<h3 id="q-how-does-docker-run-memory-256m-cpus-05-enforce-limits-in-cgroup-v2">Q: How does <code>docker run --memory 256m --cpus 0.5</code> enforce limits in cgroup v2?</h3>
+<p>Runtime tạo thư mục cgroup v2, ghi PID vào <code>cgroup.procs</code>, ghi <code>268435456</code> vào <code>memory.max</code> và <code>50000 100000</code> vào <code>cpu.max</code>. Nhân Linux tự throttle CPU khi hết quota và kích hoạt cgroup OOM killer (exit 137) khi vượt RAM.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The runtime creates a cgroup v2 directory, puts the container PID into <code>cgroup.procs</code>, sets <code>memory.max</code> to 268435456 bytes, and sets <code>cpu.max</code> to <code>50000 100000</code> microseconds. The kernel enforces these directly via CFS throttling for CPU and the cgroup OOM killer for memory.</p>
+</blockquote>
+<h3 id="q-how-does-overlayfs-work-and-what-is-copy-up">Q: How does OverlayFS work and what is copy-up?</h3>
+<p>OverlayFS ghép nhiều <code>lowerdir</code> chỉ đọc với một <code>upperdir</code> đọc-ghi thành <code>merged</code>. Khi sửa file ở <code>lowerdir</code>, nhân phải copy toàn bộ file lên <code>upperdir</code> trước rồi mới ghi, gọi là copy-up.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> OverlayFS stacks read-only image layers as <code>lowerdir</code> under one writable <code>upperdir</code> and exposes them as <code>merged</code>. Modifying a file from <code>lowerdir</code> triggers a copy-up, where the kernel copies the entire file to <code>upperdir</code> before writing. That is why write-heavy workloads should use volumes.</p>
+</blockquote>
+<h3 id="q-why-do-container-runtimes-prefer-pivot_root-over-chroot">Q: Why do container runtimes prefer <code>pivot_root</code> over <code>chroot</code>?</h3>
+<p><code>chroot</code> chỉ đổi đường dẫn <code>/</code> của tiến trình và giữ nguyên rootfs cũ của host nên có thể bị thoát ra. <code>pivot_root</code> đổi hẳn root mount của cả mount namespace và cho phép unmount rootfs cũ hoàn toàn.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>chroot</code> only changes a process's root path while leaving the old host root mounted, which allows privileged escapes. <code>pivot_root</code> replaces the root mount for the entire mount namespace so the runtime can unmount the old host root completely.</p>
+</blockquote>
+<h3 id="q-why-is-root-inside-a-container-less-powerful-than-root-on-the-host">Q: Why is <code>root</code> inside a container less powerful than <code>root</code> on the host?</h3>
+<p>Runtime cắt bỏ phần lớn Linux Capabilities (chỉ giữ ~14 quyền an toàn) và gắn Seccomp chặn ~44 system call nguy hiểm. Ở chế độ rootless, <code>user</code> namespace còn ánh xạ UID 0 thành UID vô quyền trên host.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Container runtimes drop most Linux capabilities by default and apply a Seccomp profile that blocks dozens of dangerous system calls. In rootless mode, user namespaces also map UID 0 inside the container to an unprivileged UID on the host.</p>
+</blockquote>
+<h3 id="q-why-does-containerd-shim-exist-in-dockerd-containerd-containerd-shim-runc">Q: Why does <code>containerd-shim</code> exist in <code>dockerd -&gt; containerd -&gt; containerd-shim -&gt; runc</code>?</h3>
+<p><code>runc</code> tạo container rồi thoát. <code>containerd-shim</code> đứng làm cha của tiến trình container để giữ stdio và exit code, giúp <code>dockerd</code> và <code>containerd</code> có thể restart/nâng cấp mà không làm chết container đang chạy.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>runc</code> sets up the container and exits immediately, while <code>containerd-shim</code> stays as the parent process holding stdio streams and the exit code. This decouples live containers from the daemon so you can restart or upgrade <code>dockerd</code> and <code>containerd</code> without killing running containers.</p>
+</blockquote>
+<h3 id="q-why-did-kubernetes-remove-dockershim-can-it-still-run-docker-images">Q: Why did Kubernetes remove <code>dockershim</code>? Can it still run Docker images?</h3>
+<p>Docker không hỗ trợ CRI trực tiếp nên <code>kubelet</code> phải gánh cầu nối <code>dockershim</code> thừa thãi đứng trước <code>dockerd</code> và <code>containerd</code>. Bỏ <code>dockershim</code> giúp <code>kubelet</code> gọi thẳng <code>containerd</code> qua CRI. Docker image vẫn chạy bình thường vì tuân theo OCI Image Spec.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Docker did not natively implement CRI, forcing kubelet to maintain <code>dockershim</code> as an extra layer in front of <code>dockerd</code> and <code>containerd</code>. Removing <code>dockershim</code> lets kubelet speak CRI directly to <code>containerd</code> or <code>CRI-O</code>. Docker-built images still work identically because they follow the OCI Image Spec.</p>
+</blockquote>
+<h3 id="q-why-does-pid-1-matter-inside-a-container">Q: Why does PID 1 matter inside a container?</h3>
+<p>PID 1 mặc định bỏ qua <code>SIGTERM</code> nếu không có handler và phải thu gom tiến trình zombie. Đặt <code>/bin/sh</code> làm PID 1 khiến <code>docker stop</code> bị timeout 10s rồi <code>SIGKILL</code>; dùng exec form và <code>tini</code> giải quyết cả hai.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> In Linux, PID 1 ignores signals like <code>SIGTERM</code> unless it handles them explicitly, and it must reap orphaned zombie processes. Running a shell as PID 1 breaks graceful shutdown and can leak zombies, so using exec form with a lightweight init like <code>tini</code> is best practice.</p>
+</blockquote>
+<h3 id="q-how-is-a-container-oom-different-from-a-host-oom">Q: How is a container OOM different from a host OOM?</h3>
+<p>Container OOM xảy ra khi chạm <code>memory.max</code> của cgroup và chỉ giết tiến trình trong cgroup đó. Host OOM xảy ra khi toàn node cạn RAM và nhân giết tiến trình có <code>oom_score</code> cao nhất trên cả máy.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A cgroup OOM triggers when a container exceeds its <code>memory.max</code>, killing only a process inside that cgroup. A host OOM happens when the entire node runs out of physical memory, and the kernel kills whichever process on the host has the highest <code>oom_score</code>.</p>
+</blockquote>
+<h2 id="13-oc-them">13. Đọc thêm</h2>
+<ul>
+<li><a href="https://man7.org/linux/man-pages/man7/namespaces.7.html" target="_blank" rel="noopener">Linux <code>namespaces(7)</code> manual (man7.org)</a>: tài liệu gốc về 7+ loại namespace và <code>/proc/&lt;pid&gt;/ns</code>.</li>
+<li><a href="https://docs.kernel.org/admin-guide/cgroup-v2.html" target="_blank" rel="noopener">Linux Kernel Cgroup v2 Docs</a>: giải thích chính thức về <code>memory.max</code>, <code>cpu.max</code>, <code>memory.events</code>.</li>
+<li><a href="https://docs.kernel.org/filesystems/overlayfs.html" target="_blank" rel="noopener">Linux Kernel OverlayFS Docs</a>: cơ chế <code>lowerdir</code>, <code>upperdir</code>, copy-up và whiteout.</li>
+<li><a href="https://github.com/lizrice/containers-from-scratch" target="_blank" rel="noopener">Containers From Scratch - Liz Rice (GitHub)</a>: mã nguồn Go tự xây dựng container từ đầu.</li>
+<li><a href="https://github.com/opencontainers/runtime-spec/blob/main/spec.md" target="_blank" rel="noopener">OCI Runtime Specification</a>: chuẩn cấu hình <code>config.json</code> của <code>runc</code> và <code>crun</code>.</li>
+<li><a href="https://kubernetes.io/blog/2020/12/02/dont-panic-kubernetes-and-docker/" target="_blank" rel="noopener">Kubernetes Blog: Don't Panic: Kubernetes and Docker</a>: giải thích rõ CRI, <code>dockershim</code> và OCI image.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="networking-internals.html">&larr; Networking Internals</a><a class="fx-nav-next" href="kubernetes-internals.html">Kubernetes Internals &rarr;</a></nav>
+  </div>
+</body>
+</html>

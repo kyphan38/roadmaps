@@ -43,7 +43,7 @@ site/
 ## Fundamentals Track
 
 Theory pages are written in Markdown in `content/fundamentals/<topic>.md` (front matter: `title`,
-`group` DevOps or CS, `summary`). Build the HTML, then commit both:
+`group` Start, DevOps, CS or Deep, `summary`). Build the HTML, then commit both:
 
 ```bash
 python3 tools/build_fundamentals.py

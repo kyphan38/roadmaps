@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Databases &amp; Storage | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Databases &amp; Storage" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Deep Dive: bên trong hệ thống</div>
+    <h1 class="ed-h1">Databases &amp; Storage</h1>
+    <p class="ed-lead">Giải phẫu bên trong cơ sở dữ liệu và hạ tầng lưu trữ: B+tree, EXPLAIN ANALYZE, ACID, MVCC, VACUUM, WAL, replication, PgBouncer, LSM-tree, EBS/EFS/S3, iostat, RAID và PITR.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-uong-i-cua-cau-sql-btree-index-va-explain-analyze">2. Đường đi của câu SQL, B+tree Index và EXPLAIN ANALYZE</a></li><li><a href="#3-acid-isolation-levels-mvcc-vacuum-va-deadlock">3. ACID, Isolation Levels, MVCC, VACUUM và Deadlock</a></li><li><a href="#4-wal-write-ahead-log-replication-va-connection-pooling">4. WAL (Write-Ahead Log), Replication và Connection Pooling</a></li><li><a href="#5-b-tree-va-lsm-tree-chon-cau-truc-luu-tru-nao">5. B-tree và LSM-tree: Chọn cấu trúc lưu trữ nào?</a></li><li><a href="#6-ha-tang-luu-tru-block-vs-file-vs-object-iops-iostat-va-raid">6. Hạ tầng lưu trữ: Block vs File vs Object, IOPS, iostat và RAID</a></li><li><a href="#7-backup-rpo-rto-pitr-va-nguyen-tac-vang">7. Backup: RPO, RTO, PITR và nguyên tắc vàng</a></li><li><a href="#8-con-so-va-mac-inh-can-nho">8. Con số và mặc định cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Với DevOps, database không chỉ là một chiếc hộp đen nhận câu SQL rồi trả dữ liệu. Khi API chậm đột biến, CPU database vọt 100%, hay ổ đĩa đầy bất ngờ, nguyên nhân gần như luôn nằm ở một trong các tầng bên dưới: thiếu index gây quét toàn bảng, transaction treo khóa hàng, <code>VACUUM</code> không chạy kịp, 1,000 kết nối trực tiếp làm cạn RAM, hoặc ổ đĩa cạn IOPS.</p>
+<p>Nếu bạn cần ôn lại cây B+tree, page cache/<code>fsync()</code> và cấu trúc ổ cứng NVMe/SSD, hãy xem trước <a href="data-structures.html">trang Data Structures</a>, <a href="computer-architecture.html">trang Computer Architecture</a> và <a href="operating-systems.html">trang Operating Systems</a>. Trang này giải thích cách PostgreSQL và hạ tầng lưu trữ hoạt động bên trong để bạn đọc được kế hoạch truy vấn, chẩn đoán khóa/I/O và thiết kế sao lưu an toàn.</p>
+<h2 id="2-uong-i-cua-cau-sql-btree-index-va-explain-analyze">2. Đường đi của câu SQL, B+tree Index và <code>EXPLAIN ANALYZE</code></h2>
+<p>Mọi câu SQL gửi tới PostgreSQL đều đi qua 3 giai đoạn:
+1. <strong>Parse:</strong> phân tích cú pháp, kiểm tra bảng/cột có tồn tại và quyền truy cập.
+2. <strong>Plan (Optimizer):</strong> dựa vào bảng thống kê dữ liệu (<code>pg_statistic</code> do <code>ANALYZE</code> thu thập), bộ tối ưu ước lượng chi phí (cost) của các phương án (Seq Scan hay Index Scan, Nested Loop hay Hash Join) và chọn kế hoạch rẻ nhất.
+3. <strong>Execute:</strong> thực thi kế hoạch và trả kết quả về client.</p>
+<h3 id="btree-index-va-thu-tu-cot-trong-composite-index">B+tree Index và Thứ tự cột trong Composite Index</h3>
+<p>Index mặc định trong PostgreSQL là <strong>B+tree</strong> (cây cân bằng nhiều nhánh có độ sâu rất nông: bảng 10 triệu dòng thường chỉ sâu 3 đến 4 tầng, tìm kiếm tốn <code>O(log n)</code> tức chỉ đọc 3 đến 4 page đĩa 8 KB). Nếu không có index phù hợp, database buộc phải làm <strong>Sequential Scan (Full Table Scan)</strong> đọc tuần tự toàn bộ bảng (<code>O(n)</code>).</p>
+<p>Với <strong>Composite Index</strong> (index nhiều cột, ví dụ <code>CREATE INDEX idx_orders_user_date ON orders (user_id, created_at)</code>), thứ tự cột cực kỳ quan trọng theo <strong>quy tắc tiền tố trái (leftmost prefix)</strong>:
+- Dữ liệu trên cây được sắp theo <code>user_id</code> trước, rồi cùng <code>user_id</code> mới sắp theo <code>created_at</code>.
+- Truy vấn <code>WHERE user_id = 42</code> hoặc <code>WHERE user_id = 42 AND created_at &gt; '2026-01-01'</code> <strong>dùng được index</strong>.
+- Truy vấn chỉ lọc <code>WHERE created_at &gt; '2026-01-01'</code> (bỏ qua cột đầu <code>user_id</code>) <strong>không dùng được</strong> index này hiệu quả và thường rơi về Seq Scan. Quy tắc chọn thứ tự: đặt cột so sánh bằng (<code>=</code>) trước, cột so sánh khoảng (<code>&gt;</code>, <code>&lt;</code>, <code>BETWEEN</code>) sau.</p>
+<p>Đọc từng dòng output của <code>EXPLAIN ANALYZE</code> trong PostgreSQL:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, total FROM orders WHERE user_id = 42 AND status = 'paid';
+</code></pre>
+<p>Output thực tế:</p>
+<pre><code class="language-text">Index Scan using idx_orders_user_status on orders  (cost=0.43..12.85 rows=3 width=16) (actual time=0.041..0.068 rows=4 loops=1)
+  Index Cond: ((user_id = 42) AND (status = 'paid'::text))
+  Buffers: shared hit=5 read=1
+Planning Time: 0.182 ms
+Execution Time: 0.095 ms
+</code></pre>
+<p><strong>Đọc output:</strong>
+- <code>Index Scan using idx_orders_user_status</code>: Planner đã dùng index thay vì <code>Seq Scan</code>.
+- <code>cost=0.43..12.85 rows=3</code>: chi phí và số dòng <strong>ước lượng</strong> trước khi chạy.
+- <code>actual time=0.041..0.068 rows=4 loops=1</code>: thời gian <strong>thực tế</strong> (ms) trả về dòng đầu (<code>0.041</code>) và dòng cuối (<code>0.068</code>), trả ra <code>4</code> dòng (khớp sát ước lượng <code>3</code>). Nếu <code>rows</code> ước lượng lệch xa <code>actual rows</code> hàng nghìn lần, cần chạy <code>ANALYZE orders;</code> để cập nhật thống kê.
+- <code>Buffers: shared hit=5 read=1</code>: 5 trang (page 8 KB) có sẵn trong RAM (<code>shared_buffers</code>), chỉ phải đọc 1 trang từ đĩa/OS cache.</p>
+<p>Để học sâu về tối ưu index và SQL, xem hướng dẫn miễn phí cực kỳ dễ hiểu tại <a href="https://use-the-index-luke.com/" target="_blank" rel="noopener">use-the-index-luke.com</a>.</p>
+<p><strong>Thử ở nhà:</strong> Chạy PostgreSQL bằng Docker (<code>docker run -d --name pg -e POSTGRES_PASSWORD=pass postgres:16</code>), tạo bảng 100,000 dòng bằng <code>generate_series</code>, rồi chạy <code>EXPLAIN (ANALYZE, BUFFERS)</code> trước và sau khi tạo <code>CREATE INDEX</code> để so sánh <code>Seq Scan</code> với <code>Index Scan</code>. Dọn bằng <code>docker rm -f pg</code>.</p>
+<h2 id="3-acid-isolation-levels-mvcc-vacuum-va-deadlock">3. ACID, Isolation Levels, MVCC, <code>VACUUM</code> và Deadlock</h2>
+<p>Một <strong>Transaction</strong> gom nhiều câu SQL thành một đơn vị công việc đảm bảo <strong>ACID</strong>:
+- <strong>Atomicity:</strong> hoặc thành công hết (<code>COMMIT</code>), hoặc hủy hết (<code>ROLLBACK</code>).
+- <strong>Consistency:</strong> dữ liệu luôn thỏa mọi ràng buộc (<code>UNIQUE</code>, <code>FOREIGN KEY</code>, <code>CHECK</code>).
+- <strong>Isolation:</strong> các transaction chạy đồng thời không làm nhiễu nhau tùy theo mức cô lập.
+- <strong>Durability:</strong> đã báo <code>COMMIT</code> thành công thì dữ liệu không mất dù mất điện ngay lập tức.</p>
+<h3 id="4-muc-isolation-va-cac-di-thuong-anomalies">4 mức Isolation và các dị thường (Anomalies)</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Mức Isolation</th>
+<th style="text-align: left;">Dirty Read (đọc dữ liệu chưa commit)</th>
+<th style="text-align: left;">Non-repeatable Read (đọc lại 1 dòng ra giá trị khác)</th>
+<th style="text-align: left;">Phantom Read (đọc lại truy vấn thấy dòng mới)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>Read Uncommitted</code></td>
+<td style="text-align: left;">Có thể</td>
+<td style="text-align: left;">Có thể</td>
+<td style="text-align: left;">Có thể</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Read Committed</code> (mặc định PG)</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Có thể</td>
+<td style="text-align: left;">Có thể</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Repeatable Read</code> (mặc định MySQL InnoDB)</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Không (trong PG MVCC)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Serializable</code></td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Không</td>
+<td style="text-align: left;">Không</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Ví dụ hai phiên (two-session) gây Lost Update ở <code>Read Committed</code>:</strong>
+Giả sử số dư tài khoản <code>balance = 100</code>:</p>
+<pre><code class="language-sql">-- Session A                                 -- Session B
+BEGIN;                                       BEGIN;
+SELECT balance FROM acc WHERE id = 1;        -- đọc được 100
+                                             SELECT balance FROM acc WHERE id = 1; -- đọc được 100
+UPDATE acc SET balance = 100 + 50 WHERE id=1;
+COMMIT;                                      -- balance thành 150
+                                             UPDATE acc SET balance = 100 - 20 WHERE id=1;
+                                             COMMIT; -- ghi đè thành 80! Khoản +50 bị MẤT!
+</code></pre>
+<p><strong>Cách sửa:</strong> Dùng cập nhật nguyên tử <code>UPDATE acc SET balance = balance - 20 WHERE id = 1</code>, hoặc khóa dòng đọc trước khi sửa bằng <code>SELECT ... FOR UPDATE</code>, hoặc nâng mức cô lập lên <code>Repeatable Read</code> / <code>Serializable</code> (PostgreSQL sẽ hủy một phiên với lỗi serialization failure để ứng dụng retry).</p>
+<h3 id="mvcc-va-vacuum">MVCC và <code>VACUUM</code></h3>
+<p>Tại sao trong PostgreSQL người đọc không chặn người ghi và người ghi không chặn người đọc? Nhờ <strong>MVCC (Multi-Version Concurrency Control)</strong>: khi bạn <code>UPDATE</code> hay <code>DELETE</code> một dòng, PostgreSQL <strong>không ghi đè tại chỗ</strong>, mà tạo một phiên bản dòng mới (kèm mã giao dịch <code>xmin</code>/<code>xmax</code>) và đánh dấu phiên bản cũ là <strong>dead tuple</strong> (dòng chết). Mỗi transaction chỉ nhìn thấy các phiên bản hợp lệ tại thời điểm snapshot của nó.</p>
+<p>Hệ quả: các dead tuple vẫn chiếm chỗ trên đĩa và trong index. Tiến trình nền <strong>Autovacuum (<code>VACUUM</code>)</strong> định kỳ dọn các dead tuple này để tái sử dụng dung lượng (gọi là chống <em>table bloat</em>) và ngăn lỗi nghiêm trọng <strong>Transaction ID Wraparound</strong> (vì ID giao dịch 32-bit sẽ quay vòng sau 2 tỷ giao dịch nếu không được <code>VACUUM FREEZE</code>).</p>
+<h3 id="locks-va-deadlocks">Locks và Deadlocks</h3>
+<p>Khi hai transaction khóa chéo nhau (Session A khóa dòng 1 rồi chờ dòng 2; Session B khóa dòng 2 rồi chờ dòng 1), xảy ra <strong>Deadlock</strong>. PostgreSQL tự phát hiện sau <code>deadlock_timeout</code> (mặc định <code>1s</code>), hủy một trong hai transaction với lỗi <code>ERROR: deadlock detected</code> để phiên còn lại đi tiếp. Quy tắc phòng tránh: luôn khóa tài nguyên theo một thứ tự cố định (ví dụ luôn <code>ORDER BY id ASC</code> trước khi cập nhật nhiều dòng).</p>
+<p><strong>Thử ở nhà:</strong> Mở hai cửa sổ <code>psql</code> vào cùng container PostgreSQL ở mục 2, tạo bảng <code>t(id int primary key, v int)</code>, chạy thử đúng kịch bản khóa chéo dòng <code>id=1</code> và <code>id=2</code> để thấy thông báo <code>ERROR: deadlock detected</code> sau 1 giây.</p>
+<h2 id="4-wal-write-ahead-log-replication-va-connection-pooling">4. WAL (Write-Ahead Log), Replication và Connection Pooling</h2>
+<h3 id="wal-va-fsync">WAL và <code>fsync()</code></h3>
+<p>Ghi trực tiếp dữ liệu ngẫu nhiên vào các trang bảng rải rác trên đĩa rất chậm (random I/O). Để vừa nhanh vừa đảm bảo <strong>Durability</strong>, PostgreSQL dùng <strong>WAL (Write-Ahead Log)</strong>:
+1. Mọi thay đổi được ghi <strong>tuần tự (sequential append)</strong> vào file WAL và gọi <code>fsync()</code> ép xuống đĩa vật lý trước khi trả về <code>COMMIT OK</code>.
+2. Bản sửa trong RAM (<code>shared_buffers</code>) được ghi chậm dần xuống file dữ liệu chính trong nền bởi <code>checkpointer</code>.
+3. Nếu máy chủ mất điện đột ngột, khi khởi động lại PostgreSQL chỉ cần đọc lại WAL kể từ checkpoint gần nhất để khôi phục 100% các giao dịch đã commit.</p>
+<h3 id="streaming-replication-va-rui-ro-failover">Streaming Replication và Rủi ro Failover</h3>
+<p>Từ chính luồng WAL này, Primary đẩy bản ghi liên tục sang Replica (<strong>Streaming Replication</strong>):
+- <strong>Asynchronous (mặc định):</strong> Primary trả <code>COMMIT OK</code> ngay khi ghi WAL cục bộ xong, không chờ Replica. Độ trễ thấp nhất, nhưng tồn tại <strong>replication lag</strong> (vài ms đến vài giây). Nếu Primary chết đột ngột, dữ liệu trong khoảng lag chưa kịp sang Replica sẽ bị mất (<strong>RPO &gt; 0</strong>).
+- <strong>Synchronous:</strong> Primary chờ ít nhất 1 Replica xác nhận đã ghi WAL xuống đĩa rồi mới báo <code>COMMIT OK</code>. Không mất dữ liệu khi failover, nhưng tăng độ trễ ghi và nếu Replica sập thì lệnh ghi có thể bị treo.
+- <strong>Rủi ro Failover:</strong> Failover tự động sai cách dễ gây <strong>split-brain</strong> (hai Primary cùng nhận ghi). Vì vậy production dùng công cụ điều phối dựa trên Consensus như <strong>Patroni</strong> (kết hợp <code>etcd</code>) để đảm bảo chỉ có duy nhất 1 Primary.</p>
+<h3 id="connection-pool-va-pgbouncer">Connection Pool và PgBouncer</h3>
+<p>Mỗi kết nối tới PostgreSQL tạo ra <strong>một tiến trình OS riêng biệt (<code>fork</code>)</strong>, tiêu tốn khoảng 5 đến 10 MB RAM và làm tăng chi phí context switch cũng như tranh chấp khóa nội bộ (LWLock). Mở 1,000 kết nối trực tiếp từ 50 Pod microservice sẽ làm CPU và RAM PostgreSQL sụp đổ ngay lập tức.</p>
+<p><strong>PgBouncer</strong> đứng giữa ứng dụng và PostgreSQL làm bộ ghép kênh (connection pooler): nó nhận hàng nghìn kết nối nhẹ từ ứng dụng nhưng chỉ mở một nhóm nhỏ kết nối thật (ví dụ 20 đến 50 kết nối, tương ứng 2x đến 4x số lõi CPU) tới PostgreSQL. Ở chế độ <strong>Transaction Pooling</strong>, ngay khi ứng dụng kết thúc một transaction, kết nối thật lập tức được mượn cho client khác dùng.</p>
+<p><strong>Thử ở nhà:</strong> Trong <code>psql</code>, chạy <code>SELECT count(*), state FROM pg_stat_activity GROUP BY state;</code> để xem số kết nối <code>active</code> và <code>idle</code> hiện tại, và chạy <code>SHOW max_connections;</code> để xem ngưỡng mặc định (<code>100</code>).</p>
+<h2 id="5-b-tree-va-lsm-tree-chon-cau-truc-luu-tru-nao">5. B-tree và LSM-tree: Chọn cấu trúc lưu trữ nào?</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">B-tree / B+tree</th>
+<th style="text-align: left;">LSM-tree (Log-Structured Merge-tree)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Cơ sở dữ liệu tiêu biểu</td>
+<td style="text-align: left;">PostgreSQL, MySQL InnoDB, SQLite</td>
+<td style="text-align: left;">RocksDB, Cassandra, ScyllaDB, LevelDB</td>
+</tr>
+<tr>
+<td style="text-align: left;">Cách ghi dữ liệu</td>
+<td style="text-align: left;">Sửa tại chỗ (in-place update) theo từng page 4-16 KB</td>
+<td style="text-align: left;">Ghi tuần tự vào MemTable (RAM) + WAL, xả ra file bất biến <strong>SSTable</strong> trên đĩa, gộp dần bằng <strong>Compaction</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Write Amplification</strong></td>
+<td style="text-align: left;">Cao hơn (sửa 100 byte có thể phải ghi cả page 8 KB + WAL)</td>
+<td style="text-align: left;">Thấp lúc ghi vào đĩa (nhờ sequential I/O), nhưng tốn đĩa nền khi Compaction</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Read Amplification</strong></td>
+<td style="text-align: left;">Thấp (<code>O(log n)</code>, 3 đến 4 bước cố định)</td>
+<td style="text-align: left;">Cao hơn (phải tìm MemTable và nhiều tầng SSTable; dùng <strong>Bloom Filter</strong> để giảm số lần đọc thừa)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Phù hợp cho</td>
+<td style="text-align: left;">OLTP truyền thống, nhiều truy vấn đọc/cập nhật ngẫu nhiên, giao dịch phức tạp</td>
+<td style="text-align: left;">Tải ghi cực lớn (time-series, log, telemetry, key-value phân tán)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Thử ở nhà:</strong> Xem lại mục Bloom Filter ở <a href="data-structures.html">trang Data Structures</a> để hiểu cách LSM-tree bỏ qua ngay 99% các file SSTable không chứa key cần tìm.</p>
+<h2 id="6-ha-tang-luu-tru-block-vs-file-vs-object-iops-iostat-va-raid">6. Hạ tầng lưu trữ: Block vs File vs Object, IOPS, <code>iostat</code> và RAID</h2>
+<h3 id="block-vs-file-vs-object-storage">Block vs File vs Object Storage</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Loại lưu trữ</th>
+<th style="text-align: left;">Ví dụ AWS</th>
+<th style="text-align: left;">Cách truy cập</th>
+<th style="text-align: left;">Phù hợp cho</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Block Storage</strong></td>
+<td style="text-align: left;">AWS EBS (<code>gp3</code>, <code>io2</code>), NVMe cục bộ</td>
+<td style="text-align: left;">Gắn như ổ đĩa thô <code>/dev/nvme1n1</code>, format ext4/XFS; thường chỉ gắn vào 1 VM</td>
+<td style="text-align: left;">Database (PostgreSQL, MySQL, etcd), OS root disk</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>File Storage</strong></td>
+<td style="text-align: left;">AWS EFS, NFS</td>
+<td style="text-align: left;">Hệ thống tệp chia sẻ chuẩn POSIX, nhiều VM/Pod mount đọc-ghi cùng lúc</td>
+<td style="text-align: left;">Chia sẻ cấu hình, media, thư mục dùng chung (RWX trong K8s)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Object Storage</strong></td>
+<td style="text-align: left;">AWS S3, GCS, MinIO</td>
+<td style="text-align: left;">API HTTP (<code>PUT</code>/<code>GET</code>), không sửa giữa file (immutable), mở rộng gần như vô hạn</td>
+<td style="text-align: left;">Backup, data lake, ảnh/video, static assets, log lưu trữ lâu dài</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="iops-throughput-va-latency">IOPS, Throughput và Latency</h3>
+<p>Ba chỉ số đĩa cứng bắt buộc phải tách bạch:
+- <strong>IOPS (I/O Operations Per Second):</strong> số thao tác đọc/ghi mỗi giây (quan trọng với DB đọc/ghi nhiều block nhỏ 4-16 KB ngẫu nhiên).
+- <strong>Throughput (MB/s):</strong> lượng dữ liệu truyền mỗi giây (<code>Throughput = IOPS * Block Size</code>, quan trọng với backup, scan bảng lớn, data analytics).
+- <strong>Latency (ms):</strong> thời gian chờ xong 1 thao tác I/O (<code>await</code>). Khi hàng đợi I/O đầy, latency tăng vọt trước khi throughput đạt trần.</p>
+<p>Đọc output thực tế của <code>iostat -xz 1</code> khi đĩa đang chịu tải:</p>
+<pre><code class="language-bash">iostat -xz 1 2 | tail -n 5
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">Device    r/s     w/s    rkB/s    wkB/s  r_await  w_await  aqu-sz  %util
+nvme0n1  45.0  1820.0   720.0  29120.0     0.85    14.20   26.10   96.4
+</code></pre>
+<p><strong>Đọc output:</strong> Ổ <code>nvme0n1</code> đang nhận <code>1820</code> lệnh ghi/giây (<code>w/s</code>) tương ứng ~<code>29 MB/s</code> (<code>wkB/s</code>). Độ trễ ghi trung bình <code>w_await</code> đã vọt lên <code>14.20 ms</code> (rất chậm với NVMe/gp3 vốn dưới 1 ms), hàng đợi <code>aqu-sz = 26.10</code> và <code>%util = 96.4%</code> chứng tỏ đĩa đang bị nghẽn ghi (thường do chạm trần IOPS của ổ EBS <code>gp3</code> mặc định 3,000 IOPS hoặc bão checkpoint).</p>
+<p>Đo thử sức mạnh đĩa bằng <code>fio</code> (chỉ chạy trong thư mục tạm, tuyệt đối không trỏ thẳng vào device <code>/dev/sdX</code> đang có dữ liệu):</p>
+<pre><code class="language-bash">fio --name=randwrite-test --filename=/tmp/fio-test --size=256M --bs=4k \
+    --ioengine=libaio --iodepth=16 --rw=randwrite --direct=1 --runtime=10 --group_reporting
+</code></pre>
+<p>Output tóm tắt:</p>
+<pre><code class="language-text">  write: IOPS=2980, BW=11.6MiB/s (12.2MB/s)(116MiB/10004msec)
+    clat (usec): min=120, max=42100, avg=5350.12, stdev=2140.50
+    clat percentiles (usec): | 99.00th=[12400]
+</code></pre>
+<p><strong>Đọc output:</strong> Ghi ngẫu nhiên block <code>4k</code> bỏ qua page cache (<code>--direct=1</code>) đạt <code>2,980 IOPS</code> (~<code>11.6 MiB/s</code>) với p99 latency <code>12.4 ms</code>. Đây là cách chuẩn xác nhất để kiểm chứng ổ đĩa mới có đủ nhanh cho PostgreSQL hay <code>etcd</code> hay không.</p>
+<h3 id="raid-0-1-5-10-tom-tat">RAID 0 / 1 / 5 / 10 tóm tắt</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">RAID</th>
+<th style="text-align: left;">Số đĩa tối thiểu</th>
+<th style="text-align: left;">Dung lượng dùng được</th>
+<th style="text-align: left;">Chịu lỗi</th>
+<th style="text-align: left;">Đặc điểm chính</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>RAID 0</strong> (Striping)</td>
+<td style="text-align: left;">2</td>
+<td style="text-align: left;"><code>100%</code></td>
+<td style="text-align: left;">0 đĩa</td>
+<td style="text-align: left;">Nhanh nhất, chết 1 đĩa là mất sạch dữ liệu</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>RAID 1</strong> (Mirroring)</td>
+<td style="text-align: left;">2</td>
+<td style="text-align: left;"><code>50%</code></td>
+<td style="text-align: left;">1 đĩa</td>
+<td style="text-align: left;">Sao chép y hệt sang đĩa thứ 2, đơn giản</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>RAID 5</strong> (Striping + Parity)</td>
+<td style="text-align: left;">3</td>
+<td style="text-align: left;"><code>(N-1)/N</code></td>
+<td style="text-align: left;">1 đĩa</td>
+<td style="text-align: left;">Tiết kiệm dung lượng, nhưng ghi chậm (write penalty) và rebuild lâu dễ chết đĩa thứ 2</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>RAID 10</strong> (1 + 0)</td>
+<td style="text-align: left;">4</td>
+<td style="text-align: left;"><code>50%</code></td>
+<td style="text-align: left;">1 đĩa mỗi cặp</td>
+<td style="text-align: left;">Vừa nhanh vừa an toàn, tiêu chuẩn cho database trên bare-metal</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Thử ở nhà:</strong> Trên máy ảo Linux, cài <code>sysstat</code> và <code>fio</code>, chạy lệnh <code>fio</code> ở trên với <code>--filename=/tmp/fio-test</code>, rồi mở terminal thứ hai chạy <code>iostat -xz 1</code> để xem <code>w/s</code>, <code>w_await</code>, <code>%util</code> nhảy lên theo thời gian thực. Xóa <code>/tmp/fio-test</code> khi xong.</p>
+<h2 id="7-backup-rpo-rto-pitr-va-nguyen-tac-vang">7. Backup: RPO, RTO, PITR và nguyên tắc vàng</h2>
+<p>Mọi chiến lược sao lưu phải bắt đầu từ hai con số nghiệp vụ:
+- <strong>RPO (Recovery Point Objective):</strong> lượng dữ liệu tối đa chấp nhận bị mất khi xảy ra thảm họa (ví dụ RPO = 5 phút nghĩa là không được mất quá 5 phút giao dịch gần nhất).
+- <strong>RTO (Recovery Time Objective):</strong> thời gian tối đa cho phép hệ thống ngừng hoạt động để khôi phục xong (ví dụ RTO = 30 phút).</p>
+<h3 id="so-sanh-cac-hinh-thuc-backup">So sánh các hình thức Backup</h3>
+<ul>
+<li><strong>Logical Dump (<code>pg_dump</code>):</strong> xuất ra file SQL/custom format. Linh hoạt (khôi phục được từng bảng, nâng phiên bản major), nhưng chậm khi database lớn hơn vài chục GB và tốn CPU lúc restore.</li>
+<li><strong>Physical Snapshot (EBS Snapshot / <code>pg_basebackup</code>):</strong> chụp ở mức block đĩa. Cực nhanh với database hàng TB, nhưng cần đảm bảo tính nhất quán (hoặc kèm WAL).</li>
+<li><strong>PITR (Point-in-Time Recovery):</strong> kết hợp một bản base backup định kỳ (hàng ngày) với việc <strong>lưu trữ liên tục toàn bộ file WAL (WAL archiving)</strong> lên Object Storage (S3/GCS) bằng công cụ như <code>pgBackRest</code> hoặc <code>WAL-G</code>. Nếu lúc <code>14:05</code> ai đó chạy nhầm <code>DELETE FROM users;</code> không có <code>WHERE</code>, bạn khôi phục bản backup sáng nay rồi phát lại WAL tới đúng <code>14:04:59</code>, đạt <strong>RPO gần bằng 0</strong>.</li>
+</ul>
+<p><strong>Nguyên tắc vàng:</strong> <em>"A backup you have never restored is not a backup."</em> Bản sao lưu có thể bị lỗi mã hóa, thiếu file WAL, hoặc mất 6 tiếng mới restore xong trong khi RTO chỉ cho 30 phút. Hãy tự động hóa việc khôi phục thử định kỳ vào môi trường staging để đo đúng RTO thực tế.</p>
+<p><strong>Thử ở nhà:</strong> Dùng container PostgreSQL ở mục 2, tạo 1 bảng có dữ liệu, chạy <code>docker exec pg pg_dump -U postgres postgres &gt; /tmp/backup.sql</code>, xóa bảng đó đi, rồi khôi phục lại bằng <code>docker exec -i pg psql -U postgres postgres &lt; /tmp/backup.sql</code> để kiểm chứng quy trình restore.</p>
+<h2 id="8-con-so-va-mac-inh-can-nho">8. Con số và mặc định cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Thông số</th>
+<th style="text-align: left;">Giá trị mặc định / Chuẩn</th>
+<th style="text-align: left;">Ý nghĩa</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Kích thước trang (Page size) PostgreSQL</td>
+<td style="text-align: left;"><code>8 KB</code></td>
+<td style="text-align: left;">Đơn vị I/O cơ bản của bảng và index</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>max_connections</code> mặc định PostgreSQL</td>
+<td style="text-align: left;"><code>100</code></td>
+<td style="text-align: left;">Không tăng bừa lên 1,000; hãy dùng PgBouncer</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>shared_buffers</code> khuyến nghị</td>
+<td style="text-align: left;"><code>~25%</code> RAM máy chủ</td>
+<td style="text-align: left;">Bộ đệm trang nội bộ của PostgreSQL (phần còn lại để OS page cache)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deadlock_timeout</code> mặc định</td>
+<td style="text-align: left;"><code>1 giây</code></td>
+<td style="text-align: left;">Thời gian chờ trước khi kiểm tra vòng tròn deadlock</td>
+</tr>
+<tr>
+<td style="text-align: left;">IOPS cơ bản của AWS EBS <code>gp3</code></td>
+<td style="text-align: left;"><code>3,000 IOPS</code>, <code>125 MB/s</code></td>
+<td style="text-align: left;">Có thể tăng độc lập lên tới 16,000 IOPS / 1,000 MB/s</td>
+</tr>
+<tr>
+<td style="text-align: left;">Độ sâu B+tree cho 10 triệu dòng</td>
+<td style="text-align: left;"><code>3 đến 4</code> tầng</td>
+<td style="text-align: left;">Tốn ~3-4 lần đọc page thay vì quét hàng trăm nghìn page</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
+<h3 id="1-truy-van-ot-nhien-cham-du-khong-oi-code">1. Truy vấn đột nhiên chậm dù không đổi code</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> API vốn chạy 10 ms nay nhảy lên 4 giây.</li>
+<li><strong>Kiểm tra:</strong> Chạy <code>EXPLAIN (ANALYZE, BUFFERS) &lt;query&gt;</code> và kiểm tra <code>pg_stat_statements</code>.</li>
+<li><strong>Ý nghĩa:</strong> Bảng lớn lên vượt ngưỡng bộ nhớ hoặc thống kê quá cũ khiến Planner chuyển từ <code>Index Scan</code> sang <code>Seq Scan</code>, hoặc cột tìm kiếm bị bọc trong hàm (ví dụ <code>WHERE LOWER(email) = ...</code> làm vô hiệu hóa B+tree index thường).</li>
+</ul>
+<h3 id="2-bang-phinh-to-gap-5-lan-du-so-dong-it-table-bloat">2. Bảng phình to gấp 5 lần dù số dòng ít (Table Bloat)</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Ổ đĩa đầy dần và <code>Seq Scan</code> chậm đi rõ rệt.</li>
+<li><strong>Kiểm tra:</strong> <code>SELECT relname, n_live_tup, n_dead_tup, last_autovacuum FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 5;</code></li>
+<li><strong>Ý nghĩa:</strong> Có transaction mở quá lâu (<code>idle in transaction</code>) ngăn Autovacuum dọn dead tuple, hoặc Autovacuum bị cấu hình quá chậm so với tốc độ <code>UPDATE</code>/<code>DELETE</code>.</li>
+</ul>
+<h3 id="3-loi-too-many-clients-already-va-cpu-100">3. Lỗi <code>too many clients already</code> và CPU 100%</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Ứng dụng không mở được kết nối mới tới PostgreSQL.</li>
+<li><strong>Kiểm tra:</strong> <code>SELECT state, count(*) FROM pg_stat_activity GROUP BY state;</code></li>
+<li><strong>Ý nghĩa:</strong> Microservices mở quá nhiều kết nối trực tiếp (thường bị rò rỉ kết nối <code>idle</code>). Giải pháp chuẩn là đặt PgBouncer ở chế độ Transaction Pooling và đặt <code>idle_in_transaction_session_timeout</code>.</li>
+</ul>
+<h3 id="4-replica-bi-tre-nang-replication-lag">4. Replica bị trễ nặng (Replication Lag)</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Người dùng vừa cập nhật hồ sơ nhưng tải lại trang đọc từ Replica vẫn thấy dữ liệu cũ hàng chục giây trước.</li>
+<li><strong>Kiểm tra:</strong> Trên Primary chạy <code>SELECT client_addr, state, pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes FROM pg_stat_replication;</code></li>
+<li><strong>Ý nghĩa:</strong> Primary vừa chạy lệnh ghi hàng loạt lớn (batch update/migration) hoặc Replica đang chạy câu query báo cáo nặng khóa tranh chấp với luồng áp dụng WAL.</li>
+</ul>
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-why-does-a-btree-index-speed-up-queries-and-when-does-a-composite-index-not-get-used">Q: Why does a B+tree index speed up queries, and when does a composite index NOT get used?</h3>
+<p>B+tree giữ khóa theo thứ tự đã sắp trên cây cân bằng độ sâu chỉ 3 đến 4 tầng, giảm độ phức tạp từ <code>O(n)</code> (Seq Scan) xuống <code>O(log n)</code>. Với composite index <code>(a, b)</code>, database sắp theo <code>a</code> trước rồi mới tới <code>b</code> (leftmost prefix rule), nên truy vấn chỉ lọc theo <code>b</code> mà không có <code>a</code> thường không dùng được index này.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A B+tree keeps keys sorted in a shallow balanced tree of 3 to 4 levels, turning an O(n) full table scan into an O(log n) lookup. A composite index on <code>(a, b)</code> follows the leftmost prefix rule, so filtering only on <code>b</code> without <code>a</code> usually cannot use that index efficiently.</p>
+</blockquote>
+<h3 id="q-what-is-the-difference-between-read-committed-and-repeatable-read-and-how-does-mvcc-work">Q: What is the difference between <code>Read Committed</code> and <code>Repeatable Read</code>, and how does MVCC work?</h3>
+<p><code>Read Committed</code> nhìn thấy dữ liệu mới nhất đã commit ở từng câu lệnh (có thể gặp non-repeatable read), còn <code>Repeatable Read</code> cố định một snapshot duy nhất cho toàn bộ transaction. PostgreSQL hiện thực điều này bằng MVCC: thay vì ghi đè tại chỗ, lệnh <code>UPDATE</code> tạo phiên bản dòng mới và để lại dead tuple cũ để người đọc không chặn người ghi, sau đó <code>VACUUM</code> dọn dẹp các dead tuple.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> <code>Read Committed</code> takes a fresh snapshot per statement, while <code>Repeatable Read</code> keeps one consistent snapshot for the entire transaction. PostgreSQL implements this with MVCC by writing new row versions instead of overwriting in place so readers never block writers, and <code>VACUUM</code> later reclaims the dead tuples.</p>
+</blockquote>
+<h3 id="q-how-does-write-ahead-logging-wal-guarantee-durability-while-keeping-writes-fast">Q: How does Write-Ahead Logging (WAL) guarantee durability while keeping writes fast?</h3>
+<p>Thay vì ghi ngẫu nhiên vào nhiều trang dữ liệu trên đĩa, database ghi tuần tự mọi thay đổi vào file WAL và gọi <code>fsync()</code> trước khi báo <code>COMMIT</code>. Ghi tuần tự cực nhanh, còn các trang dữ liệu chính trong RAM được ghi xuống đĩa dần trong nền; nếu mất điện, DB chỉ cần phát lại WAL từ checkpoint gần nhất.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Instead of flushing random data pages on every commit, the database appends changes sequentially to the WAL and calls <code>fsync()</code> before acknowledging the commit. Sequential writes are fast, dirty pages are flushed asynchronously in the background, and after a crash the database replays the WAL from the last checkpoint to recover all committed transactions.</p>
+</blockquote>
+<h3 id="q-why-do-1000-direct-connections-hurt-postgresql-and-how-does-pgbouncer-help">Q: Why do 1,000 direct connections hurt PostgreSQL, and how does PgBouncer help?</h3>
+<p>PostgreSQL dùng mô hình 1 tiến trình OS cho mỗi kết nối, nên 1,000 kết nối trực tiếp tốn hàng GB RAM, gây context switch nặng và tranh chấp khóa nội bộ. PgBouncer đứng giữa gom hàng nghìn kết nối nhẹ của ứng dụng vào một pool nhỏ (vài chục kết nối thật) ở chế độ transaction pooling.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> PostgreSQL forks an OS process per connection, so 1,000 direct connections waste gigabytes of RAM and cause heavy context switching and internal lock contention. PgBouncer multiplexes thousands of client connections onto a small pool of real database connections using transaction pooling.</p>
+</blockquote>
+<h3 id="q-compare-b-tree-and-lsm-tree-storage-engines-where-is-each-used">Q: Compare B-tree and LSM-tree storage engines. Where is each used?</h3>
+<p>B-tree cập nhật tại chỗ theo page nên đọc nhanh ổn định <code>O(log n)</code> nhưng write amplification cao, phù hợp OLTP như PostgreSQL/MySQL. LSM-tree ghi tuần tự vào RAM (MemTable) rồi xả thành các file SSTable bất biến và gộp dần (compaction), cho tốc độ ghi cực cao nhưng đọc tốn công hơn (cần Bloom Filter), phù hợp hệ thống ghi nặng như Cassandra hay RocksDB.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> B-trees update pages in place, giving predictable O(log n) reads at the cost of higher write amplification, making them ideal for OLTP databases like PostgreSQL and MySQL. LSM-trees buffer writes in memory and flush immutable SSTables sequentially for very high write throughput, trading off read amplification and background compaction, as used in Cassandra and RocksDB.</p>
+</blockquote>
+<h3 id="q-what-are-the-differences-between-block-file-and-object-storage-ebs-vs-efs-vs-s3">Q: What are the differences between Block, File, and Object storage (EBS vs EFS vs S3)?</h3>
+<p>Block storage (EBS) gắn như ổ đĩa thô độ trễ thấp cho 1 VM, lý tưởng cho database. File storage (EFS) là filesystem chia sẻ POSIX cho nhiều VM/Pod gắn cùng lúc. Object storage (S3) truy cập qua HTTP API, dữ liệu bất biến, dung lượng vô hạn và rẻ nhất, dùng cho backup, media và data lake.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Block storage like EBS acts as a low-latency raw disk attached to a single instance, ideal for databases. File storage like EFS provides a shared POSIX filesystem mounted by multiple instances simultaneously. Object storage like S3 stores immutable objects accessed over HTTP with virtually unlimited scale, making it best for backups, media, and data lakes.</p>
+</blockquote>
+<h3 id="q-how-do-you-read-iostat-xz-1-to-spot-a-disk-bottleneck">Q: How do you read <code>iostat -xz 1</code> to spot a disk bottleneck?</h3>
+<p>Chú ý ba cột quan trọng: <code>r_await</code>/<code>w_await</code> (độ trễ trung bình mỗi I/O tính bằng ms), <code>aqu-sz</code> (độ dài hàng đợi I/O đang chờ) và <code>%util</code> (tỷ lệ thời gian đĩa bận). Nếu <code>await</code> tăng vọt lên hàng chục ms kèm <code>aqu-sz</code> cao và <code>%util</code> sát 100%, ổ đĩa đang bão hòa IOPS hoặc băng thông.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I focus on <code>r_await</code> and <code>w_await</code> for I/O latency, <code>aqu-sz</code> for queue depth, and <code>%util</code> for device saturation. When latency jumps into tens of milliseconds alongside a growing queue depth and <code>%util</code> near 100%, the disk is bottlenecked on IOPS or throughput.</p>
+</blockquote>
+<h3 id="q-explain-rpo-rto-and-how-point-in-time-recovery-pitr-works">Q: Explain RPO, RTO, and how Point-in-Time Recovery (PITR) works.</h3>
+<p>RPO là lượng dữ liệu tối đa chấp nhận mất; RTO là thời gian tối đa cho phép để khôi phục dịch vụ. PITR kết hợp bản base backup định kỳ với việc lưu trữ liên tục các file WAL lên S3/GCS, cho phép khôi phục database về chính xác từng giây trước khi xảy ra sự cố xóa nhầm dữ liệu.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> RPO is the maximum acceptable data loss measured in time, and RTO is the maximum acceptable downtime to recover. Point-in-Time Recovery combines periodic base backups with continuous WAL archiving to object storage so you can replay logs up to the exact second before an accidental deletion or corruption.</p>
+</blockquote>
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://use-the-index-luke.com/" target="_blank" rel="noopener">Use The Index, Luke!</a>: sách trực tuyến miễn phí xuất sắc nhất về B+tree, thứ tự cột trong composite index và cách đọc execution plan.</li>
+<li><a href="https://www.postgresql.org/docs/current/mvcc.html" target="_blank" rel="noopener">PostgreSQL Official Documentation: Concurrency Control (MVCC &amp; Isolation)</a>: tài liệu gốc giải thích chi tiết isolation levels, MVCC và locking trong PostgreSQL.</li>
+<li><a href="https://www.postgresql.org/docs/current/continuous-archiving.html" target="_blank" rel="noopener">PostgreSQL Official Documentation: WAL &amp; Continuous Archiving (PITR)</a>: hướng dẫn chính thức về WAL archiving và khôi phục theo mốc thời gian.</li>
+<li><a href="https://www.postgresql.org/docs/current/routine-vacuuming.html" target="_blank" rel="noopener">PostgreSQL Official Documentation: Routine Vacuuming</a>: cơ chế Autovacuum, table bloat và chống Transaction ID Wraparound.</li>
+<li><a href="https://dataintensive.net/" target="_blank" rel="noopener">Designing Data-Intensive Applications (DDIA) - Chương 3 &amp; Chương 7</a>: so sánh sâu B-tree vs LSM-tree và các bẫy isolation levels trong thực tế.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="distributed-systems.html">&larr; Distributed Systems</a><a class="fx-nav-next" href="sre-practice.html">SRE in Practice &rarr;</a></nav>
+  </div>
+</body>
+</html>

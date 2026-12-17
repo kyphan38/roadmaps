@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Debugging &amp; Performance | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Debugging &amp; Performance" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Deep Dive: bên trong hệ thống</div>
+    <h1 class="ed-h1">Debugging &amp; Performance</h1>
+    <p class="ed-lead">Phương pháp truy vết sự cố có hệ thống từ triệu chứng người dùng xuống kernel Linux bằng USE/RED, 60-second analysis, strace, perf, Flame Graph và cgroup.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-phuong-phap-use-va-red">2. Phương pháp USE và RED</a></li><li><a href="#3-phan-tich-linux-trong-60-giay-brendan-gregg">3. Phân tích Linux trong 60 giây (Brendan Gregg)</a></li><li><a href="#4-truy-vet-system-call-va-tai-nguyen-tien-trinh-strace-ltrace-lsof-proc">4. Truy vết System Call và Tài nguyên tiến trình: strace, ltrace, lsof, /proc</a></li><li><a href="#5-profiling-cpu-voi-perf-va-oc-flame-graph">5. Profiling CPU với perf và đọc Flame Graph</a></li><li><a href="#6-phan-vi-o-tre-memory-leak-vs-cache-growth-va-cpu-throttling">6. Phân vị độ trễ, Memory Leak vs Cache Growth và CPU Throttling</a></li><li><a href="#7-ba-case-study-thuc-chien">7. Ba Case Study thực chiến</a></li><li><a href="#8-con-so-va-cot-quan-trong-can-nho">8. Con số và Cột quan trọng cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p><a href="linux.html">Trang Linux</a>, <a href="operating-systems.html">trang Operating Systems</a> và <a href="computer-architecture.html">trang Computer Architecture</a> đã giải thích process, bộ nhớ ảo, page cache, CPU cache và I/O. Trang này trả lời câu hỏi thực chiến hơn: <strong>khi production chậm hoặc lỗi, bạn gõ lệnh gì trước, đọc cột nào và khoanh vùng nguyên nhân ra sao thay vì đoán mò?</strong></p>
+<p>Kỹ sư mới thường gặp bẫy "đoán và thử": thấy web chậm liền restart pod hoặc tăng RAM. Cách tiếp cận SRE dùng một <strong>Debug Ladder (thang truy vết)</strong> đi từ ngoài vào trong để loại trừ từng lớp:</p>
+<pre><code class="language-text">  [1. Triệu chứng người dùng]  5xx tăng? p99 chậm? Chỉ 1 endpoint hay toàn bộ?
+               |
+               v
+  [2. Ứng dụng (App)]          Log lỗi, trace chậm ở hàm nào, DB query, thread/conn pool?
+               |
+               v
+  [3. Container / Pod]         OOMKilled (137)? CPU throttling? Readiness probe fail?
+               |
+               v
+  [4. Node (OS)]               CPU, RAM, Disk I/O, Load Average, dmesg?
+               |
+               v
+  [5. Network]                 DNS chậm? TCP retransmits? Packet drop? Firewall?
+               |
+               v
+  [6. Kernel / Syscall]        strace thấy syscall treo? perf Flame Graph thấy hot function?
+</code></pre>
+<p>Giống như bác sĩ khám bệnh theo quy trình (đo huyết áp, nhịp tim trước khi chụp MRI), thang truy vết giúp bạn không bao giờ bỏ sót lớp nguyên nhân gốc.</p>
+<hr />
+<h2 id="2-phuong-phap-use-va-red">2. Phương pháp USE và RED</h2>
+<p>Để tránh lạc lối giữa hàng trăm chỉ số, ngành hạ tầng dùng hai khung phân tích bổ sung cho nhau:</p>
+<ul>
+<li><strong>RED Method</strong> (dùng cho <strong>dịch vụ / microservice</strong> hướng người dùng):</li>
+<li><strong>Rate:</strong> Số request mỗi giây (RPS).</li>
+<li><strong>Errors:</strong> Số request lỗi (5xx, timeout).</li>
+<li><strong>Duration:</strong> Phân phối độ trễ (p50, p95, p99).</li>
+<li><strong>USE Method</strong> (của Brendan Gregg, dùng cho <strong>tài nguyên phần cứng/OS</strong> như CPU, RAM, Disk, Network):</li>
+<li><strong>Utilization (Mức sử dụng):</strong> Phần trăm thời gian tài nguyên bận (ví dụ CPU 85%).</li>
+<li><strong>Saturation (Mức bão hòa):</strong> Lượng việc đang phải <strong>xếp hàng chờ</strong> vì tài nguyên đã đầy (ví dụ CPU run queue, disk queue length, swap in/out).</li>
+<li><strong>Errors (Lỗi):</strong> Số lỗi phần cứng hoặc thiết bị (ví dụ TCP retransmits, disk I/O error, OOM kill).</li>
+</ul>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tài nguyên</th>
+<th style="text-align: left;">Utilization</th>
+<th style="text-align: left;">Saturation</th>
+<th style="text-align: left;">Errors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>CPU</strong></td>
+<td style="text-align: left;"><code>mpstat</code> (<code>%usr + %sys</code>)</td>
+<td style="text-align: left;"><code>vmstat</code> cột <code>r</code> (run queue) &gt; số vCPU</td>
+<td style="text-align: left;"><code>dmesg</code> (machine check, thermal)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Memory</strong></td>
+<td style="text-align: left;"><code>free -m</code> (<code>available</code>)</td>
+<td style="text-align: left;"><code>vmstat</code> cột <code>si</code>, <code>so</code> (swap activity)</td>
+<td style="text-align: left;"><code>dmesg</code> (<code>Out of memory: Killed</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Disk I/O</strong></td>
+<td style="text-align: left;"><code>iostat -xz</code> (<code>%util</code>)</td>
+<td style="text-align: left;"><code>iostat -xz</code> (<code>aqu-sz</code>, <code>r_await</code>, <code>w_await</code>)</td>
+<td style="text-align: left;"><code>dmesg</code> (<code>I/O error</code>), <code>smartctl</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Network</strong></td>
+<td style="text-align: left;"><code>sar -n DEV</code> (<code>rxkB/s</code>, <code>txkB/s</code>)</td>
+<td style="text-align: left;"><code>sar -n DEV</code> (<code>rxdrop/s</code>), socket buffer</td>
+<td style="text-align: left;"><code>sar -n TCP,ETCP</code> (<code>retrans/s</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Đọc bảng:</strong> Rất nhiều người chỉ nhìn Utilization mà quên <strong>Saturation</strong>. Một ổ đĩa NVMe có thể báo <code>%util</code> 90% nhưng <code>r_await</code> vẫn 0.3ms (chưa bão hòa), ngược lại CPU mới 60% nhưng trong container bị giới hạn quota vẫn đang bị throttle nặng.</p>
+<p><strong>Thử ở nhà:</strong> Trên một máy Linux bất kỳ, chạy <code>nproc</code> để biết số vCPU, rồi chạy <code>vmstat 1 5</code>. Kiểm tra xem cột <code>r</code> (CPU saturation) có lớn hơn số vCPU và cột <code>si</code>/<code>so</code> (memory saturation) có khác <code>0</code> hay không. Kết quả mong đợi trên máy nhàn rỗi: <code>r</code> bằng <code>0</code> hoặc <code>1</code>, <code>si</code> và <code>so</code> đều bằng <code>0</code>.</p>
+<hr />
+<h2 id="3-phan-tich-linux-trong-60-giay-brendan-gregg">3. Phân tích Linux trong 60 giây (Brendan Gregg)</h2>
+<p>Khi vừa SSH vào một server Linux đang có sự cố, thay vì mở ngay <code>htop</code> rồi nhìn chằm chằm, hãy chạy lần lượt <strong>10 lệnh kinh điển trong 60 giây</strong> của Brendan Gregg để quét toàn bộ hệ thống theo phương pháp USE:</p>
+<pre><code class="language-bash"># 1. Xem load average 1m, 5m, 15m (đang tăng hay giảm?)
+uptime
+# 10:15:02 up 42 days,  3:11,  1 user,  load average: 8.42, 6.10, 3.25
+
+# 2. Xem lỗi kernel gần nhất (OOM killer, disk error, TCP drop)
+dmesg -T | tail -n 5
+# [Thu May  7 10:12:41 2026] Out of memory: Killed process 4812 (java) total-vm:4210540kB, anon-rss:2091200kB
+
+# 3. Tổng quan CPU, memory, swap, context switch mỗi 1 giây
+vmstat 1 3
+# procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
+#  r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st
+#  6  2      0 312400  48120 982100    0    0    12  4200 1820 9400 72 14  8  6  0
+
+# 4. Kiểm tra cân bằng CPU từng core (tìm lỗi single-threaded bottleneck)
+mpstat -P ALL 1 1
+# CPU    %usr   %sys %iowait   %steal  %idle
+# all   41.20   8.10    4.50     0.10  46.10
+#   0   98.00   2.00    0.00     0.00   0.00
+#   1   12.00   4.00    2.00     0.00  82.00
+
+# 5. Xem tiến trình nào đang ăn CPU nhiều nhất theo từng giây
+pidstat 1 1
+#   UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+#  1000      2314   89.00    6.00    0.00    1.00   95.00     0  worker-app
+
+# 6. Hiệu năng từng ổ đĩa (latency và độ dài hàng đợi)
+iostat -xz 1 1
+# Device   r/s   w/s   rkB/s   wkB/s  r_await  w_await  aqu-sz  %util
+# nvme0n1  4.0 320.0    64.0 18420.0     0.40    28.50    9.12  96.40
+
+# 7. Bộ nhớ trống thực sự (đọc cột available, KHÔNG đọc cột free)
+free -m
+#               total   used   free  shared  buff/cache  available
+# Mem:          16000   6200    420     120        9380       9410
+
+# 8. Lưu lượng mạng và gói bị drop theo card mạng
+sar -n DEV 1 1
+# IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxdrop/s
+# eth0    12400.0   11950.0   14200.5   13800.2       0.00
+
+# 9. Sức khỏe TCP: kết nối mới và tỷ lệ gửi lại gói (retransmits)
+sar -n TCP,ETCP 1 1
+# active/s  passive/s  retrans/s
+#    42.00     185.00      18.50
+
+# 10. Ảnh tổng quan tiến trình và tài nguyên
+top -bn1 | head -n 12
+</code></pre>
+<p><strong>Đọc output:</strong>
+- Ở lệnh 1 (<code>uptime</code>), load tăng dần từ <code>3.25</code> (15m) lên <code>8.42</code> (1m) cho thấy vấn đề đang <strong>nặng lên</strong>.
+- Ở lệnh 3 (<code>vmstat</code>), cột <code>r = 6</code> (tiến trình chờ CPU) và <code>b = 2</code> (tiến trình bị chặn chờ I/O ở trạng thái <code>D</code>); cột <code>st</code> (steal time) bằng <code>0</code> chứng tỏ hypervisor không cướp CPU.
+- Ở lệnh 4 (<code>mpstat</code>), CPU 0 đạt <code>100%</code> trong khi CPU 1 rảnh <code>82%</code>: dấu hiệu điển hình của một tiến trình đơn luồng (single-threaded) bị nghẽn.
+- Ở lệnh 6 (<code>iostat -xz</code>), <code>w_await = 28.50ms</code> và <code>aqu-sz = 9.12</code> cho thấy ổ đĩa đang ghi nặng và hàng đợi I/O dài.
+- Ở lệnh 9 (<code>sar -n TCP,ETCP</code>), <code>retrans/s = 18.50</code> báo hiệu mạng có mất gói hoặc nghẽn kết nối.</p>
+<p><strong>Thử ở nhà:</strong> Chạy lần lượt 5 lệnh có sẵn trên hầu hết máy Linux (<code>uptime</code>, <code>dmesg -T | tail -n 10</code>, <code>vmstat 1 3</code>, <code>free -m</code>, <code>top -bn1 | head -n 12</code>) và ghi lại các chỉ số bình thường (baseline) của máy bạn.</p>
+<hr />
+<h2 id="4-truy-vet-system-call-va-tai-nguyen-tien-trinh-strace-ltrace-lsof-proc">4. Truy vết System Call và Tài nguyên tiến trình: <code>strace</code>, <code>ltrace</code>, <code>lsof</code>, <code>/proc</code></h2>
+<p>Khi đã khoanh vùng được một PID cụ thể đang chạy chậm hoặc bị treo, bạn cần nhìn xem nó đang gọi nhân Linux làm gì và đang mở những kết nối/file nào.</p>
+<h3 id="strace-va-ltrace"><code>strace</code> và <code>ltrace</code></h3>
+<ul>
+<li><strong><code>strace</code></strong> chặn và in ra các <strong>system call</strong> (lời gọi hệ thống như <code>openat</code>, <code>read</code>, <code>write</code>, <code>connect</code>, <code>futex</code>) giữa ứng dụng và kernel.</li>
+<li><strong><code>ltrace</code></strong> tương tự nhưng theo dõi lời gọi hàm trong <strong>thư viện động (shared library)</strong> ở user space (ví dụ <code>malloc</code>, <code>strlen</code>, <code>SSL_write</code>). <code>ltrace</code> ít dùng hơn trên production vì overhead cao hơn và không hoạt động với binary biên dịch tĩnh như Go.</li>
+</ul>
+<blockquote>
+<p><strong>Cảnh báo:</strong> <code>strace</code> dừng tiến trình hai lần cho mỗi syscall, nên có thể làm chậm tiến trình nặng I/O từ 10 đến 50 lần. Trên production, chỉ chạy trong vài giây hoặc ưu tiên <code>perf</code>/eBPF.</p>
+</blockquote>
+<p>Ví dụ thống kê thời gian tiêu tốn ở từng syscall bằng <code>strace -c -p &lt;pid&gt;</code> và lọc riêng syscall mạng bằng <code>strace -f -e trace=network</code>:</p>
+<pre><code class="language-bash"># Tổng hợp syscall trong 5 giây
+timeout 5 strace -c -p 2314
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+ 81.40    0.421500       42150        10           poll
+ 11.20    0.058000         290       200        40 connect
+  4.80    0.024800          62       400           sendto
+  2.60    0.013500          33       400           recvfrom
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.517800                  1010        40 total
+</code></pre>
+<pre><code class="language-bash"># Theo dõi cả các thread con (-f) chỉ riêng syscall mạng
+strace -f -T -e trace=network -p 2314 2&gt;&amp;1 | head -n 4
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">[pid  2319] connect(12, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr(&quot;10.96.0.10&quot;)}, 16) = 0 &lt;0.000041&gt;
+[pid  2319] sendto(12, &quot;\xab\x12...db.prod.svc.cluster.local...&quot;, 54, 0, NULL, 0) = 54 &lt;0.000028&gt;
+[pid  2319] recvfrom(12, 0x7f8b1c001020, 2048, 0, NULL, NULL) = -1 EAGAIN (Resource temporarily unavailable) &lt;5.001204&gt;
+</code></pre>
+<p><strong>Đọc output:</strong> Dòng <code>recvfrom</code> ở port 53 (DNS) mất tới <code>5.001204</code> giây (<code>&lt;5.001204&gt;</code> từ cờ <code>-T</code>) rồi báo timeout. Chỉ sau 2 lệnh <code>strace</code>, bạn đã chứng minh app bị treo do truy vấn DNS chứ không phải do code tính toán chậm.</p>
+<h3 id="lsof-va-he-thong-file-ao-procpid"><code>lsof</code> và hệ thống file ảo <code>/proc/&lt;pid&gt;/</code></h3>
+<p>Mọi socket mạng, file log, pipe trên Linux đều là <strong>file descriptor (FD)</strong>. Khi ứng dụng báo lỗi <code>Too many open files</code>, hãy kiểm tra ngay giới hạn FD và danh sách FD đang mở:</p>
+<pre><code class="language-bash"># Kiểm tra giới hạn cứng/mềm (Max open files, Max processes)
+grep -E &quot;Max open files|Max processes&quot; /proc/2314/limits
+
+# Kiểm tra bộ nhớ RSS, số thread, voluntary/nonvoluntary context switches
+grep -E &quot;VmRSS|Threads|ctxt_switches&quot; /proc/2314/status
+
+# Đếm tổng số FD và liệt kê các kết nối mạng đang mở của PID 2314
+lsof -p 2314 | wc -l
+lsof -nP -iTCP -p 2314 | head -n 5
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">Max processes             62987                62987                processes
+Max open files            1024                 4096                 files
+VmRSS:    245120 kB
+Threads:    24
+voluntary_ctxt_switches:    184201
+nonvoluntary_ctxt_switches: 412
+1019
+COMMAND    PID USER   FD   TYPE DEVICE SIZE/OFF NODE NAME
+worker-ap 2314 app    18u  IPv4  91240      0t0  TCP 10.244.1.8:48210-&gt;10.96.12.5:5432 (CLOSE_WAIT)
+worker-ap 2314 app    19u  IPv4  91245      0t0  TCP 10.244.1.8:48212-&gt;10.96.12.5:5432 (CLOSE_WAIT)
+</code></pre>
+<p><strong>Đọc output:</strong> <code>Max open files</code> soft limit là <code>1024</code>, trong khi <code>lsof</code> đếm được <code>1019</code> FD đang mở, và hàng loạt socket tới Postgres (<code>:5432</code>) nằm kẹt ở trạng thái <code>CLOSE_WAIT</code> (phía server đã đóng kết nối nhưng code app quên gọi <code>close()</code>). Đây là bằng chứng rõ ràng của <strong>socket/FD leak</strong>.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>strace -c ls /tmp</code> trên Linux để xem <code>ls</code> gọi những syscall nào (thường thấy <code>openat</code>, <code>getdents64</code>, <code>write</code>, <code>close</code>), sau đó chạy <code>grep -E "VmRSS|Threads" /proc/$$/status</code> để đọc thông tin của chính shell hiện tại.</p>
+<hr />
+<h2 id="5-profiling-cpu-voi-perf-va-oc-flame-graph">5. Profiling CPU với <code>perf</code> và đọc Flame Graph</h2>
+<p>Khi <code>pidstat</code> hoặc <code>top</code> cho thấy một tiến trình ngốn 100% CPU ở user space (<code>%usr</code>), <code>strace</code> sẽ không giúp ích nhiều vì tiến trình đang tính toán chứ không gọi syscall. Lúc này bạn dùng <strong><code>perf</code></strong>, công cụ lấy mẫu (sampling profiler) của nhân Linux với chi phí rất thấp (thường dưới 2% CPU).</p>
+<pre><code class="language-bash"># Xem nhanh hàm nào đang ăn CPU nhiều nhất theo thời gian thực
+sudo perf top -p 2314
+
+# Ghi mẫu stack trace ở tần số 99 Hz (-F 99) kèm call graph (-g) trong 30 giây
+sudo perf record -F 99 -g -p 2314 -- sleep 30
+
+# Xem báo cáo dạng text ngay trong terminal
+sudo perf report --stdio --no-children | head -n 12
+</code></pre>
+<p>Output (<code>perf report</code>):</p>
+<pre><code class="language-text"># Overhead  Command     Shared Object      Symbol
+# ........  ..........  .................  ....................................
+    46.20%  worker-app  worker-app         [.] encoding/json.(*decodeState).object
+    24.80%  worker-app  worker-app         [.] regexp.(*Regexp).FindAllString
+    11.10%  worker-app  [kernel.kallsyms]  [k] copy_user_enhanced_fast_string
+     6.40%  worker-app  worker-app         [.] runtime.mallocgc
+</code></pre>
+<p><strong>Đọc output:</strong> Hơn 71% thời gian CPU của <code>worker-app</code> đang dành cho parse JSON (<code>46.2%</code>) và chạy biểu thức chính quy (<code>24.8%</code>).</p>
+<h3 id="cach-oc-flame-graph-bieu-o-ngon-lua">Cách đọc Flame Graph (biểu đồ ngọn lửa)</h3>
+<p>Từ file <code>perf.data</code>, bộ script <code>FlameGraph</code> của Brendan Gregg chuyển hàng nghìn stack trace thành một file SVG trực quan:</p>
+<pre><code class="language-text">  |  [  json.Unmarshal  (46%)  ] | [ regexp.Find (25%) ] | [ mallocgc ] |  &lt;-- Đỉnh (hàm đang chạy trên CPU)
+  |  [      parsePayload       ] | [   validateInput   ] | [  handle  ] |
+  |  [                     http.HandlerFunc (100%)                    ] |  &lt;-- Gốc (hàm gọi ban đầu)
+</code></pre>
+<p>Ba quy tắc đọc Flame Graph bạn phải nhớ:
+1. <strong>Trục dọc (Y-axis)</strong> là <strong>độ sâu của call stack</strong>: hàm ở dưới gọi hàm ở trên. Các thanh nằm ở <strong>đỉnh (top edge)</strong> là hàm thực sự đang chiếm CPU tại thời điểm lấy mẫu.
+2. <strong>Chiều rộng của mỗi ô (width)</strong> tỷ lệ thuận với <strong>phần trăm tổng thời gian CPU</strong> mà hàm đó (và các hàm con của nó) tiêu tốn. Hãy tìm các <strong>mặt phẳng rộng ở đỉnh (wide plateaus)</strong>.
+3. <strong>Trục ngang (X-axis) KHÔNG phải là thời gian!</strong> Các khung được sắp xếp theo <strong>thứ tự bảng chữ cái</strong> để gộp các stack giống nhau lại cho dễ nhìn.</p>
+<p><strong>Thử ở nhà:</strong> Trên một máy Linux có gói <code>linux-tools-common</code> (hoặc <code>perf</code>), chạy một vòng lặp Python nhỏ tốn CPU (<code>python3 -c 'sum(i*i for i in range(50_000_000))' &amp;</code>) rồi đo bằng <code>sudo perf stat -p $!</code> để xem số chu kỳ CPU (<code>cycles</code>), số lệnh thực thi (<code>instructions</code>) và chỉ số <code>IPC</code> (instructions per cycle).</p>
+<hr />
+<h2 id="6-phan-vi-o-tre-memory-leak-vs-cache-growth-va-cpu-throttling">6. Phân vị độ trễ, Memory Leak vs Cache Growth và CPU Throttling</h2>
+<h3 id="phan-vi-o-tre-p50-p99-va-coordinated-omission">Phân vị độ trễ (p50, p99) và Coordinated Omission</h3>
+<p><strong>Độ trễ trung bình (average) nói dối.</strong> Giả sử 99 request chạy hết 10ms và 1 request bị treo 10,000ms (10 giây). Trung bình là <code>(990 + 10000) / 100 = 109.9ms</code> (nghe có vẻ chấp nhận được), nhưng <strong>p99</strong> (phân vị thứ 99) là <strong>10,000ms</strong>: cứ 100 người dùng thì có 1 người phải chờ 10 giây. Trong kiến trúc microservice, nếu một trang web gọi 20 dịch vụ song song và mỗi dịch vụ có p99 chậm, xác suất người dùng dính ít nhất 1 lần chậm là <code>1 - 0.99^20 = 18.2%</code>!</p>
+<p>Khi chạy load test, hãy cảnh giác lỗi <strong>Coordinated Omission</strong> (bỏ sót đồng bộ): nếu công cụ load test (kiểu vòng lặp tuần tự đơn giản) chờ request 1 xong mới gửi request 2, thì khi server bị đứng hình 5 giây, công cụ chỉ ghi nhận <strong>1</strong> request chậm thay vì 500 request đáng lẽ đã đến trong 5 giây đó. Kết quả p99 sẽ đẹp giả tạo. Hãy dùng công cụ hỗ trợ tốc độ đến cố định (open-loop load generator như <code>wrk2</code>, <code>k6</code> constant-arrival-rate, hoặc <code>vegeta</code>).</p>
+<h3 id="phan-biet-memory-leak-va-page-cache-growth">Phân biệt Memory Leak và Page Cache Growth</h3>
+<p>Trên Linux, cột <code>free</code> trong <code>free -m</code> tụt về gần 0 là <strong>chuyện hoàn toàn bình thường</strong>, vì nhân Linux tận dụng RAM trống làm <strong>Page Cache</strong> (<code>buff/cache</code>) để đọc đĩa nhanh hơn và sẽ tự giải phóng ngay khi ứng dụng cần.</p>
+<ul>
+<li><strong>Cache growth (lành tính):</strong> <code>buff/cache</code> tăng dần, <code>free</code> giảm về gần 0, nhưng cột <strong><code>available</code></strong> vẫn cao và ổn định; <code>VmRSS</code> của tiến trình không tăng mãi.</li>
+<li><strong>Memory leak (lỗi thật):</strong> Cột <strong><code>available</code></strong> giảm đều theo thời gian về sát 0, <code>VmRSS</code> (hoặc <code>AnonRSS</code> trong <code>/proc/&lt;pid&gt;/status</code>) của một tiến trình tăng thẳng đứng không giảm sau khi hết tải, rồi dẫn đến swap (<code>si</code>/<code>so</code> &gt; 0) hoặc <strong>OOMKilled</strong>.</li>
+</ul>
+<h3 id="cpu-throttling-trong-container-cgroup-v2">CPU Throttling trong Container (cgroup v2)</h3>
+<p>Một trong những nguyên nhân gây tăng đột biến p99 trên Kubernetes mà ít người để ý là <strong>CPU throttling</strong> do đặt <code>resources.limits.cpu</code> quá chặt.</p>
+<p>Kubernetes dùng <strong>CFS (Completely Fair Scheduler) quota</strong> trong Linux cgroup (mặc định chu kỳ <code>100ms</code>). Nếu bạn đặt <code>limits.cpu: 500m</code>, container chỉ được dùng tối đa <code>50ms</code> CPU trong mỗi chu kỳ <code>100ms</code>. Nếu một ứng dụng đa luồng (ví dụ 4 thread) chạy cùng lúc trong <code>12.5ms</code> đầu tiên, nó tiêu sạch <code>4 * 12.5 = 50ms</code> quota và bị kernel <strong>đóng băng hoàn toàn trong 87.5ms còn lại</strong>, khiến độ trễ request nhảy vọt dù biểu đồ CPU trung bình trên Grafana chỉ báo 40%!</p>
+<p>Kiểm tra trực tiếp bên trong container (cgroup v2 trên Linux 5.x/6.x):</p>
+<pre><code class="language-bash">cat /sys/fs/cgroup/cpu.stat
+</code></pre>
+<p>Output:</p>
+<pre><code class="language-text">usage_usec 1482910420
+user_usec 1291042100
+system_usec 191868320
+nr_periods 18420
+nr_throttled 4912
+throttled_usec 312480000
+</code></pre>
+<p><strong>Đọc output:</strong> Trong <code>18,420</code> chu kỳ (<code>nr_periods</code>), container bị ép dừng tới <code>4,912</code> lần (<code>nr_throttled</code>), tương đương <strong>26.7% số chu kỳ bị throttle</strong>, tổng thời gian bị đóng băng là <code>312.48</code> giây (<code>throttled_usec</code>). Tỷ lệ <code>nr_throttled / nr_periods &gt; 5%</code> là dấu hiệu rõ ràng cần tăng <code>limits.cpu</code> (hoặc bỏ CPU limit và chỉ giữ <code>requests.cpu</code> tùy chính sách cụm).</p>
+<p><strong>Thử ở nhà:</strong> Chạy một container Docker giới hạn nửa core CPU và tạo tải CPU, sau đó đọc <code>cpu.stat</code>:</p>
+<pre><code class="language-bash">docker run --rm --cpus=&quot;0.5&quot; alpine sh -c 'timeout 3 yes &gt; /dev/null 2&gt;&amp;1; cat /sys/fs/cgroup/cpu.stat'
+</code></pre>
+<p>Kết quả mong đợi: thấy <code>nr_throttled</code> lớn hơn <code>0</code> và <code>throttled_usec</code> tăng rõ rệt.</p>
+<hr />
+<h2 id="7-ba-case-study-thuc-chien">7. Ba Case Study thực chiến</h2>
+<h3 id="case-1-load-average-rat-cao-120-nhung-cpu-ranh-95">Case 1: Load Average rất cao (12.0) nhưng CPU rảnh 95%</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Alert load average nổ trên node 4 vCPU, ứng dụng chậm, nhưng <code>top</code> báo <code>%id</code> (CPU idle) tới 95%.</li>
+<li><strong>Truy vết:</strong>
+  <code>bash
+  vmstat 1 3
+  # r=0, b=11, us=3, sy=2, id=85, wa=10
+  ps -eo pid,stat,comm,wchan:20 | grep ' D'
+  # 4120 D    postgres        blk_mq_get_tag
+  # 4121 D    postgres        nfs_wait_bit_uninterruptible
+  iostat -xz 1 1
+  # nvme0n1 ... w_await=480.20ms, aqu-sz=12.4, %util=100.0</code></li>
+<li><strong>Kết luận:</strong> Trên Linux, <strong>Load Average tính cả tiến trình đang chạy CPU (<code>R</code>) VÀ tiến trình đang ngủ không thể ngắt chờ I/O (<code>D</code> - uninterruptible sleep)</strong>. Ở đây 11 tiến trình nằm ở trạng thái <code>D</code> chờ ổ đĩa/NFS bị nghẽn (<code>w_await = 480ms</code>). Tăng CPU không giải quyết được gì; phải xử lý tắc nghẽn lưu trữ (tăng IOPS, giảm checkpoint ghi đồng loạt, hoặc sửa NFS mount bị treo).</li>
+</ul>
+<h3 id="case-2-http-api-cuc-cham-p99-51-giay-nhung-cpu-chi-15">Case 2: HTTP API cực chậm (p99 = 5.1 giây) nhưng CPU chỉ 15%</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> Dịch vụ gọi nội bộ trên Kubernetes thỉnh thoảng bị chậm đúng bội số 5 giây, CPU và RAM đều rất thấp.</li>
+<li><strong>Truy vết:</strong>
+  1. Kiểm tra <code>strace -f -T -e trace=network -p &lt;pid&gt;</code> thấy <code>recvfrom</code> tới CoreDNS (<code>:53</code>) bị timeout đúng <code>5.001s</code> (hiện tượng tương tự lỗi conntrack race của UDP DNS hoặc <code>ndots:5</code> trong <code>/etc/resolv.conf</code> làm mỗi tên miền bị thử nối thêm 4 search domain trước khi phân giải đúng).
+  2. Một kịch bản phổ biến khác của "HTTP chậm, CPU thấp" là <strong>cạn DB connection pool</strong>: app dành 99% thời gian ngồi chờ (<code>futex</code>/channel wait) để mượn 1 kết nối từ pool, nên CPU gần như không làm gì. Kiểm tra bằng metric <code>db_pool_wait_duration_seconds</code> hoặc <code>lsof -iTCP:5432</code> đếm số kết nối <code>ESTABLISHED</code>.</li>
+<li><strong>Cách xử lý:</strong> Dùng <strong>NodeLocal DNSCache</strong> hoặc thêm dấu chấm cuối tên miền (FQDN) / giảm <code>ndots:2</code> nếu do DNS; tối ưu query chậm và chỉnh kích thước connection pool hợp lý nếu do DB pool.</li>
+</ul>
+<h3 id="case-3-pod-lien-tuc-bi-oomkilled-exit-code-137">Case 3: Pod liên tục bị <code>OOMKilled</code> (Exit Code 137)</h3>
+<ul>
+<li><strong>Triệu chứng:</strong> <code>kubectl get pods</code> báo <code>CrashLoopBackOff</code>, <code>Last State: Terminated (Reason: OOMKilled, Exit Code: 137)</code>.</li>
+<li><strong>Giải thích nhanh:</strong> Exit code <code>137 = 128 + 9</code> (<code>SIGKILL</code>). Khi tổng bộ nhớ tiêu thụ của container (bao gồm heap + stack + <strong>page cache bên trong cgroup</strong>) vượt <code>resources.limits.memory</code>, kernel OOM killer bắn <code>SIGKILL</code> vào tiến trình trong container đó.</li>
+<li><strong>Truy vết:</strong>
+  ```bash
+  kubectl describe pod payment-6f9c -n prod | grep -A 6 "Last State"
+  # Last State:     Terminated
+  #   Reason:       OOMKilled
+  #   Exit Code:    137</li>
+</ul>
+<p># Trên node (hoặc trong cgroup nếu còn sống):
+  dmesg -T | grep -i -E "oom|killed process" | tail -n 2
+  # [Thu May  7 11:04:12 2026] Memory cgroup out of memory: Killed process 9120 (node) total-vm:1820400kB, anon-rss:524100kB
+  <code>``
+- **Cách xử lý:** Kiểm tra heap limit của runtime (ví dụ</code>GOMEMLIMIT<code>cho Go,</code>-XX:MaxRAMPercentage<code>cho JVM,</code>--max-old-space-size<code>cho Node.js) sao cho nằm dưới</code>limits.memory` khoảng 15% đến 20%; chụp heap profile để kiểm tra có memory leak thật hay chỉ vì limit đặt quá nhỏ so với tải đỉnh.</p>
+<p><strong>Thử ở nhà:</strong> Tạo một container bị OOMKilled có chủ đích trên Docker để tự mắt thấy exit code 137:</p>
+<pre><code class="language-bash">docker run --rm --memory=&quot;32m&quot; --memory-swap=&quot;32m&quot; python:3.12-alpine python3 -c 'a = bytearray(50 * 1024 * 1024)'
+echo &quot;Exit code: $?&quot;
+</code></pre>
+<p>Kết quả mong đợi: lệnh bị ngắt ngay lập tức và in ra <code>Exit code: 137</code>.</p>
+<hr />
+<h2 id="8-con-so-va-cot-quan-trong-can-nho">8. Con số và Cột quan trọng cần nhớ</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Chỉ số / Lệnh</th>
+<th style="text-align: left;">Ngưỡng cảnh báo</th>
+<th style="text-align: left;">Ý nghĩa</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>vmstat</code> cột <code>r</code></td>
+<td style="text-align: left;"><code>r &gt; số vCPU</code> kéo dài</td>
+<td style="text-align: left;">CPU đang bão hòa (có hàng đợi)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>vmstat</code> cột <code>b</code></td>
+<td style="text-align: left;"><code>b &gt; 0</code> kéo dài</td>
+<td style="text-align: left;">Tiến trình kẹt trạng thái <code>D</code> chờ I/O</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>vmstat</code> cột <code>si</code>, <code>so</code></td>
+<td style="text-align: left;">Khác <code>0</code> liên tục</td>
+<td style="text-align: left;">Hệ thống đang swap, thiếu RAM nghiêm trọng</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>iostat -xz</code> <code>r_await</code> / <code>w_await</code></td>
+<td style="text-align: left;"><code>&gt; 10ms</code> (SSD/NVMe)</td>
+<td style="text-align: left;">Độ trễ đĩa tăng cao bất thường</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cgroup</code> <code>nr_throttled / nr_periods</code></td>
+<td style="text-align: left;"><code>&gt; 5%</code></td>
+<td style="text-align: left;">Container đang bị CPU throttling</td>
+</tr>
+<tr>
+<td style="text-align: left;">Exit code <code>137</code></td>
+<td style="text-align: left;"><code>128 + 9 (SIGKILL)</code></td>
+<td style="text-align: left;">Thường là OOMKilled hoặc bị <code>kill -9</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Exit code <code>143</code></td>
+<td style="text-align: left;"><code>128 + 15 (SIGTERM)</code></td>
+<td style="text-align: left;">Bị dừng có kiểm soát (graceful shutdown)</td>
+</tr>
+<tr>
+<td style="text-align: left;">DNS timeout mặc định</td>
+<td style="text-align: left;"><code>5 giây</code></td>
+<td style="text-align: left;">Thường do mất gói UDP DNS hoặc <code>ndots:5</code></td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
+<ol>
+<li><strong>Đọc nhầm cột <code>free</code> thay vì <code>available</code> trong <code>free -m</code>:</strong> Tưởng server sắp hết RAM nên nâng cấp máy oan. Luôn nhìn <code>available</code> và kiểm tra <code>si</code>/<code>so</code> trong <code>vmstat</code>.</li>
+<li><strong>Chạy <code>strace</code> trực tiếp trên dịch vụ tải cao ở production:</strong> Làm ứng dụng chậm gấp nhiều lần và gây timeout dây chuyền. Chỉ dùng <code>strace</code> vài giây trên 1 pod tách riêng hoặc dùng <code>perf</code>.</li>
+<li><strong>Đặt <code>limits.cpu</code> quá nhỏ cho ứng dụng đa luồng:</strong> Gây p99 latency nhảy vọt dù CPU trung bình thấp. Kiểm tra <code>cpu.stat</code> xem <code>nr_throttled</code> có tăng nhanh không.</li>
+<li><strong>Dùng load generator kiểu closed-loop bỏ qua Coordinated Omission:</strong> Kết quả benchmark đẹp nhưng ra production vẫn chậm. Luôn dùng công cụ hỗ trợ tốc độ gửi cố định (<code>wrk2</code>, <code>k6</code> constant-arrival-rate).</li>
+</ol>
+<hr />
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-walk-me-through-how-you-debug-a-slow-web-service-in-production">Q: Walk me through how you debug a slow web service in production.</h3>
+<p>Ý chính: Dùng Debug Ladder từ ngoài vào trong kết hợp RED và USE: xác nhận phạm vi triệu chứng (endpoint, p99, error rate), kiểm tra thay đổi gần nhất, kiểm tra lớp app/pod (OOM, CPU throttling, DB pool), rồi xuống node bằng 60-second Linux analysis (<code>vmstat</code>, <code>iostat</code>, <code>sar</code>) và <code>perf</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I follow a top-down debug ladder using RED and USE metrics. First, I check whether the slowdown affects all endpoints or a specific one and look for recent deployments. Next, I inspect app logs, traces, and container health like CPU throttling or OOM kills, and then move to the host with Linux tools such as vmstat, iostat, sar, and perf to isolate CPU, memory, disk, or network bottlenecks.</p>
+</blockquote>
+<h3 id="q-explain-the-difference-between-the-use-method-and-the-red-method">Q: Explain the difference between the USE method and the RED method.</h3>
+<p>Ý chính: RED (Rate, Errors, Duration) tập trung vào trải nghiệm dịch vụ ở tầng ứng dụng; USE (Utilization, Saturation, Errors) tập trung vào tài nguyên hạ tầng như CPU, RAM, disk, network.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The RED method measures Rate, Errors, and Duration, and it is designed for user-facing services and microservices. The USE method measures Utilization, Saturation, and Errors for every hardware or OS resource like CPU, memory, disk, and network. In practice, RED tells me that a service is unhealthy, and USE helps me find which underlying resource is saturated.</p>
+</blockquote>
+<h3 id="q-why-can-a-linux-server-have-a-very-high-load-average-while-cpu-usage-is-almost-idle">Q: Why can a Linux server have a very high load average while CPU usage is almost idle?</h3>
+<p>Ý chính: Load average trên Linux tính cả tiến trình đang chờ CPU (<code>R</code>) và tiến trình ở trạng thái <code>D</code> (uninterruptible sleep) đang chờ disk hoặc NFS I/O.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> On Linux, load average includes not only runnable processes waiting for CPU, but also processes in uninterruptible sleep, or D state, usually waiting on slow disk or NFS I/O. If many processes are blocked on storage, load average shoots up while CPU stays mostly idle. I confirm this using vmstat's blocked column and iostat await times.</p>
+</blockquote>
+<h3 id="q-how-do-you-tell-the-difference-between-a-real-memory-leak-and-normal-linux-page-cache-growth">Q: How do you tell the difference between a real memory leak and normal Linux page cache growth?</h3>
+<p>Ý chính: Page cache tăng làm <code>free</code> giảm nhưng <code>available</code> vẫn cao và ổn định; memory leak làm <code>available</code> tụt dần về 0 và <code>VmRSS</code>/<code>AnonRSS</code> của một tiến trình tăng liên tục không giảm.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Linux uses free RAM for page cache, so a low free column in free -m is normal. With healthy cache growth, the available column stays stable and the kernel can reclaim cache instantly. In a real memory leak, available memory drops steadily toward zero while a specific process's anonymous RSS grows without bound until swap spikes or the OOM killer triggers.</p>
+</blockquote>
+<h3 id="q-what-causes-cpu-throttling-in-kubernetes-containers-and-how-do-you-detect-it">Q: What causes CPU throttling in Kubernetes containers, and how do you detect it?</h3>
+<p>Ý chính: Do CFS quota giới hạn lượng CPU trong mỗi chu kỳ 100ms khi đặt <code>limits.cpu</code>; tiến trình đa luồng đốt hết quota sớm sẽ bị đóng băng phần còn lại của chu kỳ. Kiểm tra <code>nr_throttled</code> và <code>throttled_usec</code> trong <code>/sys/fs/cgroup/cpu.stat</code>.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Container CPU throttling happens when a container uses up its Linux CFS CPU quota for a 100-millisecond period, often because multiple threads burst at once. The kernel pauses the container until the next period, causing p99 latency spikes even if average CPU looks low. I detect it by checking nr_throttled and throttled_usec in /sys/fs/cgroup/cpu.stat.</p>
+</blockquote>
+<h3 id="q-how-do-you-read-a-cpu-flame-graph">Q: How do you read a CPU Flame Graph?</h3>
+<p>Ý chính: Trục dọc là call stack (hàm ở đỉnh đang chạy trên CPU), chiều rộng là tỷ lệ thời gian CPU tiêu tốn, còn trục ngang sắp xếp theo bảng chữ cái chứ không phải dòng thời gian.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> In a CPU flame graph, the y-axis shows the call stack depth with the top edge representing the functions actually running on CPU. The width of each box is proportional to the percentage of CPU time spent in that function and its children. Importantly, the x-axis is sorted alphabetically to merge similar stacks, not ordered by time.</p>
+</blockquote>
+<h3 id="q-when-would-you-use-strace-versus-perf-and-what-is-the-risk-of-strace-in-production">Q: When would you use <code>strace</code> versus <code>perf</code>, and what is the risk of <code>strace</code> in production?</h3>
+<p>Ý chính: <code>strace</code> dùng để soi chi tiết từng syscall (như DNS timeout, mở file lỗi) nhưng có overhead rất lớn; <code>perf</code> lấy mẫu nhẹ nhàng để tìm hàm nóng (CPU-bound).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I use strace when I need to inspect exact system calls, arguments, and errors, such as tracing a hanging DNS lookup or socket leak. However, strace pauses the process on every syscall and can severely slow down production workloads, so I run it briefly or avoid it on hot paths. For CPU-bound profiling, I use perf because sampling has very low overhead.</p>
+</blockquote>
+<h3 id="q-a-pod-restarts-with-exit-code-137-what-happened-and-how-do-you-investigate">Q: A pod restarts with exit code 137. What happened and how do you investigate?</h3>
+<p>Ý chính: Exit code 137 (<code>128 + 9</code>) là <code>SIGKILL</code>, phổ biến nhất là bị cgroup OOM killer kết liễu khi vượt <code>limits.memory</code>. Kiểm tra <code>kubectl describe pod</code>, <code>dmesg</code>, và cấu hình giới hạn heap của runtime (Go/JVM/Node).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Exit code 137 means the process received SIGKILL, which in Kubernetes almost always indicates an OOMKill because the container exceeded its memory limit. I confirm this in kubectl describe pod and node dmesg logs, then check whether the runtime heap limit like GOMEMLIMIT or JVM MaxRAMPercentage is properly tuned below the container limit or if there is a memory leak.</p>
+</blockquote>
+<h3 id="q-why-are-percentiles-like-p99-better-than-averages-for-measuring-latency">Q: Why are percentiles like p99 better than averages for measuring latency?</h3>
+<p>Ý chính: Giá trị trung bình che giấu các request cực chậm ở đuôi phân phối (tail latency), trong khi p99 phản ánh đúng trải nghiệm của nhóm người dùng bị ảnh hưởng nặng nhất, đặc biệt khi một trang gọi nhiều microservice.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Averages hide tail latency because a small number of very slow requests barely move the mean. Percentiles like p95 and p99 show what the slowest users actually experience. In microservices, where one user request fans out to many backend calls, bad tail latency on a single service quickly impacts a large share of users.</p>
+</blockquote>
+<hr />
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://www.brendangregg.com/usemethod.html" target="_blank" rel="noopener">The USE Method (Brendan Gregg)</a>: Tài liệu gốc về phương pháp Utilization, Saturation, Errors cùng checklist lệnh chi tiết cho Linux.</li>
+<li><a href="https://www.brendangregg.com/linuxperf.html" target="_blank" rel="noopener">Linux Performance (Brendan Gregg)</a>: Bản đồ tổng hợp toàn bộ công cụ phân tích hiệu năng Linux theo từng tầng kernel.</li>
+<li><a href="https://www.brendangregg.com/flamegraphs.html" target="_blank" rel="noopener">Flame Graphs (Brendan Gregg)</a>: Hướng dẫn tạo và đọc Flame Graph từ <code>perf</code> và các profiler khác.</li>
+<li><a href="https://jvns.ca/blog/2017/07/05/linux-tracing-systems/" target="_blank" rel="noopener">Linux Tracing Systems (Julia Evans)</a>: Giải thích ngắn gọn, dễ hiểu sự khác nhau giữa <code>strace</code>, <code>perf</code>, <code>ftrace</code> và eBPF.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="sre-practice.html">&larr; SRE in Practice</a><a class="fx-nav-next" href="cloud-architecture.html">Cloud Architecture &rarr;</a></nav>
+  </div>
+</body>
+</html>
