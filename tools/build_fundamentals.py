@@ -19,7 +19,7 @@ OUT = ROOT / "site" / "tracks" / "fundamentals"
 
 # Page order matches the flashcard decks.
 ORDER = {
-    "Start": ["learning-map", "request-journey", "numbers-to-know"],
+    "Start": ["learning-map", "request-journey", "numbers-to-know", "mental-math", "scenario-playbook"],
     "DevOps": ["kubernetes", "linux", "networking", "docker", "terraform", "aws", "cicd-git",
                "observability-sre", "security", "scripting", "devops-general", "ai"],
     "CS": ["data-structures", "algorithms", "binary", "computer-architecture", "operating-systems",

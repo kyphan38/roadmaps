@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mental Math &amp; Searching | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Mental Math &amp; Searching" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Bắt đầu ở đây</div>
+    <h1 class="ed-h1">Mental Math &amp; Searching</h1>
+    <p class="ed-lead">Kỹ thuật tính nhẩm lũy thừa của 2, đổi đơn vị thời gian và dữ liệu, ứng dụng tìm kiếm nhị phân khi debug và 20 bài tập phản xạ nhanh.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-quy-tac-vang-luy-thua-cua-2-va-cach-oc-so-lon">2. Quy tắc vàng lũy thừa của 2 và cách đọc số lớn</a></li><li><a href="#3-quy-tac-so-mu-oi-2n-sang-thap-phan-va-log2-trong-au">3. Quy tắc số mũ, đổi 2^n sang thập phân và log2 trong đầu</a></li><li><a href="#4-cac-bai-toan-he-thong-thuc-chat-la-tinh-nham">4. Các bài toán hệ thống thực chất là tính nhẩm</a></li><li><a href="#5-toan-thoi-gian-luu-luong-bang-thong-va-big-o">5. Toán thời gian, lưu lượng, băng thông và Big-O</a></li><li><a href="#6-tu-duy-tim-kiem-nhi-phan-trong-van-hanh-thuc-te">6. Tư duy tìm kiếm nhị phân trong vận hành thực tế</a></li><li><a href="#7-cach-noi-khi-tinh-nham-trong-phong-van">7. Cách nói khi tính nhẩm trong phỏng vấn</a></li><li><a href="#8-loi-hay-gap-va-cach-tranh">8. Lỗi hay gặp và cách tránh</a></li><li><a href="#9-20-bai-tap-tinh-nham-nhanh">9. 20 bài tập tính nhẩm nhanh</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
+<p>Trong vận hành và phỏng vấn SRE/DevOps, không ai bắt bạn nhân nhẩm từng chữ số lẻ. Điều cần có là <strong>back-of-the-envelope estimation</strong> (ước lượng nhanh): tính đúng <strong>order of magnitude</strong> (bậc độ lớn: nghìn, triệu, tỷ) trong 15 giây để <strong>ước lượng trước khi xây</strong> và <strong>bắt lỗi số liệu sai</strong> (thấy dashboard báo 50,000 QPS cho 5 triệu request/ngày là biết sai đơn vị). Giống như mua 10 món giá 50,000 đồng, bạn biết ngay hóa đơn ~500,000 đồng; nếu thu ngân đọc 5,000,000 đồng, bạn phát hiện ngay.</p>
+<pre><code>[1. Làm tròn] -&gt; [2. Bậc độ lớn] -&gt; [3. Kiểm tra ngược] -&gt; [4. Quyết định]
+</code></pre>
+<p>Xem thêm bảng độ trễ, cổng mạng và giới hạn Linux tại <a href="numbers-to-know.html">Numbers to Know</a>. Trang này tập trung vào <strong>cách tự tính</strong> và <strong>cách nói thành tiếng</strong>.</p>
+<hr />
+<h2 id="2-quy-tac-vang-luy-thua-cua-2-va-cach-oc-so-lon">2. Quy tắc vàng lũy thừa của 2 và cách đọc số lớn</h2>
+<p>Mọi phép tính nhẩm trong máy tính xoay quanh một mốc duy nhất: <strong><code>2^10 = 1,024 ≈ 1,000 = 10^3</code></strong> (sai số chỉ <code>2.4%</code>). Từ đó suy ra <code>2^20 ≈ 10^6</code>, <code>2^30 ≈ 10^9</code>, <code>2^40 ≈ 10^12</code>, <code>2^60 ≈ 10^18</code>.</p>
+<h3 id="bang-chinh-xac-20-en-220">Bảng chính xác <code>2^0</code> đến <code>2^20</code></h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;"><code>2^n</code></th>
+<th style="text-align: right;">Giá trị</th>
+<th style="text-align: left;">Ghi chú</th>
+<th style="text-align: left;"><code>2^n</code></th>
+<th style="text-align: right;">Giá trị</th>
+<th style="text-align: left;">Ghi chú</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>2^0</code></td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><code>2^11</code></td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: left;">RSA 2048-bit</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^1</code></td>
+<td style="text-align: right;">2</td>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><code>2^12</code></td>
+<td style="text-align: right;">4,096</td>
+<td style="text-align: left;">4 KiB page, <code>/20</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^2</code></td>
+<td style="text-align: right;">4</td>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><code>2^13</code></td>
+<td style="text-align: right;">8,192</td>
+<td style="text-align: left;"></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^3</code></td>
+<td style="text-align: right;">8</td>
+<td style="text-align: left;">1 byte = 8 bit</td>
+<td style="text-align: left;"><code>2^14</code></td>
+<td style="text-align: right;">16,384</td>
+<td style="text-align: left;"></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^4</code></td>
+<td style="text-align: right;">16</td>
+<td style="text-align: left;">1 ký tự hex</td>
+<td style="text-align: left;"><code>2^15</code></td>
+<td style="text-align: right;">32,768</td>
+<td style="text-align: left;"><code>int16</code> min</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^5</code></td>
+<td style="text-align: right;">32</td>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><code>2^16</code></td>
+<td style="text-align: right;">65,536</td>
+<td style="text-align: left;">TCP/UDP port, <code>/16</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^6</code></td>
+<td style="text-align: right;">64</td>
+<td style="text-align: left;">Cache line 64 B</td>
+<td style="text-align: left;"><code>2^17</code></td>
+<td style="text-align: right;">131,072</td>
+<td style="text-align: left;"></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^7</code></td>
+<td style="text-align: right;">128</td>
+<td style="text-align: left;">ASCII (0..127)</td>
+<td style="text-align: left;"><code>2^18</code></td>
+<td style="text-align: right;">262,144</td>
+<td style="text-align: left;"></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^8</code></td>
+<td style="text-align: right;">256</td>
+<td style="text-align: left;">1 byte, <code>/24</code></td>
+<td style="text-align: left;"><code>2^19</code></td>
+<td style="text-align: right;">524,288</td>
+<td style="text-align: left;"></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^9</code></td>
+<td style="text-align: right;">512</td>
+<td style="text-align: left;">Disk sector</td>
+<td style="text-align: left;"><code>2^20</code></td>
+<td style="text-align: right;">1,048,576</td>
+<td style="text-align: left;">1 MiB (<code>≈ 10^6</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^10</code></td>
+<td style="text-align: right;">1,024</td>
+<td style="text-align: left;">1 KiB (<code>≈ 10^3</code>)</td>
+<td style="text-align: left;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: left;"></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="cac-moc-lon-va-cach-oc-tieng-anh-tieng-viet">Các mốc lớn và cách đọc tiếng Anh / tiếng Việt</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Lũy thừa</th>
+<th style="text-align: right;">Chính xác</th>
+<th style="text-align: left;">Làm tròn</th>
+<th style="text-align: left;">Tiếng Anh / Việt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>2^30</code></td>
+<td style="text-align: right;">1,073,741,824</td>
+<td style="text-align: left;">~1.07 tỷ</td>
+<td style="text-align: left;">~1 billion / ~1 tỷ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^32</code></td>
+<td style="text-align: right;">4,294,967,296</td>
+<td style="text-align: left;">~4.3 tỷ</td>
+<td style="text-align: left;">~4.3 billion / ~4.3 tỷ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^40</code></td>
+<td style="text-align: right;">1,099,511,627,776</td>
+<td style="text-align: left;">~1.1 nghìn tỷ</td>
+<td style="text-align: left;">~1.1 trillion / ~1.1 nghìn tỷ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^48</code></td>
+<td style="text-align: right;">281,474,976,710,656</td>
+<td style="text-align: left;">~281 nghìn tỷ</td>
+<td style="text-align: left;">~281 trillion / ~281 nghìn tỷ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^63</code></td>
+<td style="text-align: right;">9,223,372,036,854,775,808</td>
+<td style="text-align: left;">~9.2 tỷ tỷ</td>
+<td style="text-align: left;">~9.2 quintillion / ~9.2 tỷ tỷ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2^64</code></td>
+<td style="text-align: right;">18,446,744,073,709,551,616</td>
+<td style="text-align: left;">~18.4 tỷ tỷ</td>
+<td style="text-align: left;">~18.4 quintillion / ~18.4 tỷ tỷ</td>
+</tr>
+</tbody>
+</table></div>
+<p>Mỗi bậc tiếng Anh cách nhau <code>10^3</code>: <strong>thousand</strong> (<code>10^3</code>), <strong>million</strong> (<code>10^6</code>), <strong>billion</strong> (<code>10^9</code>), <strong>trillion</strong> (<code>10^12</code>), <strong>quadrillion</strong> (<code>10^15</code>), <strong>quintillion</strong> (<code>10^18</code>).</p>
+<pre><code class="language-bash">$ python3 -c 'for n in [10,20,30,32,40,48,63,64]: print(f&quot;2^{n:&lt;2} = {2**n:&gt;26,}&quot;)'
+2^10 =                      1,024
+2^20 =                  1,048,576
+2^30 =              1,073,741,824
+2^32 =              4,294,967,296
+2^40 =          1,099,511,627,776
+2^48 =        281,474,976,710,656
+2^63 =  9,223,372,036,854,775,808
+2^64 = 18,446,744,073,709,551,616
+</code></pre>
+<p>Đọc output: sai số của <code>2^10 ≈ 10^3</code> tăng dần từ <code>2.4%</code> (<code>2^10</code>) lên <code>7.4%</code> (<code>2^30</code>) và <code>15%</code> (<code>2^60</code>).</p>
+<p><strong>Thử ở nhà:</strong> Đọc to bằng tiếng Anh các mốc <code>2^10</code>, <code>2^20</code>, <code>2^32</code>, <code>2^40</code>, <code>2^64</code> không nhìn bảng, rồi chạy lệnh <code>python3</code> trên để đối chiếu.</p>
+<hr />
+<h2 id="3-quy-tac-so-mu-oi-2n-sang-thap-phan-va-log2-trong-au">3. Quy tắc số mũ, đổi <code>2^n</code> sang thập phân và <code>log2</code> trong đầu</h2>
+<p>Chỉ cần hai quy tắc: <strong>nhân thì cộng mũ</strong> (<code>2^a x 2^b = 2^(a+b)</code>) và <strong>chia thì trừ mũ</strong> (<code>2^a / 2^b = 2^(a-b)</code>). Luôn rút gọn số mũ trước, rồi mới đổi kết quả sang thập phân.</p>
+<p>Bốn ví dụ nói từng bước:
+- <strong><code>2^64 / 2^32</code>:</strong> <code>64 - 32 = 32</code> -&gt; <code>2^32 = 4 x 2^30 ≈ 4.3 billion</code> (chính xác <code>4,294,967,296</code>).
+- <strong><code>2^40 / 2^12</code> (số page 4 KiB trong 1 TiB):</strong> <code>40 - 12 = 28</code> -&gt; <code>2^28 = 256 x 2^20 ≈ 268 million</code> (chính xác <code>268,435,456</code>).
+- <strong><code>2^128 / 2^32</code> (IPv6 so với IPv4):</strong> <code>128 - 32 = 96</code> -&gt; <code>2^96 = 2^6 x 2^90 ≈ 64 x 10^27</code> (chính xác <code>~7.92 x 10^28</code>).
+- <strong><code>2^20 x 2^10</code>:</strong> <code>20 + 10 = 30</code> -&gt; <code>2^30 ≈ 1.07 billion</code> (1 GiB).</p>
+<h3 id="meo-oi-moi-2n-sang-thap-phan-tach-n-10k-r">Mẹo đổi mọi <code>2^n</code> sang thập phân: tách <code>n = 10k + r</code></h3>
+<p><code>2^n = 2^r x 2^(10k) ≈ 2^r x 10^(3k)</code> (với <code>r</code> từ 0 đến 9).
+Ví dụ <strong><code>2^35</code></strong>: tách <code>35 = 30 + 5</code> -&gt; <code>2^5 x 2^30 = 32 x ~1 billion ≈ 32 billion</code>. Cộng thêm ~7% sai số của <code>2^30</code> được <strong>~34 billion</strong> (chính xác <code>34,359,738,368</code>).</p>
+<pre><code class="language-bash">$ python3 -c 'print(f&quot;2^35 exact={2**35:,}, fast={32*10**9:,}&quot;)'
+2^35 exact=34,359,738,368, fast=32,000,000,000
+</code></pre>
+<p>Đọc output: phép nhẩm 3 giây chỉ lệch 7.4%.</p>
+<h3 id="log2-trong-au"><code>log2</code> trong đầu</h3>
+<p><strong><code>log2(n)</code></strong> là số lần chia đôi <code>n</code> để còn 1. Đảo bảng lũy thừa là có ngay: <code>log2(1,000) ≈ 10</code>, <code>log2(1M) ≈ 20</code>, <code>log2(1B) ≈ 30</code>, <code>log2(4.3B) = 32</code>. Ý nghĩa: <strong>binary search</strong> (tìm kiếm nhị phân) trên <code>n</code> phần tử cần tối đa <code>ceil(log2(n))</code> bước (xem thêm <a href="algorithms.html">Algorithms &amp; Complexity</a>).</p>
+<p><strong>Thử ở nhà:</strong> Nhẩm <code>2^24</code>, <code>2^36</code> và <code>log2(16,000,000)</code>, rồi kiểm chứng bằng <code>python3 -c 'import math; print(2**24, 2**36, round(math.log2(16_000_000), 1))'</code> (kết quả: <code>16777216</code>, <code>68719476736</code>, <code>23.9</code>).</p>
+<hr />
+<h2 id="4-cac-bai-toan-he-thong-thuc-chat-la-tinh-nham">4. Các bài toán hệ thống thực chất là tính nhẩm</h2>
+<p>Nền tảng nhị phân và bù 2 nằm ở <a href="binary.html">Binary &amp; Data Representation</a>. Dưới đây là 9 bài toán thực tế rút gọn thành phép nhẩm:</p>
+<ol>
+<li><strong>IPv4 và IPv6:</strong> IPv4 có <code>2^32 ≈ 4.3 tỷ</code> địa chỉ nên cạn kiệt. IPv6 có <code>2^128</code>, lớn gấp <code>2^128 / 2^32 = 2^96</code> lần IPv4 (không phải gấp 4 lần).</li>
+<li><strong>Subnet CIDR (<code>/p</code>):</strong> Phần host có <code>32 - p</code> bit -&gt; <code>2^(32-p)</code> địa chỉ (mạng thường trừ 2: network và broadcast).
+   - <code>/24</code>: <code>2^8 = 256</code> (254 dùng được); <code>/20</code>: <code>2^12 = 4,096</code> (4,094); <code>/16</code>: <code>2^16 = 65,536</code> (65,534).
+   - Số <code>/24</code> trong <code>/16</code>: <code>2^(24-16) = 2^8 = 256</code> subnet.</li>
+<li><strong>Bộ đếm 32-bit mili-giây:</strong> <code>2^32 ms ≈ 4.295 x 10^6 s</code>. Chia <code>86,400 s/ngày</code> ra <strong>~49.7 ngày</strong> (<code>uint32</code>), hoặc <strong>~24.9 ngày</strong> (<code>int32</code>). Service crash đúng mốc 25 hoặc 50 ngày uptime thường do tràn biến đếm này.</li>
+<li><strong>Lỗi Y2K38:</strong> <code>int32</code> đếm giây tối đa <code>2^31 - 1 = 2,147,483,647 s ≈ 68.1 năm</code>. Cộng từ <code>1970-01-01</code> ra <strong>2038-01-19 03:14:07 UTC</strong> rồi tràn thành số âm.</li>
+<li><strong>Bộ đếm 64-bit ở 1 tỷ lần/giây:</strong> <code>2^64 / 10^9 ≈ 1.845 x 10^10 s</code>. Chia <code>3.155 x 10^7 s/năm</code> ra <strong>~584.5 năm</strong> (<code>uint64</code>; <code>int64</code> là ~292 năm). Dùng 64-bit cho ID hoặc counter giúp loại bỏ nỗi lo tràn số.</li>
+<li><strong>Memory page trong 4 GiB RAM:</strong> <code>4 GiB = 2^32 B</code>, mỗi page <code>4 KiB = 2^12 B</code> -&gt; <code>2^32 / 2^12 = 2^20 = 1,048,576</code> page (~1 triệu). RAM càng lớn page table càng phình, nên database lớn hay bật HugePages (2 MiB/page).</li>
+<li><strong>Cache line trong 16 GiB RAM:</strong> Mỗi cache line <code>64 B = 2^6 B</code>, <code>16 GiB = 2^34 B</code> -&gt; <code>2^34 / 2^6 = 2^28 ≈ 268 triệu</code> cache line.</li>
+<li><strong>Trùng UUIDv4 (Birthday Bound):</strong> UUIDv4 có 122 bit ngẫu nhiên. Theo nghịch lý ngày sinh, xác suất trùng ~50% xuất hiện quanh <code>sqrt(2^122) = 2^61 ≈ 2.3 x 10^18</code> (chính xác <code>~2.71 x 10^18</code>). Sinh 1 tỷ UUID/giây phải mất ~85 năm mới có 50% gặp 1 cặp trùng.</li>
+<li><strong>Signed vs Unsigned max:</strong> <code>uint8</code> (<code>255</code>) vs <code>int8</code> (<code>127</code>); <code>uint16</code> (<code>65,535</code>) vs <code>int16</code> (<code>32,767</code>); <code>uint32</code> (~4.3 tỷ) vs <code>int32</code> (~2.15 tỷ); <code>uint64</code> (~18.4 tỷ tỷ) vs <code>int64</code> (~9.22 tỷ tỷ).</li>
+</ol>
+<pre><code class="language-bash">$ python3 -c 'print(round(2**32/1000/86400,2), round(2**64/1e9/(365.25*86400),1), 4*2**30//4096)'
+49.71 584.5 1048576
+</code></pre>
+<p>Đọc output: 3 con số <code>49.71 ngày</code>, <code>584.5 năm</code>, <code>1,048,576 page</code> khớp hoàn toàn với phép tính nhẩm.</p>
+<p><strong>Thử ở nhà:</strong> Nhẩm số IP và số <code>/24</code> trong một <code>/22</code>, rồi kiểm tra: <code>python3 -c 'import ipaddress; n=ipaddress.ip_network("10.0.0.0/22"); print(n.num_addresses, len(list(n.subnets(new_prefix=24))))'</code> (kết quả: <code>1024 4</code>).</p>
+<hr />
+<h2 id="5-toan-thoi-gian-luu-luong-bang-thong-va-big-o">5. Toán thời gian, lưu lượng, băng thông và Big-O</h2>
+<h3 id="thoi-gian-va-qps">Thời gian và QPS</h3>
+<ul>
+<li><strong>1 ngày = <code>86,400</code> giây</strong> (<code>~10^5</code> giây khi nhẩm thô).</li>
+<li><strong>1 năm ≈ <code>3.15 x 10^7</code> giây</strong> (mẹo nhớ: <strong><code>pi x 10^7</code></strong>).</li>
+<li><strong>1 triệu request/ngày:</strong> <code>10^6 / 86,400 = 11.57</code> -&gt; <strong>~12 QPS</strong>.</li>
+<li><strong>1 tỷ request/ngày:</strong> <strong>~11,600 QPS</strong> (chính xác <code>11,574 QPS</code>).</li>
+<li><strong>Peak QPS:</strong> Luôn nhân <strong>2 đến 3 lần</strong> mức trung bình khi dự trù tài nguyên.</li>
+</ul>
+<h3 id="du-lieu-bang-thong-va-luu-tru">Dữ liệu, băng thông và lưu trữ</h3>
+<p>Mạng tính bằng <strong>bit/giây</strong>, lưu trữ tính bằng <strong>byte</strong>: luôn chia 8 trước!</p>
+<ul>
+<li><strong><code>1 Gbps = 125 MB/s</code></strong> (thực tế trừ overhead TCP/TLS còn ~100-110 MB/s).</li>
+<li><strong>Chuyển 1 TB qua 1 Gbps:</strong> <code>10^6 MB / 125 MB/s = 8,000 s ≈ 2.22 giờ</code>.</li>
+<li><strong>Chuyển 100 TB qua 1 Gbps:</strong> <code>222 giờ ≈ 9.26 ngày</code> (thực tế &gt; 10 ngày). Do đó migrate trăm TB phải đồng bộ trước nhiều tuần hoặc dùng thiết bị chuyển dữ liệu vật lý.</li>
+<li><strong>Ước lượng log:</strong> <code>1 KB x 1,000 dòng/s = 1 MB/s</code> -&gt; <code>1 MB/s x 86,400 s = 86.4 GB/ngày</code> (chưa nén).</li>
+<li><strong>Ước lượng Prometheus:</strong> Mỗi sample nén Gorilla tốn <strong>~1.5 byte</strong>. Với <code>100,000</code> active series, scrape 15 giây (<code>86,400 / 15 = 5,760</code> sample/ngày): <code>100,000 x 5,760 x 1.5 B = 0.864 GB/ngày</code>, 15 ngày tốn <strong>~13 GB</strong> (thêm WAL và headroom nên cấp 30-50 GB).</li>
+</ul>
+<h3 id="big-o-duoi-goc-nhin-tinh-nham">Big-O dưới góc nhìn tính nhẩm</h3>
+<p>CPU xử lý khoảng <code>10^9</code> phép toán đơn giản/giây trên cache. Với <strong><code>n = 10^6</code></strong>:</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Big-O</th>
+<th style="text-align: left;">Số phép toán (<code>n = 10^6</code>)</th>
+<th style="text-align: left;">Thời gian (ở <code>10^9</code> ops/s)</th>
+<th style="text-align: left;">Thực tế</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>O(log n)</code></td>
+<td style="text-align: left;"><code>~20</code></td>
+<td style="text-align: left;"><code>&lt; 1 µs</code></td>
+<td style="text-align: left;">Tức thì</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>O(n)</code></td>
+<td style="text-align: left;"><code>10^6</code></td>
+<td style="text-align: left;"><code>~0.001 s</code> (1 ms)</td>
+<td style="text-align: left;">Rất nhanh</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>O(n log n)</code></td>
+<td style="text-align: left;"><code>~2 x 10^7</code></td>
+<td style="text-align: left;"><code>~0.02 s</code> (20 ms)</td>
+<td style="text-align: left;">Tốt cho HTTP request</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>O(n^2)</code></td>
+<td style="text-align: left;"><code>10^12</code></td>
+<td style="text-align: left;"><code>~1,000 s</code> (~17 phút)</td>
+<td style="text-align: left;">Timeout ngay</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-bash">$ python3 -c 'import math; n=10**6; print(f&quot;nlogn={n*math.log2(n)/1e9:.3f}s, n^2={n**2/1e9:.0f}s&quot;)'
+nlogn=0.020s, n^2=1000s
+</code></pre>
+<p>Đọc output: <code>O(n^2)</code> chậm hơn <code>O(n log n)</code> khoảng 50,000 lần ở quy mô 1 triệu phần tử.</p>
+<p><strong>Thử ở nhà:</strong> Tính dung lượng đĩa/ngày cho 500 dòng log/s (mỗi dòng 2 KB) và thời gian truyền 5 TB qua 10 Gbps; kiểm tra bằng <code>python3</code> (kết quả: <code>86.4 GB/ngày</code> và <code>1.11 giờ</code>).</p>
+<hr />
+<h2 id="6-tu-duy-tim-kiem-nhi-phan-trong-van-hanh-thuc-te">6. Tư duy tìm kiếm nhị phân trong vận hành thực tế</h2>
+<p><strong>Binary search</strong> (tìm kiếm nhị phân) không chỉ là bài tập mảng: trong vận hành, đó là kỹ thuật <strong>mỗi bước cắt đôi không gian nghi ngờ</strong>. Điều kiện duy nhất là bài toán có <strong>tính đơn điệu (monotonic)</strong>: tồn tại ranh giới rõ giữa vùng ĐÚNG và vùng SAI.</p>
+<pre><code>1,000 mục (0..999): [==== TỐT ====|==== LỖI ====]
+Bước 1: thử 500 -&gt; LỖI (còn 500) | Bước 2: thử 250 -&gt; TỐT (còn 250)
+Tối đa ceil(log2(1,000)) = 10 bước: tìm đúng 1 thủ phạm.
+</code></pre>
+<h3 id="vi-du-1-tim-commit-loi-trong-1000-commit-bang-git-bisect">Ví dụ 1: Tìm commit lỗi trong 1,000 commit bằng <code>git bisect</code></h3>
+<p>Bản <code>v2.1.0</code> chạy ổn, <code>HEAD</code> hôm nay (cách 1,000 commit) bị tăng p99 latency. <code>git bisect</code> tìm đúng commit lỗi trong tối đa <code>ceil(log2(1000)) = 10</code> bước:</p>
+<pre><code class="language-bash">$ git bisect start
+$ git bisect bad HEAD
+$ git bisect good v2.1.0
+Bisecting: 500 revisions left to test after this (roughly 9 steps)
+[8a3f1c2] refactor(cache): switch serializer to msgpack
+$ ./scripts/bench-check.sh
+FAIL: p99 latency 480ms (threshold 100ms)
+$ git bisect bad
+Bisecting: 250 revisions left to test after this (roughly 8 steps)
+[4d9e7b1] feat(api): add request id header
+$ ./scripts/bench-check.sh
+PASS: p99 latency 42ms
+$ git bisect good
+...
+9f4b2a7e1c8d03f5a6b2c1d4e5f6a7b8c9d0e1f2 is the first bad commit
+    fix(pool): set default connection idle timeout to 1s
+$ git bisect reset
+</code></pre>
+<p>Đọc output: mỗi bước Git cắt một nửa số commit (500 -&gt; 250 -&gt; 125 -&gt; ... -&gt; 1). Có script test tự động (exit 0 = good, 1 = bad), chỉ cần chạy <code>git bisect run ./scripts/bench-check.sh</code>.</p>
+<h3 id="vi-du-2-tim-loi-au-tien-trong-file-log-lon-a-sap-xep-theo-thoi-gian">Ví dụ 2: Tìm lỗi đầu tiên trong file log lớn đã sắp xếp theo thời gian</h3>
+<p>File <code>app.log</code> nặng 20 GB (~20 triệu dòng) sắp xếp theo timestamp ISO-8601 ở đầu dòng. Quét <code>grep</code> toàn bộ file mất vài phút; lệnh <code>look</code> dùng binary search trực tiếp bằng <code>fseek</code> chỉ tốn ~25 lần nhảy (<code>log2(20,000,000)</code>):</p>
+<pre><code class="language-bash">$ look &quot;2026-12-17T09:30:&quot; /var/log/app/app.log | head -n 3
+2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
+2026-12-17T09:30:01Z ERROR worker-04 db connection refused host=10.2.1.8
+2026-12-17T09:30:01Z ERROR worker-07 db connection refused host=10.2.1.8
+</code></pre>
+<p>Khi cần xem dòng ngay trước mốc lỗi, dùng <code>grep -n -m 1</code> (dừng ở dòng khớp đầu tiên) kết hợp <code>sed -n</code> có cờ <code>q</code> (dừng ngay sau khi in):</p>
+<pre><code class="language-bash">$ grep -n -m 1 &quot;2026-12-17T09:30:&quot; /var/log/app/app.log
+14820412:2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
+$ sed -n '14820410,14820414p;14820415q' /var/log/app/app.log
+2026-12-17T09:29:59Z WARN  pool active=98 max=100
+2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
+2026-12-17T09:30:01Z ERROR worker-04 db connection refused host=10.2.1.8
+</code></pre>
+<p>Đọc output: <code>look</code> định vị mốc <code>09:30:</code> trong vài mili-giây; <code>sed</code> cắt đúng cửa sổ quanh lỗi mà không đọc phần còn lại của file 20 GB.</p>
+<h3 id="vi-du-3-co-lap-1-trong-64-thay-oi-cau-hinh">Ví dụ 3: Cô lập 1 trong 64 thay đổi cấu hình</h3>
+<p>Đợt cập nhật đổi 64 tham số (Nginx/sysctl/feature flag) làm dịch vụ lỗi. Thay vì thử 64 lần, tắt 32 tham số sau: nếu còn lỗi, thủ phạm ở nửa đầu; hết lỗi thì ở nửa sau. Lặp <code>64 -&gt; 32 -&gt; 16 -&gt; 8 -&gt; 4 -&gt; 2 -&gt; 1</code>, chỉ tốn đúng <strong><code>log2(64) = 6</code> lần</strong>.</p>
+<h3 id="vi-du-4-tim-1-node-hong-ngam-trong-cum-200-node">Ví dụ 4: Tìm 1 node hỏng ngầm trong cụm 200 node</h3>
+<p>Cụm 200 node sau Load Balancer có tỷ lệ lỗi <code>0.5%</code> (<code>1/200</code>) do rơi gói tầng mạng. Tách traffic kiểm thử thành 2 nhóm 100 node: nhóm lỗi nhảy lên <code>1%</code> chứa node hỏng, nhóm <code>0%</code> loại ngay. Lặp <code>200 -&gt; 100 -&gt; 50 -&gt; 25 -&gt; 13 -&gt; 7 -&gt; 4 -&gt; 2 -&gt; 1</code>, sau <strong><code>ceil(log2(200)) = 8</code> bước</strong> tìm đúng node hỏng.</p>
+<h3 id="vi-du-5-tim-nguong-toi-a-con-chay-uoc-binary-search-on-the-answer">Ví dụ 5: Tìm ngưỡng tối đa còn chạy được (Binary Search on the Answer)</h3>
+<p>Áp dụng để tìm kích thước batch lớn nhất không OOM, số connection tối đa giữ p99 &lt; 100 ms, hoặc <strong>Path MTU</strong> (kích thước gói IP lớn nhất không bị phân mảnh). Dùng <code>ping -M do -s &lt;payload&gt;</code> trên Linux (<code>-M do</code> bật Don't Fragment; gói IP = <code>payload + 28 B</code> header IP+ICMP):</p>
+<pre><code class="language-bash">$ ping -c 1 -M do -s 1472 10.20.0.5
+From 10.20.0.1 icmp_seq=1 Frag needed and DF set (mtu = 1420)
+# Nếu router chặn ICMP báo mtu, chia đôi [1200, 1472]:
+$ ping -c 1 -M do -s 1336 10.20.0.5
+1344 bytes from 10.20.0.5: icmp_seq=1 ttl=62 time=4.12 ms   # OK -&gt; tăng
+$ ping -c 1 -M do -s 1404 10.20.0.5
+From 10.20.0.1 icmp_seq=1 Frag needed and DF set            # Quá lớn -&gt; giảm
+$ ping -c 1 -M do -s 1392 10.20.0.5
+1400 bytes from 10.20.0.5: icmp_seq=1 ttl=62 time=4.08 ms   # OK (1392+28=1420)
+</code></pre>
+<p>Đọc output: <code>1392 + 28 = 1420</code> là Path MTU tối đa, tìm ra chỉ sau vài lệnh <code>ping</code>.</p>
+<h3 id="khi-nao-khong-dung-tim-kiem-nhi-phan">Khi nào KHÔNG dùng tìm kiếm nhị phân?</h3>
+<ul>
+<li><strong>Dữ liệu chưa sắp xếp:</strong> Log gộp nhiều máy lệch giờ, danh sách ID ngẫu nhiên.</li>
+<li><strong>Lỗi flaky (non-monotonic):</strong> Race condition chỉ nổ 15% số lần chạy dễ làm <code>git bisect</code> rẽ sai nhánh.</li>
+<li><strong>Lỗi tổ hợp:</strong> Lỗi chỉ xảy ra khi cả cờ #5 VÀ #40 cùng bật; tắt nửa sẽ làm cả hai nhánh đều hết lỗi.</li>
+</ul>
+<h3 id="so-sanh-3-mo-hinh-tim-kiem-trong-van-hanh">So sánh 3 mô hình tìm kiếm trong vận hành</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Chiến lược</th>
+<th style="text-align: center;">Độ phức tạp</th>
+<th style="text-align: left;">Ví dụ vận hành</th>
+<th style="text-align: left;">Khi nào dùng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Hash lookup</td>
+<td style="text-align: center;"><code>O(1)</code></td>
+<td style="text-align: left;">Redis key, Python <code>dict</code></td>
+<td style="text-align: left;">Biết chính xác khóa</td>
+</tr>
+<tr>
+<td style="text-align: left;">Sorted / Binary</td>
+<td style="text-align: center;"><code>O(log n)</code></td>
+<td style="text-align: left;"><code>git bisect</code>, <code>look</code>, B-tree, MTU</td>
+<td style="text-align: left;">Dữ liệu có thứ tự / đơn điệu</td>
+</tr>
+<tr>
+<td style="text-align: left;">Linear scan</td>
+<td style="text-align: center;"><code>O(n)</code></td>
+<td style="text-align: left;"><code>grep</code> log thô, full table scan</td>
+<td style="text-align: left;">Dữ liệu nhỏ hoặc chưa sắp xếp</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Thử ở nhà:</strong> Tạo repo Git tạm 16 commit, làm hỏng từ commit 11, chạy <code>git bisect run</code>:</p>
+<pre><code class="language-bash">mkdir -p /tmp/bisect-lab &amp;&amp; cd /tmp/bisect-lab &amp;&amp; git init -q
+for i in $(seq 1 16); do
+  [ &quot;$i&quot; -ge 11 ] &amp;&amp; echo &quot;broken&quot; &gt; app.txt || echo &quot;ok&quot; &gt; app.txt
+  git add app.txt &amp;&amp; git commit -q -m &quot;commit $i&quot;
+done
+git bisect start HEAD $(git rev-list --max-parents=0 HEAD)
+git bisect run grep -q &quot;^ok$&quot; app.txt &amp;&amp; git bisect reset
+</code></pre>
+<p>Kết quả mong đợi: Git tự chạy 4 bước và báo đúng <code>commit 11</code> là <code>first bad commit</code>.</p>
+<hr />
+<h2 id="7-cach-noi-khi-tinh-nham-trong-phong-van">7. Cách nói khi tính nhẩm trong phỏng vấn</h2>
+<p>Bốn quy tắc khi nói thành tiếng: (1) <strong>nói phương pháp trước</strong>, (2) <strong>làm tròn lấy bậc độ lớn rồi mới tinh chỉnh</strong>, (3) <strong>kiểm tra ngược bằng đường thứ hai</strong>, (4) <strong>luôn nói rõ đơn vị</strong> (MB/s, QPS, giờ).</p>
+<h3 id="5-oan-hoi-thoai-mau-ao-sau-tung-lop">5 đoạn hội thoại mẫu (đào sâu từng lớp)</h3>
+<p><strong>1. Lũy thừa của 2 và tràn counter</strong></p>
+<blockquote>
+<p><strong>Interviewer:</strong> What is <code>2^64 / 2^32</code>?
+<strong>You:</strong> Subtract exponents: 64 minus 32 is 32, so <code>2^32</code>, about 4.3 billion.
+<strong>Interviewer:</strong> Where does <code>2^32</code> show up in production?
+<strong>You:</strong> IPv4 space and 32-bit counters. An unsigned 32-bit millisecond uptime counter overflows after ~49.7 days (<code>4.3M s / 86,400</code>).</p>
+</blockquote>
+<p><strong>2. Di chuyển dữ liệu lớn</strong></p>
+<blockquote>
+<p><strong>Interviewer:</strong> Can we copy 100 TB over 1 Gbps over a weekend?
+<strong>You:</strong> 1 Gbps is 125 MB/s, so 1 TB takes ~2.2 hours and 100 TB takes ~222 hours (&gt; 9 days). A weekend is not enough.
+<strong>Interviewer:</strong> What would you do instead?
+<strong>You:</strong> Sync weeks early and cut over only the delta, upgrade to 10 Gbps (~1 day), or use a physical transfer appliance.</p>
+</blockquote>
+<p><strong>3. Ước lượng QPS</strong></p>
+<blockquote>
+<p><strong>Interviewer:</strong> 100 million requests/day. What QPS do we size for?
+<strong>You:</strong> Divided by 86,400, average is ~1,160 QPS.
+<strong>Interviewer:</strong> So 1,200 QPS is enough?
+<strong>You:</strong> No, peaks are 2-3x average, so size for 3,000-3,500 QPS plus zone failover headroom.</p>
+</blockquote>
+<p><strong>4. <code>git bisect</code> khi test flaky</strong></p>
+<blockquote>
+<p><strong>Interviewer:</strong> A regression appeared in the last 1,000 commits. How do you find it?
+<strong>You:</strong> <code>git bisect</code>, about 10 runs since <code>log2(1,000) ≈ 10</code>.
+<strong>Interviewer:</strong> What if it reproduces only 20% of the time?
+<strong>You:</strong> Then one run is non-monotonic; I would repeat the test multiple times per commit in the bisect script to make it deterministic.</p>
+</blockquote>
+<p><strong>5. Dung lượng Prometheus</strong></p>
+<blockquote>
+<p><strong>Interviewer:</strong> 200,000 series scraped every 15s. Disk for 15 days?
+<strong>You:</strong> 5,760 samples/day/series x 200,000 x 1.5 B is ~1.7 GB/day, or ~26 GB for 15 days.
+<strong>Interviewer:</strong> So 30 GB is fine?
+<strong>You:</strong> Provision 60-80 GB for WAL, compaction spikes, and cardinality growth.</p>
+</blockquote>
+<hr />
+<h2 id="8-loi-hay-gap-va-cach-tranh">8. Lỗi hay gặp và cách tránh</h2>
+<ul>
+<li><strong>Nhầm bit (<code>b</code>) và byte (<code>B</code>):</strong> Lệch đúng 8 lần. Luôn chia 8 khi đổi <code>Gbps</code> sang <code>MB/s</code>.</li>
+<li><strong>Quên sai số tích lũy của <code>2^10 ≈ 10^3</code>:</strong> Ở <code>2^30</code> lệch 7.4%, ở <code>2^60</code> lệch 15%. Nhớ nói "approximately" hoặc cộng bù.</li>
+<li><strong>Nhầm <code>signed</code> và <code>unsigned</code>:</strong> <code>int32</code> tối đa ~2.15 tỷ (một nửa <code>uint32</code>), làm sai gấp đôi thời gian tràn counter.</li>
+<li><strong>Dùng QPS trung bình làm tải thiết kế:</strong> Luôn nhân 2-3x cho peak và dự phòng failover.</li>
+<li><strong>Bỏ qua overhead:</strong> Thực tế truyền qua TCP/TLS chỉ đạt ~85-90% băng thông danh nghĩa; luôn cộng thêm biên an toàn.</li>
+</ul>
+<hr />
+<h2 id="9-20-bai-tap-tinh-nham-nhanh">9. 20 bài tập tính nhẩm nhanh</h2>
+<ol>
+<li><code>2^16</code> chính xác bằng bao nhiêu? Gắn với giới hạn nào?</li>
+</ol>
+<details><summary>Đáp án</summary>65,536. Tổng số cổng TCP/UDP (0..65,535) và số IP trong <code>/16</code>.</details>
+
+<ol start="2">
+<li><code>2^24</code> xấp xỉ bao nhiêu (tiếng Anh)?</li>
+</ol>
+<details><summary>Đáp án</summary><code>2^4 x 2^20 ≈ 16 million</code> (chính xác <code>16,777,216</code>, ~16.8 million).</details>
+
+<ol start="3">
+<li><code>2^35</code> xấp xỉ bao nhiêu?</li>
+</ol>
+<details><summary>Đáp án</summary><code>32 x ~1.07 billion ≈ 34 billion</code> (chính xác <code>34,359,738,368</code>).</details>
+
+<ol start="4">
+<li><code>2^40 / 2^12</code> bằng bao nhiêu và nghĩa là gì?</li>
+</ol>
+<details><summary>Đáp án</summary><code>2^28 = 268,435,456</code> (~268 million): số memory page 4 KiB trong 1 TiB RAM.</details>
+
+<ol start="5">
+<li><code>2^64 / 2^48</code> bằng bao nhiêu?</li>
+</ol>
+<details><summary>Đáp án</summary><code>2^16 = 65,536</code>.</details>
+
+<ol start="6">
+<li><code>log2(1,000,000)</code> xấp xỉ bao nhiêu?</li>
+</ol>
+<details><summary>Đáp án</summary>~20 (chính xác <code>19.93</code>).</details>
+
+<ol start="7">
+<li>Subnet <code>/20</code> có bao nhiêu IP và chứa bao nhiêu <code>/24</code>?</li>
+</ol>
+<details><summary>Đáp án</summary><code>2^12 = 4,096</code> IP; <code>2^(24-20) = 16</code> subnet <code>/24</code>.</details>
+
+<ol start="8">
+<li>Subnet <code>/26</code> có bao nhiêu IP tổng và bao nhiêu IP dùng được?</li>
+</ol>
+<details><summary>Đáp án</summary><code>2^6 = 64</code> IP tổng, <code>62</code> IP dùng được.</details>
+
+<ol start="9">
+<li><code>uint32</code> và <code>int32</code> đếm mili-giây tràn sau mấy ngày?</li>
+</ol>
+<details><summary>Đáp án</summary><code>uint32</code>: ~49.7 ngày; <code>int32</code>: ~24.9 ngày.</details>
+
+<ol start="10">
+<li>5 triệu request/ngày tương đương bao nhiêu QPS trung bình và peak 3x?</li>
+</ol>
+<details><summary>Đáp án</summary>~58 QPS trung bình; peak 3x khoảng ~175 QPS.</details>
+
+<ol start="11">
+<li>Hệ thống chạy đều 1,000 QPS thì 1 ngày xử lý bao nhiêu request?</li>
+</ol>
+<details><summary>Đáp án</summary><code>1,000 x 86,400 = 86.4 triệu</code> request/ngày.</details>
+
+<ol start="12">
+<li>1 năm có khoảng bao nhiêu giây? Mẹo nhớ?</li>
+</ol>
+<details><summary>Đáp án</summary>~<code>3.15 x 10^7</code> giây (<code>pi x 10^7</code>).</details>
+
+<ol start="13">
+<li>Đường <code>10 Gbps</code> truyền tối đa bao nhiêu MB/s?</li>
+</ol>
+<details><summary>Đáp án</summary><code>10,000 / 8 = 1,250 MB/s</code> (1.25 GB/s).</details>
+
+<ol start="14">
+<li>Sao lưu 2 TB qua đường <code>1 Gbps</code> mất tối thiểu bao lâu?</li>
+</ol>
+<details><summary>Đáp án</summary><code>2 x 2.22 ≈ 4.44 giờ</code> (~4.5 giờ, chưa tính overhead).</details>
+
+<ol start="15">
+<li>2,000 dòng log/giây, mỗi dòng 500 byte tốn bao nhiêu GB/ngày?</li>
+</ol>
+<details><summary>Đáp án</summary><code>1 MB/s x 86,400 s = 86.4 GB/ngày</code>.</details>
+
+<ol start="16">
+<li>Prometheus có 50,000 series, scrape 30 giây, 1.5 B/sample. 1 ngày tốn bao nhiêu MB?</li>
+</ol>
+<details><summary>Đáp án</summary><code>50,000 x (86,400/30) x 1.5 = 216 MB/ngày</code>.</details>
+
+<ol start="17">
+<li>Với <code>n = 10^5</code>, <code>O(n^2)</code> ở <code>10^9</code> ops/s mất khoảng mấy giây?</li>
+</ol>
+<details><summary>Đáp án</summary><code>10^10 / 10^9 = 10 giây</code>.</details>
+
+<ol start="18">
+<li>512 commit giữa bản tốt và lỗi. <code>git bisect</code> cần tối đa mấy bước?</li>
+</ol>
+<details><summary>Đáp án</summary><code>log2(512) = 9</code> bước.</details>
+
+<ol start="19">
+<li>16 GiB RAM chia thành page 4 KiB được bao nhiêu page?</li>
+</ol>
+<details><summary>Đáp án</summary><code>2^34 / 2^12 = 2^22 = 4,194,304</code> (~4.2 triệu page).</details>
+
+<ol start="20">
+<li>Ngưỡng trùng UUIDv4 rơi vào khoảng bao nhiêu?</li>
+</ol>
+<details><summary>Đáp án</summary><code>sqrt(2^122) = 2^61 ≈ 2.3 x 10^18</code> (birthday bound).</details>
+
+<hr />
+<h2 id="10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</h2>
+<h3 id="q-how-do-you-estimate-235-without-a-calculator">Q: How do you estimate <code>2^35</code> without a calculator?</h3>
+<p>Tách <code>35 = 30 + 5</code>, dùng <code>2^30 ≈ 10^9</code>, cộng bù ~7%.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Split 35 into 30 plus 5. Since 2 to the 30 is ~1 billion and 2 to the 5 is 32, the quick estimate is 32 billion, refined to ~34 billion after the 7% adjustment.</p>
+</blockquote>
+<h3 id="q-how-much-larger-is-ipv6-than-ipv4">Q: How much larger is IPv6 than IPv4?</h3>
+<p>Trừ số mũ <code>2^128 / 2^32 = 2^96</code>, không phải gấp 4 lần.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> IPv6 is 128 bits versus 32 bits for IPv4, so the ratio is 2 to the 96, or about 7.9 times 10 to the 28 times larger, not 4 times.</p>
+</blockquote>
+<h3 id="q-why-does-a-32-bit-millisecond-counter-fail-after-50-days">Q: Why does a 32-bit millisecond counter fail after ~50 days?</h3>
+<p><code>2^32 ms = 4.295 x 10^6 s</code>, chia <code>86,400</code> ra <code>49.7</code> ngày.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> An unsigned 32-bit integer holds up to 4.295 billion. In milliseconds that is 4.295 million seconds, or about 49.7 days before wrapping to zero.</p>
+</blockquote>
+<h3 id="q-how-do-you-turn-daily-requests-into-capacity-qps">Q: How do you turn daily requests into capacity QPS?</h3>
+<p>Chia <code>86,400</code> (1M/ngày ≈ 12 QPS), rồi nhân 2-3x cho peak và failover.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Divide by 86,400 seconds per day, so 1 million/day is ~12 QPS average. Then multiply by 2 to 3 for peak load and add zone failover headroom.</p>
+</blockquote>
+<h3 id="q-how-long-to-transfer-10-tb-over-1-gbps">Q: How long to transfer 10 TB over 1 Gbps?</h3>
+<p><code>1 Gbps = 125 MB/s</code>, <code>1 TB ≈ 2.2 giờ</code>, 10 TB mất ~22 giờ (~1 ngày tính overhead).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> At 125 MB/s, 1 TB takes 8,000 seconds (~2.2 hours), so 10 TB takes ~22 hours at line rate, or about a full day with protocol overhead.</p>
+</blockquote>
+<h3 id="q-how-do-you-apply-binary-search-to-debugging">Q: How do you apply binary search to debugging?</h3>
+<p><code>git bisect</code> cho commit, chia đôi config/node, hoặc <code>ping -M do -s</code> tìm Path MTU.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> For monotonic bugs, halve the search space each step: <code>git bisect</code> checks 1,000 commits in 10 steps, and the same works for config flags or Path MTU.</p>
+</blockquote>
+<h3 id="q-when-does-binary-search-fail-in-debugging">Q: When does binary search fail in debugging?</h3>
+<p>Dữ liệu chưa sắp xếp, lỗi flaky (không ổn định), hoặc lỗi do tổ hợp nhiều cờ.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> It fails when the signal is non-monotonic, like flaky race conditions or bugs requiring two flags together, because halving can discard the true cause.</p>
+</blockquote>
+<h3 id="q-why-does-on2-break-at-n-1000000">Q: Why does <code>O(n^2)</code> break at <code>n = 1,000,000</code>?</h3>
+<p><code>10^12</code> phép toán ở <code>10^9</code> ops/s tốn ~1,000 giây (~17 phút), còn <code>O(n log n)</code> chỉ ~20 ms.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> At one million items, <code>n</code> squared is 10 to the 12 ops, taking ~1,000 seconds at a billion ops/s and timing out requests, while <code>O(n log n)</code> takes ~20 ms.</p>
+</blockquote>
+<hr />
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://git-scm.com/docs/git-bisect" target="_blank" rel="noopener">Git Documentation: git-bisect</a>: Tài liệu chính thức về <code>git bisect</code>, <code>git bisect run</code> và <code>git bisect skip</code>.</li>
+<li><a href="https://prometheus.io/docs/prometheus/latest/storage/" target="_blank" rel="noopener">Prometheus Storage Documentation</a>: Cấu trúc TSDB, WAL và công thức ước lượng dung lượng đĩa.</li>
+<li><a href="https://man7.org/linux/man-pages/man8/ping.8.html" target="_blank" rel="noopener">man7.org: ping(8)</a>: Tham chiếu cờ <code>-M do</code> và <code>-s</code> để đo Path MTU trên Linux.</li>
+<li><a href="https://hpbn.co/" target="_blank" rel="noopener">High Performance Browser Networking (hpbn.co)</a>: Băng thông, độ trễ và overhead của TCP/TLS trong thực tế.</li>
+<li>Trang liên quan: <a href="numbers-to-know.html">Numbers to Know</a>, <a href="binary.html">Binary &amp; Data Representation</a>, <a href="algorithms.html">Algorithms &amp; Complexity</a>, <a href="debugging-performance.html">Debugging &amp; Performance</a>.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="numbers-to-know.html">&larr; Numbers to Know</a><a class="fx-nav-next" href="scenario-playbook.html">Scenario Playbook &rarr;</a></nav>
+  </div>
+</body>
+</html>

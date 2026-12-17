@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scenario Playbook | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Scenario Playbook" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Bắt đầu ở đây</div>
+    <h1 class="ed-h1">Scenario Playbook</h1>
+    <p class="ed-lead">Khung trả lời câu hỏi tình huống mở trong phỏng vấn SRE/DevOps về mở rộng hệ thống, tự động hóa, giám sát Kubernetes, meta-monitoring và di chuyển ứng dụng AWS sang GCP.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon-khung-tra-loi-cau-hoi-tinh-huong-mo">1. Bức tranh lớn: Khung trả lời câu hỏi tình huống mở</a></li><li><a href="#2-the-team-stays-the-same-size-but-the-system-doubles-what-do-you-do">2. &quot;The team stays the same size, but the system doubles. What do you do?&quot;</a></li><li><a href="#3-how-do-you-automate-x-tu-duy-chon-viec-e-tu-ong-hoa">3. &quot;How do you automate X?&quot; (Tư duy chọn việc để tự động hóa)</a></li><li><a href="#4-how-do-you-monitor-a-kubernetes-cluster-give-the-concrete-steps">4. &quot;How do you monitor a Kubernetes cluster? Give the concrete steps.&quot;</a></li><li><a href="#5-what-data-does-monitoring-collect-va-where-does-grafana-store-the-data">5. &quot;What data does monitoring collect?&quot; và &quot;Where does Grafana store the data?&quot;</a></li><li><a href="#6-how-do-you-know-your-monitoring-works">6. &quot;How do you know your monitoring works?&quot;</a></li><li><a href="#7-migrate-an-application-from-aws-to-gcp-what-is-the-first-thing-you-do-how-do-you-prepare-what-are-the-steps">7. &quot;Migrate an application from AWS to GCP. What is the first thing you do, how do you prepare, what are the steps?&quot;</a></li><li><a href="#8-how-do-you-confirm-the-migration-succeeded">8. &quot;How do you confirm the migration succeeded?&quot;</a></li><li><a href="#9-hai-tinh-huong-phu-hay-gap">9. Hai tình huống phụ hay gặp</a></li><li><a href="#10-loi-hay-gap-khi-tra-loi-cau-hoi-tinh-huong">10. Lỗi hay gặp khi trả lời câu hỏi tình huống</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon-khung-tra-loi-cau-hoi-tinh-huong-mo">1. Bức tranh lớn: Khung trả lời câu hỏi tình huống mở</h2>
+<p>Câu hỏi tình huống mở không có một đáp án duy nhất. Người phỏng vấn muốn thấy bạn <strong>suy nghĩ có cấu trúc</strong>, <strong>hỏi lại trước khi chọn công cụ</strong>, và <strong>biết cách kiểm chứng</strong>. Dùng khung 5 bước sau cho mọi câu hỏi:</p>
+<pre><code>[1. Clarify] -&gt; [2. Assume] -&gt; [3. Plan] -&gt; [4. Verify] -&gt; [5. Trade-offs]
+</code></pre>
+<ol>
+<li><strong>Clarify:</strong> Hỏi mục tiêu, quy mô, ngân sách downtime, ràng buộc bảo mật.</li>
+<li><strong>Assume:</strong> Nếu được bảo tự giả định, nêu ngắn gọn (ví dụ: app stateless trên K8s + PostgreSQL 2 TB).</li>
+<li><strong>Plan:</strong> Trình bày theo thứ tự ưu tiên (đo trước, dựng nền tảng trước, rồi mới triển khai).</li>
+<li><strong>Verify:</strong> Làm sao biết đã chạy đúng? Dùng metric, test hay dashboard nào?</li>
+<li><strong>Trade-offs:</strong> Điểm yếu là gì và kế hoạch rollback ra sao?</li>
+</ol>
+<h3 id="xu-ly-chuoi-why-va-khi-khong-biet-cau-tra-loi">Xử lý chuỗi "Why?" và khi không biết câu trả lời</h3>
+<p>Người phỏng vấn SRE hay đào sâu 3-4 lớp ("Tại sao? Nếu bước đó lỗi thì sao?"). Nếu không biết một chi tiết, <strong>không đoán bừa</strong>: thừa nhận chưa nhớ chính xác, nêu suy luận hợp lý nhất, và chỉ rõ lệnh/tài liệu bạn sẽ kiểm tra.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I do not remember the exact flag name, but conceptually I would check the Prometheus TSDB retention setting in Helm values or verify running flags at <code>/flags</code> on the Prometheus UI.</p>
+</blockquote>
+<hr />
+<h2 id="2-the-team-stays-the-same-size-but-the-system-doubles-what-do-you-do">2. "The team stays the same size, but the system doubles. What do you do?"</h2>
+<h3 id="tu-duy-giai-quyet">Tư duy giải quyết</h3>
+<p>Nếu hệ thống tăng gấp đôi (số service, cluster, traffic) mà đội ngũ vẫn giữ nguyên, cách duy nhất để không sụp đổ là <strong>tách rời công việc vận hành khỏi quy mô hạ tầng</strong> (giảm <strong>toil</strong>, tức công việc thủ công lặp lại tăng tuyến tính theo quy mô). Xem định nghĩa đầy đủ về toil và error budget tại <a href="sre-practice.html">SRE in Practice</a>.</p>
+<p><strong>Toán toil nhanh:</strong> Giả sử đội có 4 kỹ sư, mỗi người làm 40 giờ/tuần (tổng 160 giờ/tuần). Hiện tại toil chiếm 30% = 48 giờ/tuần. Nếu hệ thống tăng gấp đôi mà không tự động hóa, toil tăng gấp đôi lên <strong>96 giờ/tuần = 60%</strong> tổng thời gian, vượt trần 50% của SRE: cả đội chỉ còn lo vá lỗi và hết thời gian cải tiến.</p>
+<p>Các bước ưu tiên:
+1. <strong>Đo toil trước:</strong> Gắn nhãn ticket và cảnh báo trong 2 tuần để tìm top 3 việc tốn giờ nhất (ví dụ: cấp quyền thủ công, restart pod, duyệt deploy).
+2. <strong>Tự động hóa việc lặp lại:</strong> Viết script, chuẩn hóa <strong>IaC</strong> (Infrastructure as Code), xây cổng <strong>self-service</strong> (dev tự tạo môi trường qua PR hoặc template), chuyển runbook thành code chạy tự động.
+3. <strong>Chuẩn hóa (Standardize):</strong> Dùng golden image, Helm chart chuẩn và <strong>một đường deploy duy nhất</strong> (CI/CD + GitOps) thay vì mỗi service một kiểu.
+4. <strong>Giảm nhiễu cảnh báo bằng SLO:</strong> Chỉ gọi on-call khi người dùng bị ảnh hưởng (burn-rate alert), không gọi vì CPU nhích lên 80%.
+5. <strong>Auto-scaling và auto-remediation:</strong> Dùng HPA/KEDA tự co giãn pod, liveness probe tự khởi động lại tiến trình treo, Cluster Autoscaler hoặc Karpenter tự thêm node.
+6. <strong>Bỏ duyệt thủ công bằng policy gate:</strong> Thay bước "nhắn SRE duyệt PR" bằng kiểm tra tự động (OPA/Kyverno, Terraform plan check, security scan trong CI).
+7. <strong>Đo lại kết quả:</strong> Theo dõi giờ toil/tuần, <strong>MTTR</strong> (Mean Time To Recovery, thời gian khôi phục trung bình) và số ticket trên mỗi kỹ sư sau 1 tháng.</p>
+<h3 id="vi-du-thuc-te-thong-ke-top-toil-va-at-policy-gate-tu-ong">Ví dụ thực tế: Thống kê top toil và đặt policy gate tự động</h3>
+<pre><code class="language-bash"># Tổng hợp giờ toil theo loại ticket từ file export CSV hàng tuần
+$ awk -F',' 'NR&gt;1 {sum[$2]+=$3} END {for (k in sum) printf &quot;%-22s %4.1f h/week\n&quot;, k, sum[k]}' toil_log.csv | sort -k2 -nr
+manual_db_access       18.5 h/week
+noisy_cpu_alerts       14.0 h/week
+env_provisioning       11.0 h/week
+cert_renewal            4.5 h/week
+</code></pre>
+<p>Đọc output: 3 hạng mục đầu chiếm <code>43.5 / 48</code> giờ toil mỗi tuần (&gt; 90%). Chỉ cần tự động hóa 3 việc này trước là giảm hơn một nửa áp lực on-call.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> First, I would measure where the team spends time by tagging tickets and alerts for two weeks to find the top sources of toil. Next, I would eliminate the biggest manual tasks through IaC templates, self-service workflows, and one standard CI/CD path so every new service looks the same. I would also switch to SLO-based alerts, enable autoscaling, and replace manual approvals with automated policy gates. Finally, I would track toil hours per week, MTTR, and tickets per engineer to confirm the workload stays flat as the system grows.</p>
+</blockquote>
+<p><strong>Câu hỏi đào sâu (Dig deeper):</strong>
+- <em>Q: Nếu dev phàn nàn chuẩn hóa làm họ mất linh hoạt?</em> -&gt; A: Cung cấp "paved road" (đường chuẩn có sẵn monitoring, CI/CD, bảo mật); ai đi đường chuẩn được SRE hỗ trợ đầy đủ, ai đi đường riêng phải tự trực vận hành phần đó.
+- <em>Q: Đánh đổi của việc tự động hóa nhanh là gì?</em> -&gt; A: Code tự động hóa cũng cần bảo trì và có thể nhân rộng lỗi rất nhanh nếu thiếu giới hạn blast radius (như canary rollout hoặc dry-run).</p>
+<p><strong>Thử ở nhà:</strong> Tạo một file <code>toil_log.csv</code> mẫu 10 dòng rồi chạy lệnh <code>awk</code> ở trên để quen cách tổng hợp nhanh trên terminal.</p>
+<hr />
+<h2 id="3-how-do-you-automate-x-tu-duy-chon-viec-e-tu-ong-hoa">3. "How do you automate X?" (Tư duy chọn việc để tự động hóa)</h2>
+<h3 id="tu-duy-giai-quyet_1">Tư duy giải quyết</h3>
+<p>Không phải việc gì cũng nên tự động hóa. Hãy đánh giá theo công thức:</p>
+<blockquote>
+<p><strong>Giá trị tự động hóa = Tần suất (<code>Frequency</code>) x Thời gian mỗi lần (<code>Time</code>) x Rủi ro sai sót thủ công (<code>Risk</code>)</strong></p>
+</blockquote>
+<p>So sánh giá trị này với <strong>chi phí viết + chi phí bảo trì</strong> công cụ tự động:
+- <strong>Nên tự động hóa:</strong> Làm hàng ngày/hàng tuần, dễ sai nếu gõ tay (xoay vòng chứng chỉ TLS, tạo namespace/IAM, backup &amp; restore test, cập nhật bảo mật).
+- <strong>KHÔNG nên tự động hóa:</strong> Việc chỉ làm 1 lần rồi bỏ; quy trình chưa ổn định còn đổi liên tục mỗi tuần; thao tác có sức công phá quá lớn (xóa dữ liệu production) mà chưa có bước xác nhận hoặc cơ chế <strong>idempotent</strong> (chạy lại nhiều lần vẫn cho đúng một kết quả, không gây hại).</p>
+<h3 id="vi-du-thuc-te-mau-script-tu-ong-hoa-an-toan">Ví dụ thực tế: Mẫu script tự động hóa an toàn</h3>
+<pre><code class="language-bash">#!/usr/bin/env bash
+set -euo pipefail
+DRY_RUN=&quot;${DRY_RUN:-true}&quot;
+
+for ns in $(kubectl get ns -l team=payments -o jsonpath='{.items[*].metadata.name}'); do
+  if [ &quot;$DRY_RUN&quot; = &quot;true&quot; ]; then
+    echo &quot;[DRY-RUN] Would apply ResourceQuota to namespace: $ns&quot;
+  else
+    kubectl apply -n &quot;$ns&quot; -f quota-standard.yaml
+  fi
+done
+</code></pre>
+<p>Đọc output: mặc định <code>DRY_RUN=true</code> chỉ in ra những gì sẽ làm; dùng <code>kubectl apply</code> (idempotent) thay vì <code>kubectl create</code> (sẽ báo lỗi nếu chạy lần hai); có <code>set -euo pipefail</code> để dừng ngay khi có lệnh lỗi.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Before automating any task, I weigh frequency, time spent, and error risk against the cost of building and maintaining the automation. I automate repetitive or error-prone work, and skip one-off or unstable processes. When I build automation, I make it idempotent, support a dry-run mode, log every action, and add guardrails so a bug cannot break production at scale.</p>
+</blockquote>
+<p><strong>Câu hỏi đào sâu:</strong>
+- <em>Q: Làm sao tránh script tự động gây sự cố diện rộng?</em> -&gt; A: Chạy dry-run trước, giới hạn phạm vi (một namespace hoặc 10% node), bật audit log và kiểm tra điều kiện tiên quyết trước khi sửa.</p>
+<p><strong>Thử ở nhà:</strong> Chạy thử một script nhỏ với biến <code>DRY_RUN=true</code> trước rồi mới đặt <code>DRY_RUN=false</code> trên thư mục <code>/tmp/test-auto</code> để tạo thói quen kiểm tra an toàn.</p>
+<hr />
+<h2 id="4-how-do-you-monitor-a-kubernetes-cluster-give-the-concrete-steps">4. "How do you monitor a Kubernetes cluster? Give the concrete steps."</h2>
+<h3 id="tu-duy-giai-quyet_2">Tư duy giải quyết</h3>
+<p>Đừng chỉ nói "cài Prometheus và Grafana". Hãy trình bày có hệ thống theo <strong>5 lớp cần giám sát</strong>, <strong>bộ công cụ chuẩn</strong>, <strong>bước cài đặt thực tế</strong>, <strong>chỉ số PromQL cốt lõi</strong> và <strong>lưu trữ</strong>. Xem thêm lý thuyết về RED, USE và cardinality tại <a href="observability-sre.html">Observability &amp; SRE</a>.</p>
+<ol>
+<li><strong>5 lớp cần giám sát:</strong>
+   - <strong>Nodes (Hạ tầng):</strong> CPU, RAM, disk I/O, dung lượng ổ đĩa, mạng, áp lực bộ nhớ (MemoryPressure).
+   - <strong>Control plane:</strong> <code>kube-apiserver</code> (độ trễ, tỷ lệ lỗi 5xx), <code>etcd</code> (fsync latency, leader election, dung lượng DB), <code>kube-scheduler</code>, <code>kube-controller-manager</code>.
+   - <strong>Workloads (Kubernetes objects):</strong> Pod <code>CrashLoopBackOff</code>, <code>Pending</code> quá lâu, số replica hiện có vs mong muốn, <code>OOMKilled</code>, CPU throttling.
+   - <strong>Applications (Ứng dụng):</strong> Four Golden Signals (latency p95/p99, traffic, error rate, saturation) qua endpoint <code>/metrics</code> của app.
+   - <strong>Cost (Chi phí):</strong> CPU/RAM request vs mức dùng thực tế (phát hiện lãng phí tài nguyên).</li>
+<li><strong>Bộ công cụ chuẩn:</strong>
+   - <strong>Prometheus</strong> thu thập metric từ: <code>node-exporter</code> (metric máy chủ), <code>kube-state-metrics</code> (trạng thái object K8s), <code>cAdvisor</code> tích hợp sẵn trong <code>kubelet</code> (CPU/RAM từng container).
+   - <strong>Alertmanager</strong> gom nhóm, khử trùng lặp và gửi cảnh báo (Slack, PagerDuty).
+   - <strong>Grafana</strong> hiển thị dashboard.
+   - <strong>Logs:</strong> Loki hoặc OpenSearch/Elasticsearch (dùng Fluent Bit hoặc Promtail gom log).
+   - <strong>Traces (tùy chọn):</strong> OpenTelemetry Collector + Tempo/Jaeger khi hệ thống nhiều microservice.</li>
+<li><strong>Lưu trữ &amp; Retention:</strong> Prometheus giữ mặc định 15 ngày trên SSD (PVC). Cần lưu dài hạn (6 đến 12 tháng) thì bật <code>remote_write</code> sang Thanos, Grafana Mimir hoặc dịch vụ managed. Tính nhanh dung lượng đĩa theo công thức ~1.5 byte/sample ở <a href="mental-math.html">Mental Math &amp; Searching</a>.</li>
+</ol>
+<h3 id="vi-du-thuc-te-cai-kube-prometheus-stack-va-truy-van-promql-cot-loi">Ví dụ thực tế: Cài <code>kube-prometheus-stack</code> và truy vấn PromQL cốt lõi</h3>
+<pre><code class="language-bash"># 1. Thêm repo Helm và cài stack đầy đủ (Prometheus, Alertmanager, Grafana, exporters)
+$ helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+$ helm repo update
+$ helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --namespace monitoring --create-namespace \
+  -f values-prod.yaml
+
+# 2. Kiểm tra các thành phần đang chạy
+$ kubectl get pods -n monitoring
+NAME                                                     READY   STATUS    RESTARTS
+monitoring-grafana-6b8d9c7f4-x9k2p                       3/3     Running   0
+monitoring-kube-prometheus-operator-7c9f8b5d6-m4n2q      1/1     Running   0
+monitoring-kube-state-metrics-5f7d8c9b4-v2w8z            1/1     Running   0
+monitoring-prometheus-node-exporter-9k3l2                1/1     Running   0
+prometheus-monitoring-kube-prometheus-prometheus-0       2/2     Running   0
+alertmanager-monitoring-kube-prometheus-alertmanager-0   2/2     Running   0
+</code></pre>
+<p>Đọc output: một lệnh Helm dựng đủ Prometheus Operator, <code>node-exporter</code> (chạy dạng DaemonSet trên mọi node), <code>kube-state-metrics</code>, Alertmanager và Grafana.</p>
+<p>Bốn truy vấn <strong>PromQL</strong> quan trọng nhất cần nhớ:</p>
+<pre><code class="language-promql"># 1. Pod bị restart liên tục trong 15 phút qua
+increase(kube_pod_container_status_restarts_total[15m]) &gt; 3
+
+# 2. Ổ đĩa PVC sắp đầy trong 4 giờ tới (dự đoán tuyến tính)
+predict_linear(kubelet_volume_stats_available_bytes[1h], 4 * 3600) &lt; 0
+
+# 3. Tỷ lệ lỗi 5xx của kube-apiserver vượt 1%
+sum(rate(apiserver_request_total{code=~&quot;5..&quot;}[5m]))
+/ sum(rate(apiserver_request_total[5m])) &gt; 0.01
+
+# 4. Container bị CPU throttling quá 25% số chu kỳ
+sum by (namespace, pod) (rate(container_cpu_cfs_throttled_periods_total[5m]))
+/ sum by (namespace, pod) (rate(container_cpu_cfs_periods_total[5m])) &gt; 0.25
+</code></pre>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I structure Kubernetes monitoring across five layers: nodes, control plane, workloads, application metrics, and cost. Concretely, I deploy <code>kube-prometheus-stack</code> via Helm, which gives me Prometheus, Alertmanager, Grafana, <code>node-exporter</code>, and <code>kube-state-metrics</code>, while cAdvisor in kubelet exposes container metrics. I pair that with centralized logs like Loki. I configure alerts for high-signal issues like CrashLoopBackOff, apiserver 5xx, and disk filling up, set 15-day local retention on SSD, and use Thanos or Mimir if we need long-term storage.</p>
+</blockquote>
+<p><strong>Câu hỏi đào sâu:</strong>
+- <em>Q: Nếu Kubernetes là managed (EKS/GKE), bạn có scrape được <code>etcd</code> không?</em> -&gt; A: Không truy cập trực tiếp node control plane; ta lấy metric control plane qua endpoint cloud provider cung cấp (CloudWatch/Cloud Monitoring) hoặc <code>/metrics</code> của API server.
+- <em>Q: Làm sao tránh Prometheus bị OOM khi cụm lớn?</em> -&gt; A: Kiểm soát <strong>cardinality</strong> (tránh label giá trị vô hạn như <code>user_id</code>, <code>request_id</code>), giới hạn <code>sample_limit</code> trong <code>ServiceMonitor</code>, và tách Prometheus theo cluster hoặc sharding.</p>
+<p><strong>Thử ở nhà:</strong> Cài <code>kube-prometheus-stack</code> trên cụm <code>kind</code> cục bộ với bản values rút gọn, port-forward Grafana (<code>kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80</code>) và mở dashboard <code>Kubernetes / Compute Resources / Cluster</code>.</p>
+<hr />
+<h2 id="5-what-data-does-monitoring-collect-va-where-does-grafana-store-the-data">5. "What data does monitoring collect?" và "Where does Grafana store the data?"</h2>
+<h3 id="phan-a-monitoring-thu-thap-nhung-loai-du-lieu-nao">Phần A: Monitoring thu thập những loại dữ liệu nào?</h3>
+<p>Hệ thống giám sát hiện đại thu thập 4 loại dữ liệu chính:</p>
+<ol>
+<li><strong>Metrics (Chỉ số chuỗi thời gian - Time-series):</strong> Dữ liệu số nhẹ, tối ưu cho cảnh báo và biểu đồ xu hướng. Mỗi điểm dữ liệu gồm 4 phần: <strong>tên metric</strong>, <strong>tập labels</strong> (key-value), <strong>timestamp</strong> và <strong>giá trị số (float64)</strong>.
+   Ví dụ: <code>http_requests_total{service="checkout", status="500"} 42 @ 1734415200</code></li>
+<li><strong>Logs (Nhật ký sự kiện):</strong> Chuỗi văn bản có cấu trúc (JSON) hoặc không cấu trúc, ghi chi tiết ngữ cảnh của từng lỗi. Tốn dung lượng lưu trữ lớn hơn metric nhiều lần.</li>
+<li><strong>Traces (Dấu vết phân tán):</strong> Theo dõi một request đi qua nhiều microservice dưới dạng cây <strong>span</strong> (mỗi span ghi thời gian bắt đầu, kết thúc và metadata), giúp biết request chậm ở khâu nào.</li>
+<li><strong>Events (Sự kiện rời rạc):</strong> Những thay đổi trạng thái quan trọng không đều đặn như sự kiện Kubernetes (<code>Pod Evicted</code>, <code>OOMKilled</code>), đợt deploy mới, hay thay đổi cấu hình.</li>
+</ol>
+<p><strong>So sánh mô hình thu thập Pull vs Push:</strong></p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí</th>
+<th style="text-align: left;">Pull (Prometheus)</th>
+<th style="text-align: left;">Push (StatsD, OpenTelemetry, CloudWatch)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Cách hoạt động</td>
+<td style="text-align: left;">Server chủ động gọi <code>/metrics</code> của target theo chu kỳ</td>
+<td style="text-align: left;">Ứng dụng tự gửi metric về collector</td>
+</tr>
+<tr>
+<td style="text-align: left;">Phát hiện target chết</td>
+<td style="text-align: left;">Rất dễ (<code>up == 0</code> ngay khi scrape lỗi)</td>
+<td style="text-align: left;">Khó hơn (phải dùng timeout/heartbeat)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Phù hợp cho</td>
+<td style="text-align: left;">Service chạy dài ngày (API, database, node)</td>
+<td style="text-align: left;">Batch job ngắn (CronJob), serverless, mạng sau NAT</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Monitoring collects four main signals: metrics as time-series with name, labels, timestamp, and value; logs for detailed event context; distributed traces to follow requests across services; and discrete events like deploys or pod evictions. Metrics can be pulled by Prometheus for long-running services, which makes detecting down targets easy via the <code>up</code> metric, or pushed for short-lived batch jobs and serverless functions.</p>
+</blockquote>
+<h3 id="phan-b-where-does-grafana-store-the-data-cau-hoi-bay-kinh-ien">Phần B: "Where does Grafana store the data?" (Câu hỏi bẫy kinh điển)</h3>
+<p>Rất nhiều ứng viên trả lời nhầm "Grafana lưu metric trong database của nó". <strong>Sự thật:</strong></p>
+<ul>
+<li><strong>Grafana gần như KHÔNG lưu dữ liệu metric hay log.</strong> Nó là lớp hiển thị (visualization): mỗi khi bạn mở dashboard, Grafana gửi truy vấn trực tiếp tới <strong>data source</strong> (Prometheus, Loki, CloudWatch, Elasticsearch...) tại thời điểm xem.</li>
+<li><strong>Grafana chỉ lưu cấu hình của chính nó</strong> (định nghĩa dashboard, danh sách user, phân quyền, thông tin kết nối data source, quy tắc alert) trong một cơ sở dữ liệu quan hệ nhỏ: mặc định là <strong>SQLite</strong>, còn trên production dùng <strong>PostgreSQL</strong> hoặc <strong>MySQL</strong> để chạy HA nhiều replica.</li>
+<li><strong>Dữ liệu metric thực sự nằm ở TSDB của Prometheus</strong> (lưu trên đĩa cục bộ dưới dạng các block 2 giờ và <strong>WAL</strong> - Write-Ahead Log để chống mất dữ liệu khi crash, mặc định giữ 15 ngày), hoặc ở hệ thống lưu trữ dài hạn như <strong>Thanos</strong>, <strong>Grafana Mimir</strong> hay dịch vụ managed.</li>
+</ul>
+<h3 id="vi-du-thuc-te-soi-cau-hinh-db-cua-grafana-va-thu-muc-tsdb-cua-prometheus">Ví dụ thực tế: Soi cấu hình DB của Grafana và thư mục TSDB của Prometheus</h3>
+<pre><code class="language-ini"># /etc/grafana/grafana.ini (chỉ lưu dashboard, users, data sources)
+[database]
+type = postgres
+host = grafana-db.internal:5432
+name = grafana
+</code></pre>
+<pre><code class="language-bash"># Thư mục lưu dữ liệu thực tế trên pod Prometheus (/prometheus)
+$ kubectl exec -n monitoring prometheus-monitoring-kube-prometheus-prometheus-0 -c prometheus -- ls -lh /prometheus
+total 24K
+drwxr-xr-x 3 nobody nobody 4.0K Dec 17 04:00 01JF9X2K8M...   # TSDB block 2 giờ (đã nén)
+drwxr-xr-x 3 nobody nobody 4.0K Dec 17 06:00 01JF9Z4P1Q...   # TSDB block 2 giờ
+drwxr-xr-x 2 nobody nobody 4.0K Dec 17 07:00 chunks_head     # Dữ liệu đang ghi
+drwxr-xr-x 3 nobody nobody 4.0K Dec 17 07:15 wal             # Write-Ahead Log
+</code></pre>
+<p>Đọc output: xóa pod Grafana (có backup DB cấu hình) không làm mất một byte metric nào, vì toàn bộ time-series nằm trong <code>/prometheus</code> trên PVC của Prometheus.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> That is a common misconception: Grafana does not store metric data. It queries data sources like Prometheus, Loki, or CloudWatch on demand when you load a dashboard. Grafana only stores its own configuration, such as dashboards, users, and data source settings, in SQLite by default or PostgreSQL/MySQL in production. The actual time-series data lives in Prometheus's local TSDB on disk with WAL and blocks for 15 days by default, or in remote storage like Thanos or Mimir for long-term retention.</p>
+</blockquote>
+<p><strong>Câu hỏi đào sâu:</strong>
+- <em>Q: Nếu mất pod Prometheus đang chạy thì dữ liệu 2 giờ gần nhất trong RAM có mất không?</em> -&gt; A: Không mất, vì Prometheus ghi mọi mẫu mới vào WAL trên đĩa trước; khi khởi động lại, nó đọc lại WAL để khôi phục head block.</p>
+<p><strong>Thử ở nhà:</strong> Chạy lệnh <code>ls -lh</code> bên trong thư mục dữ liệu của Prometheus (Docker hoặc kind) để quan sát tận mắt thư mục <code>wal/</code> và các thư mục block ULID.</p>
+<hr />
+<h2 id="6-how-do-you-know-your-monitoring-works">6. "How do you know your monitoring works?"</h2>
+<h3 id="tu-duy-giai-quyet_3">Tư duy giải quyết</h3>
+<p>Hệ thống giám sát bị hỏng trong im lặng nguy hiểm hơn cả việc không có giám sát, vì nó tạo ra <strong>cảm giác an toàn giả</strong>. Để chắc chắn monitoring thực sự hoạt động, bạn cần kiểm chứng theo 6 lớp:</p>
+<ol>
+<li><strong>Meta-monitoring (Giám sát hệ thống giám sát):</strong>
+   - Theo dõi sức khỏe Prometheus (CPU, RAM, đĩa, <code>prometheus_tsdb_head_series</code>, scrape errors) và <code>up == 0</code>.
+   - <strong>Watchdog / Dead man's switch:</strong> Tạo alert luôn <code>firing</code> gửi đều sang dịch vụ ngoài cụm (PagerDuty heartbeat, cụm giám sát độc lập). Ngừng nhận nhịp tim vài phút là báo động ngay: Prometheus, Alertmanager hoặc mạng ra ngoài đã chết.</li>
+<li><strong>End-to-end alert test:</strong> Chủ động bắn alert giả từ Alertmanager và xác nhận chuông reo trên điện thoại người trực (tránh lỗi hết hạn token Slack/PagerDuty).</li>
+<li><strong>Synthetic checks / Blackbox probes:</strong> Dùng <code>blackbox-exporter</code> từ ngoài cụm gọi vào URL công khai để bắt lỗi TLS, DNS, CDN hoặc tường lửa.</li>
+<li><strong>Đối chiếu sự cố thực tế (Postmortem):</strong> Sau mỗi sự cố, kiểm tra xem monitoring có phát hiện trước người dùng không; nếu không, bổ sung metric/alert.</li>
+<li><strong>Game days &amp; Chaos:</strong> Tạo lỗi có kiểm soát (tắt pod, làm đầy đĩa giả, cắt kết nối DB) để kiểm tra alert nổ đúng thời gian.</li>
+<li><strong>Rà soát độ phủ SLO &amp; chất lượng alert:</strong> Đảm bảo mọi service cốt lõi có SLI/SLO và theo dõi <strong>actionable rate</strong> (&gt; 80%).</li>
+</ol>
+<h3 id="vi-du-thuc-te-rule-watchdog-va-ban-test-alert-bang-amtool">Ví dụ thực tế: Rule Watchdog và bắn test alert bằng <code>amtool</code></h3>
+<pre><code class="language-yaml"># Watchdog alert luôn firing để kiểm tra toàn bộ pipeline Alertmanager -&gt; Receiver
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: meta-watchdog
+  namespace: monitoring
+spec:
+  groups:
+    - name: meta-monitoring
+      rules:
+        - alert: Watchdog
+          expr: vector(1)
+          labels:
+            severity: none
+          annotations:
+            summary: &quot;Always-firing heartbeat alert to verify alerting pipeline.&quot;
+</code></pre>
+<pre><code class="language-bash"># Kiểm tra end-to-end đường gửi alert từ Alertmanager
+$ amtool --alertmanager.url=http://localhost:9093 alert add \
+  alertname=&quot;TestAlert&quot; severity=&quot;warning&quot; service=&quot;payments&quot;
+$ amtool --alertmanager.url=http://localhost:9093 alert query alertname=&quot;TestAlert&quot;
+Alertname  Starts At                Summary
+TestAlert  2026-12-17 09:00:00 UTC
+</code></pre>
+<p>Đọc output: <code>vector(1)</code> đảm bảo <code>Watchdog</code> luôn nổ mỗi chu kỳ đánh giá; lệnh <code>amtool</code> giúp kiểm chứng ngay đường truyền từ Alertmanager ra kênh nhận cảnh báo mà không cần làm hỏng hệ thống thật.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I verify monitoring in layers. First, meta-monitoring: I watch Prometheus itself, track <code>up</code> metrics and scrape errors, and run an always-firing Watchdog alert sent to an external dead man's switch so we get paged if the whole alerting pipeline dies. Second, I run end-to-end test alerts to confirm pages actually reach on-call. Third, I use external synthetic probes to catch DNS or TLS issues. Finally, we validate alert coverage during game days and after every incident postmortem by asking whether monitoring caught the issue before users did.</p>
+</blockquote>
+<p><strong>Câu hỏi đào sâu:</strong>
+- <em>Q: Nếu cụm Kubernetes chứa cả ứng dụng lẫn Prometheus bị mất điện hoàn toàn thì sao?</em> -&gt; A: Chính vì thế dead man's switch và blackbox probe phải đặt <strong>bên ngoài</strong> cụm đó (một region khác hoặc dịch vụ SaaS bên thứ ba).</p>
+<p><strong>Thử ở nhà:</strong> Dùng <code>amtool</code> (hoặc <code>curl -XPOST</code> vào <code>/api/v2/alerts</code> của Alertmanager trên môi trường lab) gửi một <code>TestAlert</code> và kiểm tra xem webhook/Slack test có nhận được thông báo không.</p>
+<hr />
+<h2 id="7-migrate-an-application-from-aws-to-gcp-what-is-the-first-thing-you-do-how-do-you-prepare-what-are-the-steps">7. "Migrate an application from AWS to GCP. What is the first thing you do, how do you prepare, what are the steps?"</h2>
+<h3 id="tu-duy-giai-quyet_4">Tư duy giải quyết</h3>
+<p>Đây là câu hỏi lớn dễ bị sa lầy vào chi tiết kỹ thuật quá sớm. Nguyên tắc vàng: <strong>hiểu "tại sao" và kiểm kê đầy đủ trước khi tạo một dòng Terraform nào</strong>. Xem thêm về Landing Zone, Multi-Account và kết nối mạng cloud tại <a href="cloud-architecture.html">Cloud Architecture</a>.</p>
+<ol>
+<li><strong>Bước 0 - Làm rõ mục tiêu và ràng buộc:</strong> Tại sao migrate (chi phí, compliance, multi-cloud)? Tiêu chí thành công, cửa sổ downtime cho phép và hạn chót là gì?</li>
+<li><strong>Kiểm kê và bản đồ phụ thuộc (Inventory &amp; Dependency Mapping):</strong> Liệt kê mọi service, DB, dung lượng, IAM, mạng/VPN, DNS, secrets, cron job và đối tác đang whitelist IP AWS. Quy đổi dịch vụ sang GCP:</li>
+</ol>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">AWS</th>
+<th style="text-align: left;">GCP tương đương</th>
+<th style="text-align: left;">Ghi chú di chuyển</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">EC2</td>
+<td style="text-align: left;">Compute Engine</td>
+<td style="text-align: left;">Chuẩn hóa image (Packer)</td>
+</tr>
+<tr>
+<td style="text-align: left;">EKS</td>
+<td style="text-align: left;">GKE</td>
+<td style="text-align: left;">Chú ý Ingress, StorageClass, Workload Identity</td>
+</tr>
+<tr>
+<td style="text-align: left;">S3</td>
+<td style="text-align: left;">Cloud Storage (GCS)</td>
+<td style="text-align: left;">Dùng Storage Transfer Service</td>
+</tr>
+<tr>
+<td style="text-align: left;">RDS</td>
+<td style="text-align: left;">Cloud SQL / AlloyDB</td>
+<td style="text-align: left;">Dùng Database Migration Service (DMS)</td>
+</tr>
+<tr>
+<td style="text-align: left;">IAM Roles</td>
+<td style="text-align: left;">Service Accounts + Workload Identity</td>
+<td style="text-align: left;">Thiết kế lại nguyên tắc least privilege</td>
+</tr>
+<tr>
+<td style="text-align: left;">Route 53</td>
+<td style="text-align: left;">Cloud DNS</td>
+<td style="text-align: left;">Giữ Route 53 hoặc chuyển NS record có kiểm soát</td>
+</tr>
+<tr>
+<td style="text-align: left;">CloudWatch</td>
+<td style="text-align: left;">Cloud Monitoring &amp; Logging</td>
+<td style="text-align: left;">Dựng dashboard/alert trên GCP trước cutover</td>
+</tr>
+</tbody>
+</table></div>
+<ol start="3">
+<li><strong>Chọn chiến lược cho từng thành phần (6R rút gọn):</strong>
+   - <strong>Rehost (Lift &amp; Shift):</strong> Chuyển nguyên trạng để đi nhanh (ít rủi ro đổi code).
+   - <strong>Replatform:</strong> Chuyển sang dịch vụ managed tương đương (EKS -&gt; GKE, RDS -&gt; Cloud SQL).
+   - <strong>Refactor:</strong> Viết lại phần phụ thuộc chặt vào AWS (ví dụ bỏ DynamoDB/SQS đặc thù sang Spanner/Pub/Sub) -&gt; chỉ làm khi thực sự cần, thường để sau bước chuyển nhà.</li>
+<li><strong>Dựng GCP Landing Zone trước:</strong> Folder/Project, VPC (CIDR không trùng AWS), IAM, KMS/Secret Manager và kết nối riêng tư (<strong>Cloud VPN</strong> hoặc <strong>Dedicated Interconnect</strong>).</li>
+<li><strong>Hạ tầng bằng IaC (Terraform):</strong> Dựng staging và production có thể tái lập, cài sẵn CI/CD và monitoring.</li>
+<li><strong>Di chuyển dữ liệu:</strong> Tính thời gian truyền trước (10 TB @ 1 Gbps ≈ 22 giờ, xem <a href="mental-math.html">Mental Math &amp; Searching</a>). Dùng <strong>Storage Transfer Service</strong> (S3 -&gt; GCS, đồng bộ trước rồi incremental) và <strong>Database Migration Service (DMS)</strong> hoặc CDC (continuous replication) để giảm downtime cutover xuống vài phút.</li>
+<li><strong>Thử nghiệm trên Staging &amp; Dress Rehearsal:</strong> Chạy thử toàn bộ cutover + rollback, đo thời gian từng bước.</li>
+<li><strong>Cutover &amp; Rollback:</strong> Hạ <strong>DNS TTL</strong> từ 3600s xuống <strong>60s</strong> trước 24-48h. Đêm cutover: đóng băng ghi ngắn, chờ replication lag = 0, promote DB GCP thành primary, đổi DNS (hoặc weighted DNS), chạy smoke test. Giữ AWS dự phòng làm đường rollback (cần reverse replication nếu muốn rollback không mất dữ liệu mới).</li>
+<li><strong>Decommission:</strong> Sau 2-4 tuần ổn định, chụp snapshot cuối cùng rồi tắt tài nguyên AWS.</li>
+</ol>
+<h3 id="vi-du-thuc-te-kiem-tra-dns-ttl-truoc-cutover-va-tao-job-chuyen-s3-sang-gcs">Ví dụ thực tế: Kiểm tra DNS TTL trước cutover và tạo job chuyển S3 sang GCS</h3>
+<pre><code class="language-bash"># 1. Xác nhận TTL đã được hạ xuống 60s ít nhất 24h trước giờ cutover
+$ dig +noall +answer api.example.com
+api.example.com.        60      IN      A       203.0.113.10
+
+# 2. Tạo job Storage Transfer Service đồng bộ S3 -&gt; GCS
+$ gcloud transfer jobs create s3://prod-assets-aws gs://prod-assets-gcp \
+  --source-creds-file=aws-readonly.json \
+  --schedule-repeats-every=1h
+Created transfer job: transferJobs/8472910384729103847
+</code></pre>
+<p>Đọc output: TTL đã về <code>60</code> giây giúp việc đổi DNS (hoặc rollback) có hiệu lực trong vòng 1 phút; job transfer chạy lặp mỗi giờ giúp dữ liệu trên GCS luôn sát với S3 trước đêm cutover.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> First, I would clarify why we are migrating, the success criteria, and the allowed downtime window. Second, I would inventory all services, databases, IAM, DNS, and third-party dependencies, map AWS services to GCP equivalents, and pick a strategy per component such as replatforming EKS to GKE and RDS to Cloud SQL. Third, I would build the GCP landing zone with Terraform, set up private connectivity like Cloud VPN, and deploy monitoring on GCP before any traffic moves. Fourth, for data, I would run continuous replication with Database Migration Service and incremental sync with Storage Transfer Service well before cutover. Finally, I would rehearse in staging, lower DNS TTL early, freeze writes briefly for the final sync, cut over with a tested rollback plan, and decommission AWS only after a stability window.</p>
+</blockquote>
+<p><strong>Câu hỏi đào sâu:</strong>
+- <em>Q: Nếu sau cutover 2 tiếng phát hiện lỗi nghiêm trọng, bạn rollback dữ liệu thế nào?</em> -&gt; A: Nếu cần khả năng rollback không mất dữ liệu (zero data loss), phải cấu hình sẵn <strong>reverse replication</strong> từ GCP ngược về AWS trước khi mở ghi trên GCP; nếu không thì chỉ rollback tức thì khi chưa có ghi quan trọng hoặc phải chạy script reconcile sau.
+- <em>Q: Tại sao dải CIDR của VPC trên GCP không được trùng với AWS?</em> -&gt; A: Vì trong giai đoạn đồng bộ dữ liệu hai cloud nối với nhau qua VPN/Interconnect; trùng CIDR sẽ gây xung đột bảng định tuyến (routing conflict).</p>
+<p><strong>Thử ở nhà:</strong> Dùng <code>dig +noall +answer &lt;domain&gt;</code> trên một tên miền công khai để xem giá trị TTL thực tế (cột thứ 2).</p>
+<hr />
+<h2 id="8-how-do-you-confirm-the-migration-succeeded">8. "How do you confirm the migration succeeded?"</h2>
+<h3 id="tu-duy-giai-quyet_5">Tư duy giải quyết</h3>
+<p>"Trang chủ mở được không có lỗi 500" là <strong>chưa đủ</strong> để tuyên bố migrate thành công. Việc xác nhận phải dựa trên <strong>tiêu chí định lượng đã thống nhất từ trước khi bắt đầu</strong>, kiểm tra trên 6 mặt:</p>
+<ol>
+<li><strong>Functional &amp; Smoke tests:</strong> Chạy bộ kiểm thử tự động các luồng nghiệp vụ cốt lõi (đăng nhập, tạo đơn, thanh toán, gửi email, chạy cron job).</li>
+<li><strong>Data validation (Toàn vẹn dữ liệu):</strong> Đối chiếu số dòng (row count) ở các bảng quan trọng, so sánh <strong>checksum</strong> (như MD5/SHA-256 trên object hoặc tổng tiền/tổng bản ghi) và lấy mẫu ngẫu nhiên so sánh từng trường giữa AWS và GCP.</li>
+<li><strong>Hiệu năng và tỷ lệ lỗi so với Baseline SLO:</strong> Dùng cùng một bộ dashboard (latency p50/p95/p99, error rate, saturation) so sánh trực tiếp GCP sau cutover với số liệu baseline của AWS tuần trước.</li>
+<li><strong>Monitoring &amp; Alerting đã sống sẵn:</strong> Xác nhận toàn bộ metric, log và cảnh báo trên GCP hoạt động trước khi chuyển traffic (không bay mù).</li>
+<li><strong>Chạy song song hoặc Canary (Weighted DNS):</strong> Chuyển dần <code>5% -&gt; 25% -&gt; 50% -&gt; 100%</code> traffic nếu kiến trúc cho phép, theo dõi sát ở mỗi nấc.</li>
+<li><strong>Cửa sổ ổn định, chi phí, bảo mật và ký duyệt:</strong> Chạy ổn định 1 đến 2 tuần (gồm cả giờ cao điểm và batch cuối tháng) không cần rollback; đối chiếu hóa đơn cloud thực tế không vượt dự toán; quét bảo mật IAM/firewall; cuối cùng lấy <strong>sign-off</strong> từ đội sản phẩm/kinh doanh trước khi tắt AWS.</li>
+</ol>
+<h3 id="vi-du-thuc-te-oi-chieu-du-lieu-va-kiem-tra-tai-sau-cutover">Ví dụ thực tế: Đối chiếu dữ liệu và kiểm tra tải sau cutover</h3>
+<pre><code class="language-bash"># 1. Đối chiếu số lượng object và tổng dung lượng giữa S3 và GCS
+$ aws s3 ls s3://prod-assets-aws --recursive --summarize | tail -n 2
+Total Objects: 482910
+   Total Size: 1099511627776
+
+$ gcloud storage du -s gs://prod-assets-gcp
+1099511627776  gs://prod-assets-gcp
+
+# 2. Đối chiếu row count trên bảng quan trọng của PostgreSQL (chạy trên cả 2 bên lúc freeze)
+$ psql &quot;$GCP_DB_URL&quot; -c &quot;SELECT count(*), max(updated_at) FROM orders;&quot;
+  count   |        max
+----------+------------------------
+ 12840519 | 2026-12-17 02:00:00+00
+</code></pre>
+<p>Đọc output: tổng dung lượng khớp từng byte (<code>1,099,511,627,776</code> byte = 1 TiB) và <code>count(*)</code> + <code>max(updated_at)</code> khớp với phía AWS xác nhận không bị rơi dữ liệu khi đồng bộ.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Success must be measured against criteria agreed upon before the migration starts. Right after cutover, I run automated smoke and functional tests, and validate data integrity using row counts, checksums, and sample comparisons. Next, I compare latency, error rates, and throughput on our GCP dashboards directly against the AWS baseline SLOs, ideally ramping traffic gradually with weighted DNS. Finally, I confirm no rollback is needed across a full stability window including peak traffic, review cost and security posture, and get business sign-off before decommissioning AWS.</p>
+</blockquote>
+<p><strong>Câu hỏi đào sâu:</strong>
+- <em>Q: Nếu latency trên GCP cao hơn AWS 40 ms thì kiểm tra gì đầu tiên?</em> -&gt; A: Kiểm tra xem có dịch vụ phụ thuộc nào (database, Redis, API đối tác) vẫn đang nằm bên AWS khiến mỗi request phải đi xuyên qua VPN giữa hai cloud hay không.</p>
+<p><strong>Thử ở nhà:</strong> Dùng <code>sha256sum</code> so sánh một thư mục gốc và bản sao của nó trong <code>/tmp</code> để thực hành kiểm tra tính toàn vẹn dữ liệu.</p>
+<hr />
+<h2 id="9-hai-tinh-huong-phu-hay-gap">9. Hai tình huống phụ hay gặp</h2>
+<h3 id="tinh-huong-a-a-deploy-is-slow-how-do-you-make-it-faster">Tình huống A: "A deploy is slow, how do you make it faster?"</h3>
+<p><strong>Tư duy:</strong> Đừng đoán mò, hãy <strong>đo thời gian từng giai đoạn (stage)</strong> trong pipeline CI/CD trước (checkout -&gt; build -&gt; test -&gt; push image -&gt; rollout K8s) để tìm đúng nút cổ chai. Xem thêm về chiến lược triển khai tại <a href="devops-general.html">DevOps General</a>.</p>
+<p>Các cách tối ưu hiệu quả nhất theo từng nút cổ chai:
+- <strong>Build chậm:</strong> Tận dụng <strong>Docker layer caching</strong> (đặt bước <code>COPY package.json</code> / <code>go.mod</code> và cài dependency trước <code>COPY .</code>), dùng BuildKit cache mount, chuyển sang multi-stage build để ảnh nhẹ hơn.
+- <strong>Test chậm:</strong> Chạy unit test song song (parallel sharding), tách integration test nặng sang pipeline riêng hoặc chỉ chạy phần test liên quan đến module thay đổi.
+- <strong>Rollout K8s chậm:</strong> Rà soát <code>readinessProbe</code> (<code>initialDelaySeconds</code> đặt quá cao), cấu hình <code>maxSurge</code> hợp lý và bật pre-pull/cache image ở registry gần cụm (cùng region).</p>
+<pre><code class="language-bash"># Ví dụ sắp xếp Dockerfile tận dụng layer cache (chỉ cài lại thư viện khi requirements.txt đổi)
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+CMD [&quot;gunicorn&quot;, &quot;app:app&quot;]
+</code></pre>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> First, I measure each stage of the pipeline to find the real bottleneck instead of guessing. If builds are slow, I optimize Docker layer caching, use multi-stage builds, and cache dependencies. If tests are slow, I parallelize them and split heavy integration suites out of the fast path. If Kubernetes rollout is slow, I tune readiness probe delays, use regional registries, and adjust <code>maxSurge</code>, then verify the new deploy time against our baseline.</p>
+</blockquote>
+<p><strong>Câu hỏi đào sâu:</strong>
+- <em>Q: Tăng tốc deploy có đánh đổi rủi ro gì?</em> -&gt; A: Bỏ bớt test hoặc tăng <code>maxSurge</code> quá mạnh có thể đẩy bug lên production nhanh hơn; cần giữ nguyên các chốt kiểm tra an toàn cốt lõi và dùng canary rollout.</p>
+<h3 id="tinh-huong-b-how-do-you-reduce-on-call-alert-noise">Tình huống B: "How do you reduce on-call alert noise?"</h3>
+<p><strong>Tư duy:</strong> Nhiễu cảnh báo gây <strong>alert fatigue</strong> (mệt mỏi cảnh báo), khiến kỹ sư bỏ sót sự cố thật. Mục tiêu là mọi tiếng chuông đánh thức người trực phải <strong>có thể hành động ngay (actionable)</strong> và <strong>gắn với tác động người dùng</strong>. Xem thêm tại <a href="sre-practice.html">SRE in Practice</a>.</p>
+<p>Các bước cụ thể:
+1. <strong>Kiểm toán 30 ngày qua:</strong> Liệt kê top 10 alert nổ nhiều nhất và tỷ lệ báo động giả (false positive).
+2. <strong>Xóa hoặc hạ cấp alert không cần hành động:</strong> Chuyển alert mang tính thông tin sang ticket hoặc Slack không gắn chuông; xóa alert trùng lặp.
+3. <strong>Chuyển từ cảnh báo nguyên nhân sang triệu chứng (SLO/Burn-rate):</strong> Không gọi lúc 3 giờ sáng vì <code>CPU &gt; 80%</code>; chỉ gọi khi error rate hoặc latency đang đốt error budget.
+4. <strong>Gom nhóm và ức chế (Group &amp; Inhibit) trong Alertmanager:</strong> Nếu cả một node chết, chỉ bắn 1 alert <code>NodeDown</code> thay vì 50 alert <code>PodDown</code> cho từng pod trên node đó.
+5. <strong>Bắt buộc gắn Runbook và tự động sửa (Auto-remediation):</strong> Mọi alert gọi on-call phải kèm link runbook rõ ràng; lỗi lặp lại đơn giản thì tự xử lý bằng automation.</p>
+<pre><code class="language-yaml"># Alertmanager: ức chế cảnh báo Pod khi cả Node đã Down
+inhibit_rules:
+  - source_matchers: [alertname=&quot;NodeDown&quot;]
+    target_matchers: [alertname=&quot;PodDown&quot;]
+    equal: [&quot;node&quot;]
+</code></pre>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> First, I audit the last 30 days of alerts to find the top noisy offenders and their false-positive rates. I delete or downgrade non-actionable alerts to tickets, and replace cause-based alerts like high CPU with symptom-based SLO burn-rate alerts. Next, I configure Alertmanager grouping and inhibition rules so one node failure does not trigger 50 pod pages. Finally, I require a clear runbook for every paging alert and track weekly pages per engineer to ensure noise actually drops.</p>
+</blockquote>
+<hr />
+<h2 id="10-loi-hay-gap-khi-tra-loi-cau-hoi-tinh-huong">10. Lỗi hay gặp khi trả lời câu hỏi tình huống</h2>
+<ul>
+<li><strong>Nhảy thẳng vào công cụ mà không clarify:</strong> Chưa hỏi quy mô hay downtime đã chọn kiến trúc phức tạp. Luôn dành 30 giây đầu để hỏi làm rõ.</li>
+<li><strong>Quên Verify và Rollback:</strong> Câu trả lời SRE chỉ trọn vẹn khi có cách đo kết quả và đường lui khi thất bại.</li>
+<li><strong>Đoán bừa khi không biết:</strong> Nói thẳng "I don't know the exact syntax, here is how I would check" luôn đáng tin hơn bịa tên cờ lệnh.</li>
+<li><strong>Bỏ qua trade-offs:</strong> Luôn nêu 1-2 đánh đổi (chi phí vs độ tin cậy, tốc độ vs an toàn).</li>
+</ul>
+<hr />
+<h2 id="11-oc-them">11. Đọc thêm</h2>
+<ul>
+<li><a href="https://sre.google/sre-book/eliminating-toil/" target="_blank" rel="noopener">Google SRE Book: Eliminating Toil</a>: Khái niệm toil, trần 50% và cách đo công việc thủ công lặp lại.</li>
+<li><a href="https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack" target="_blank" rel="noopener">kube-prometheus-stack Helm Chart</a>: Cấu hình thực tế cho Prometheus, Alertmanager, Grafana và các exporter trên Kubernetes.</li>
+<li><a href="https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/#database" target="_blank" rel="noopener">Grafana Documentation: Configure Grafana Database</a>: Giải thích cơ sở dữ liệu cấu hình của Grafana (SQLite, PostgreSQL, MySQL).</li>
+<li><a href="https://cloud.google.com/architecture/migration-to-gcp-getting-started" target="_blank" rel="noopener">Google Cloud Architecture Center: Migrating from AWS to Google Cloud</a>: Khung chuẩn 4 giai đoạn (Assess, Plan, Deploy, Optimize) và công cụ chuyển dữ liệu.</li>
+<li>Trang liên quan trong track này: <a href="mental-math.html">Mental Math &amp; Searching</a>, <a href="observability-sre.html">Observability &amp; SRE</a>, <a href="sre-practice.html">SRE in Practice</a>, <a href="cloud-architecture.html">Cloud Architecture</a>, <a href="devops-general.html">DevOps General</a>.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="mental-math.html">&larr; Mental Math &amp; Searching</a><a class="fx-nav-next" href="kubernetes.html">Kubernetes &rarr;</a></nav>
+  </div>
+</body>
+</html>
