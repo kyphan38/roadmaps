@@ -215,10 +215,12 @@ bin
 # 3. sed -n: tắt tự động in mọi dòng, chỉ in chính xác dòng 10 tới 20
 $ sed -n '10,20p' app.log
 </code></pre>
-<p>Đọc output:
-- <code>grep -q</code> rất sạch khi dùng trong <code>if</code> vì không làm rác stdout (khác với <code>-v</code> đảo kết quả, <code>-n</code> hiện số dòng, <code>-c</code> in số đếm).
-- Trong <code>awk</code>, <code>$1</code> là cột đầu, <code>$0</code> là <strong>toàn bộ dòng</strong>, <code>$NF</code> là cột cuối cùng, <code>-F:</code> đổi dấu phân cách sang <code>:</code> (mặc định là khoảng trắng), và <code>-v</code> dùng để truyền biến từ ngoài vào <code>awk</code>.
-- Trong <code>sed</code>, không có <code>-n</code> thì <code>sed</code> mặc định in mọi dòng; thêm <code>-n '10,20p'</code> chỉ in đúng đoạn 10 đến 20 (khác với <code>'10,20d'</code> là xóa đoạn đó và in phần còn lại, hay <code>-i</code> là sửa trực tiếp vào file).</p>
+<p>Đọc output:</p>
+<ul>
+<li><code>grep -q</code> rất sạch khi dùng trong <code>if</code> vì không làm rác stdout (khác với <code>-v</code> đảo kết quả, <code>-n</code> hiện số dòng, <code>-c</code> in số đếm).</li>
+<li>Trong <code>awk</code>, <code>$1</code> là cột đầu, <code>$0</code> là <strong>toàn bộ dòng</strong>, <code>$NF</code> là cột cuối cùng, <code>-F:</code> đổi dấu phân cách sang <code>:</code> (mặc định là khoảng trắng), và <code>-v</code> dùng để truyền biến từ ngoài vào <code>awk</code>.</li>
+<li>Trong <code>sed</code>, không có <code>-n</code> thì <code>sed</code> mặc định in mọi dòng; thêm <code>-n '10,20p'</code> chỉ in đúng đoạn 10 đến 20 (khác với <code>'10,20d'</code> là xóa đoạn đó và in phần còn lại, hay <code>-i</code> là sửa trực tiếp vào file).</li>
+</ul>
 <h3 id="xu-ly-json-chuan-bang-jq">Xử lý JSON chuẩn bằng <code>jq</code></h3>
 <p>Không bao giờ dùng <code>grep</code> hay <code>awk</code> để phân tích JSON vì JSON có thể xuống dòng, đổi thứ tự khóa hoặc chứa dấu ngoặc kép thoát ký tự. Hãy dùng <strong><code>jq</code></strong>, đặc biệt là cờ <strong><code>-r</code> (raw output)</strong> để bỏ dấu ngoặc kép bao quanh chuỗi khi đưa vào vòng lặp Bash:</p>
 <pre><code class="language-bash">$ kubectl get pods -o json | jq -r '.items[].metadata.name'

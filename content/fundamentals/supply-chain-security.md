@@ -77,6 +77,7 @@ Total: 2 (HIGH: 1, CRITICAL: 1)
 **Đọc output:** Cờ `--ignore-unfixed` giúp lọc bớt tiếng ồn từ những CVE chưa có bản vá để đội ngũ tập trung vào lỗ hổng xử lý được ngay.
 
 Một lỗi hay gặp là chặn CI ngay khi có bất kỳ CVE nào có điểm **CVSS** (thang 0 đến 10) cao. Trong thực tế, **CVSS không bằng rủi ro thực tế**. Khi **triage** (phân loại ưu tiên) hàng trăm CVE, hãy hỏi 4 câu theo thứ tự:
+
 1. **Đã có Fixed Version chưa?** Nếu có bản vá, nâng cấp base image hoặc dependency ngay.
 2. **Reachability (Khả năng chạm tới):** Ứng dụng có thực sự gọi hàm bị lỗi đó không? Ví dụ lỗi nằm trong công cụ dòng lệnh `curl` hoặc `libxml` nằm thừa trong base image mà ứng dụng không bao giờ đụng tới -> xóa công cụ đó hoặc đổi sang minimal image.
 3. **Exploitability (Khả năng bị khai thác thật):** CVE có nằm trong danh sách bị khai thác ngoài thực tế (**CISA KEV**) hoặc có điểm **EPSS** cao không?
@@ -97,6 +98,7 @@ image: ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...
 
 ### Ký Image không cần quản lý khóa dài hạn với Cosign (Sigstore)
 Trước đây, ký phần mềm rất khó vì phải tạo cặp khóa GPG/RSA và lo bảo vệ private key khỏi bị lộ. **Cosign** (thuộc dự án **Sigstore**) giải quyết bằng cơ chế **keyless signing**:
+
 1. Pipeline CI/CD (ví dụ GitHub Actions) lấy một **OIDC token** chứng minh danh tính ("tôi là workflow build repo X ở nhánh `main`").
 2. Cosign tạo cặp khóa tạm trong RAM, gửi OIDC token lên **Fulcio** (CA của Sigstore) để nhận chứng chỉ ngắn hạn (chỉ sống vài phút).
 3. Cosign ký digest của image, ghi bằng chứng chữ ký cùng mốc thời gian lên sổ cái công khai chỉ-thêm (**Rekor transparency log**), rồi **hủy ngay private key**.
@@ -126,6 +128,7 @@ The following checks were performed on each of these signatures:
 
 ### SLSA Levels và Provenance
 **SLSA** (Supply-chain Levels for Software Artifacts, phát âm là "salsa") là khung chuẩn do OpenSSF phát triển nhằm chống giả mạo trong quá trình build thông qua **Provenance** (tài liệu chứng thực nguồn gốc ghi rõ: mã nguồn commit nào, chạy trên hệ thống build nào, với tham số nào).
+
 - **SLSA Build L1:** Quá trình build có sinh ra file provenance mô tả cách tạo artifact.
 - **SLSA Build L2:** Build chạy trên nền tảng dịch vụ (hosted CI, không build tay trên máy cá nhân) và provenance được ký số bởi chính nền tảng đó.
 - **SLSA Build L3:** Nền tảng build cô lập từng job (ephemeral, isolated runner) và bản thân người viết pipeline cũng không thể giả mạo hay chỉnh sửa chữ ký provenance.
@@ -262,6 +265,7 @@ spec:
 
 ### Pod Security Standards (PSS)
 Từ Kubernetes 1.25+, PodSecurityPolicy cũ đã bị gỡ bỏ và thay bằng **Pod Security Admission (PSA)** tích hợp sẵn trong API Server, áp dụng theo 3 mức chuẩn (profile) ở cấp Namespace:
+
 - **`privileged`:** Không giới hạn (chỉ dành cho namespace hạ tầng như `kube-system` hoặc CNI).
 - **`baseline`:** Chặn các leo thang đặc quyền rõ ràng (cấm `privileged`, cấm `hostNetwork`, `hostPID`, `hostPath`). Phù hợp làm mức tối thiểu cho hầu hết ứng dụng.
 - **`restricted`:** Mức bảo mật chặt nhất: bắt buộc `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, drop toàn bộ Linux capabilities (`ALL`), bật `seccompProfile: RuntimeDefault`.
@@ -287,6 +291,7 @@ namespace/payments labeled
 Mô hình bảo mật cũ kiểu "lâu đài và hào nước" (castle-and-moat) tin tưởng mọi lưu lượng đã đi vào bên trong mạng nội bộ VPC. Nếu kẻ tấn công chiếm được 1 pod ít quan trọng, chúng có thể di chuyển ngang (lateral movement) sang database hoặc dịch vụ thanh toán.
 
 **Zero Trust** đảo ngược giả định đó với nguyên tắc **"Never trust, always verify"** dựa trên 3 trụ cột thực hành:
+
 1. **Identity per Workload (Định danh riêng cho từng dịch vụ):** Không dựa vào địa chỉ IP (vì IP pod thay đổi liên tục). Mỗi workload có định danh mật mã riêng, ví dụ **SPIFFE/SPIRE** (chứng chỉ X.509 SVID ngắn hạn) hoặc AWS IAM Roles for Service Accounts (IRSA).
 2. **mTLS everywhere (Mã hóa và xác thực hai chiều):** Cả client và server đều trình chứng chỉ để chứng minh danh tính (thường triển khai tự động qua Service Mesh như Istio, Linkerd hoặc Cilium) và mã hóa toàn bộ lưu lượng nội bộ.
 3. **Least Privilege (Quyền tối thiểu ở mọi tầng):** Mặc định chặn toàn bộ (default-deny) bằng Kubernetes `NetworkPolicy` và RBAC, chỉ mở đúng port và đúng API mà dịch vụ đó thực sự cần.

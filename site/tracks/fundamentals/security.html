@@ -259,11 +259,13 @@ spec:
           drop:
             - ALL
 </code></pre>
-<p>Đọc manifest:
-- <code>runAsNonRoot: true</code>: kubelet từ chối chạy container nếu image chạy bằng root (UID 0).
-- <code>allowPrivilegeEscalation: false</code>: chặn tiến trình con nhận thêm quyền (chẳng hạn qua binary có bit setuid).
-- <code>readOnlyRootFilesystem: true</code>: khóa hệ thống file gốc ở chế độ chỉ đọc để kẻ tấn công không ghi được mã độc hay sửa binary (nếu app cần ghi file tạm, mount một <code>emptyDir</code> riêng cho <code>/tmp</code>).
-- <code>capabilities: { drop: ["ALL"] }</code>: tước toàn bộ Linux capabilities không cần thiết (tránh tuyệt đối <code>privileged: true</code>, <code>CAP_SYS_ADMIN</code>, <code>hostNetwork: true</code>, <code>hostPID: true</code>).</p>
+<p>Đọc manifest:</p>
+<ul>
+<li><code>runAsNonRoot: true</code>: kubelet từ chối chạy container nếu image chạy bằng root (UID 0).</li>
+<li><code>allowPrivilegeEscalation: false</code>: chặn tiến trình con nhận thêm quyền (chẳng hạn qua binary có bit setuid).</li>
+<li><code>readOnlyRootFilesystem: true</code>: khóa hệ thống file gốc ở chế độ chỉ đọc để kẻ tấn công không ghi được mã độc hay sửa binary (nếu app cần ghi file tạm, mount một <code>emptyDir</code> riêng cho <code>/tmp</code>).</li>
+<li><code>capabilities: { drop: ["ALL"] }</code>: tước toàn bộ Linux capabilities không cần thiết (tránh tuyệt đối <code>privileged: true</code>, <code>CAP_SYS_ADMIN</code>, <code>hostNetwork: true</code>, <code>hostPID: true</code>).</li>
+</ul>
 <h2 id="7-devsecops-pipeline-sast-sca-dast-va-sbom">7. DevSecOps Pipeline: SAST, SCA, DAST và SBOM</h2>
 <p>Bảo mật hiện đại được tích hợp tự động vào CI/CD ("shift left") để phát hiện lỗ hổng trước khi code lên production. Ba loại kiểm thử bảo mật hay bị hỏi nhất:</p>
 <div class="fx-table"><table>

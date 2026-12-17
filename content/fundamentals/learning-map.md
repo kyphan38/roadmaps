@@ -20,6 +20,7 @@ Các bộ thẻ được chia thành 5 dạng chính:
 
 ### Quy tắc chấm điểm trong Anki
 Đừng nương tay khi tự chấm điểm, vì chấm quá dễ sẽ làm khoảng cách ôn tập giãn quá xa trước khi bạn thật sự thuộc:
+
 - **Again:** Trả lời sai, quên sạch hoặc đoán trúng nhờ may mắn.
 - **Hard:** Nhớ mang máng, trả lời còn ấp úng hoặc thiếu ý quan trọng.
 - **Good:** Chắc chắn câu trả lời và có thể giải thích lại rõ ràng bằng lời của mình. (Chỉ dùng `Easy` khi kiến thức đã thành phản xạ quá quen thuộc.)
@@ -66,15 +67,19 @@ Sơ đồ dưới đây chỉ ra thứ tự đọc tối ưu: mũi tên `A -> B`
 ### Danh mục đầy đủ toàn bộ 31 trang
 
 **Start Here (Đọc trước tiên):**
+
 - [Learning Map](learning-map.html) (trang này), [The Life of a Request](request-journey.html), [Numbers to Know](numbers-to-know.html).
 
 **CS Base (Nền tảng Khoa học Máy tính):**
+
 - [Binary](binary.html), [Computer Architecture](computer-architecture.html), [Operating Systems](operating-systems.html), [Data Structures](data-structures.html), [Algorithms](algorithms.html), [Networking Internals](networking-internals.html).
 
 **DevOps & Cloud (Kiến thức vận hành cốt lõi):**
+
 - [Linux](linux.html), [Networking](networking.html), [Docker](docker.html), [Kubernetes](kubernetes.html), [Terraform](terraform.html), [AWS](aws.html), [CI/CD & Git](cicd-git.html), [Observability & SRE](observability-sre.html), [Security](security.html), [Scripting](scripting.html), [DevOps General](devops-general.html), [AI](ai.html).
 
 **Deep Dive (Đi sâu bên trong hệ thống và cách trace lỗi):**
+
 - [Container Internals](container-internals.html), [Kubernetes Internals](kubernetes-internals.html), [Linux Networking](linux-networking.html), [Distributed Systems](distributed-systems.html), [Databases & Storage](databases-storage.html), [SRE Practice](sre-practice.html), [Debugging & Performance](debugging-performance.html), [Cloud Architecture](cloud-architecture.html), [Supply Chain Security](supply-chain-security.html), [Go for Infra](go-for-infra.html).
 
 ---
@@ -82,6 +87,7 @@ Sơ đồ dưới đây chỉ ra thứ tự đọc tối ưu: mũi tên `A -> B`
 ## 3. Lộ trình 12 tháng: Từ DevOps lên Platform/SRE và DevSecOps
 
 Lộ trình này thiết kế cho quỹ thời gian khoảng **20 giờ mỗi tuần**, chia theo tỷ lệ cố định để vừa có nền tảng sâu, vừa có dự án thật và chứng chỉ:
+
 - **9 giờ/tuần:** Học chứng chỉ và làm lab thực hành.
 - **5 giờ/tuần:** Đọc các trang nền tảng (CS Base + Deep Dive) và ôn thẻ Anki.
 - **4 giờ/tuần:** Tự xây dựng dự án cá nhân bằng Go/Linux/Kubernetes.

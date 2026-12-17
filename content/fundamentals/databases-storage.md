@@ -13,6 +13,7 @@ Nếu bạn cần ôn lại cây B+tree, page cache/`fsync()` và cấu trúc �
 ## 2. Đường đi của câu SQL, B+tree Index và `EXPLAIN ANALYZE`
 
 Mọi câu SQL gửi tới PostgreSQL đều đi qua 3 giai đoạn:
+
 1. **Parse:** phân tích cú pháp, kiểm tra bảng/cột có tồn tại và quyền truy cập.
 2. **Plan (Optimizer):** dựa vào bảng thống kê dữ liệu (`pg_statistic` do `ANALYZE` thu thập), bộ tối ưu ước lượng chi phí (cost) của các phương án (Seq Scan hay Index Scan, Nested Loop hay Hash Join) và chọn kế hoạch rẻ nhất.
 3. **Execute:** thực thi kế hoạch và trả kết quả về client.
@@ -21,6 +22,7 @@ Mọi câu SQL gửi tới PostgreSQL đều đi qua 3 giai đoạn:
 Index mặc định trong PostgreSQL là **B+tree** (cây cân bằng nhiều nhánh có độ sâu rất nông: bảng 10 triệu dòng thường chỉ sâu 3 đến 4 tầng, tìm kiếm tốn `O(log n)` tức chỉ đọc 3 đến 4 page đĩa 8 KB). Nếu không có index phù hợp, database buộc phải làm **Sequential Scan (Full Table Scan)** đọc tuần tự toàn bộ bảng (`O(n)`).
 
 Với **Composite Index** (index nhiều cột, ví dụ `CREATE INDEX idx_orders_user_date ON orders (user_id, created_at)`), thứ tự cột cực kỳ quan trọng theo **quy tắc tiền tố trái (leftmost prefix)**:
+
 - Dữ liệu trên cây được sắp theo `user_id` trước, rồi cùng `user_id` mới sắp theo `created_at`.
 - Truy vấn `WHERE user_id = 42` hoặc `WHERE user_id = 42 AND created_at > '2026-01-01'` **dùng được index**.
 - Truy vấn chỉ lọc `WHERE created_at > '2026-01-01'` (bỏ qua cột đầu `user_id`) **không dùng được** index này hiệu quả và thường rơi về Seq Scan. Quy tắc chọn thứ tự: đặt cột so sánh bằng (`=`) trước, cột so sánh khoảng (`>`, `<`, `BETWEEN`) sau.
@@ -43,6 +45,7 @@ Execution Time: 0.095 ms
 ```
 
 **Đọc output:**
+
 - `Index Scan using idx_orders_user_status`: Planner đã dùng index thay vì `Seq Scan`.
 - `cost=0.43..12.85 rows=3`: chi phí và số dòng **ước lượng** trước khi chạy.
 - `actual time=0.041..0.068 rows=4 loops=1`: thời gian **thực tế** (ms) trả về dòng đầu (`0.041`) và dòng cuối (`0.068`), trả ra `4` dòng (khớp sát ước lượng `3`). Nếu `rows` ước lượng lệch xa `actual rows` hàng nghìn lần, cần chạy `ANALYZE orders;` để cập nhật thống kê.
@@ -55,6 +58,7 @@ Execution Time: 0.095 ms
 ## 3. ACID, Isolation Levels, MVCC, `VACUUM` và Deadlock
 
 Một **Transaction** gom nhiều câu SQL thành một đơn vị công việc đảm bảo **ACID**:
+
 - **Atomicity:** hoặc thành công hết (`COMMIT`), hoặc hủy hết (`ROLLBACK`).
 - **Consistency:** dữ liệu luôn thỏa mọi ràng buộc (`UNIQUE`, `FOREIGN KEY`, `CHECK`).
 - **Isolation:** các transaction chạy đồng thời không làm nhiễu nhau tùy theo mức cô lập.
@@ -99,12 +103,14 @@ Khi hai transaction khóa chéo nhau (Session A khóa dòng 1 rồi chờ dòng 
 
 ### WAL và `fsync()`
 Ghi trực tiếp dữ liệu ngẫu nhiên vào các trang bảng rải rác trên đĩa rất chậm (random I/O). Để vừa nhanh vừa đảm bảo **Durability**, PostgreSQL dùng **WAL (Write-Ahead Log)**:
+
 1. Mọi thay đổi được ghi **tuần tự (sequential append)** vào file WAL và gọi `fsync()` ép xuống đĩa vật lý trước khi trả về `COMMIT OK`.
 2. Bản sửa trong RAM (`shared_buffers`) được ghi chậm dần xuống file dữ liệu chính trong nền bởi `checkpointer`.
 3. Nếu máy chủ mất điện đột ngột, khi khởi động lại PostgreSQL chỉ cần đọc lại WAL kể từ checkpoint gần nhất để khôi phục 100% các giao dịch đã commit.
 
 ### Streaming Replication và Rủi ro Failover
 Từ chính luồng WAL này, Primary đẩy bản ghi liên tục sang Replica (**Streaming Replication**):
+
 - **Asynchronous (mặc định):** Primary trả `COMMIT OK` ngay khi ghi WAL cục bộ xong, không chờ Replica. Độ trễ thấp nhất, nhưng tồn tại **replication lag** (vài ms đến vài giây). Nếu Primary chết đột ngột, dữ liệu trong khoảng lag chưa kịp sang Replica sẽ bị mất (**RPO > 0**).
 - **Synchronous:** Primary chờ ít nhất 1 Replica xác nhận đã ghi WAL xuống đĩa rồi mới báo `COMMIT OK`. Không mất dữ liệu khi failover, nhưng tăng độ trễ ghi và nếu Replica sập thì lệnh ghi có thể bị treo.
 - **Rủi ro Failover:** Failover tự động sai cách dễ gây **split-brain** (hai Primary cùng nhận ghi). Vì vậy production dùng công cụ điều phối dựa trên Consensus như **Patroni** (kết hợp `etcd`) để đảm bảo chỉ có duy nhất 1 Primary.
@@ -140,6 +146,7 @@ Mỗi kết nối tới PostgreSQL tạo ra **một tiến trình OS riêng bi�
 
 ### IOPS, Throughput và Latency
 Ba chỉ số đĩa cứng bắt buộc phải tách bạch:
+
 - **IOPS (I/O Operations Per Second):** số thao tác đọc/ghi mỗi giây (quan trọng với DB đọc/ghi nhiều block nhỏ 4-16 KB ngẫu nhiên).
 - **Throughput (MB/s):** lượng dữ liệu truyền mỗi giây (`Throughput = IOPS * Block Size`, quan trọng với backup, scan bảng lớn, data analytics).
 - **Latency (ms):** thời gian chờ xong 1 thao tác I/O (`await`). Khi hàng đợi I/O đầy, latency tăng vọt trước khi throughput đạt trần.
@@ -190,6 +197,7 @@ Output tóm tắt:
 ## 7. Backup: RPO, RTO, PITR và nguyên tắc vàng
 
 Mọi chiến lược sao lưu phải bắt đầu từ hai con số nghiệp vụ:
+
 - **RPO (Recovery Point Objective):** lượng dữ liệu tối đa chấp nhận bị mất khi xảy ra thảm họa (ví dụ RPO = 5 phút nghĩa là không được mất quá 5 phút giao dịch gần nhất).
 - **RTO (Recovery Time Objective):** thời gian tối đa cho phép hệ thống ngừng hoạt động để khôi phục xong (ví dụ RTO = 30 phút).
 

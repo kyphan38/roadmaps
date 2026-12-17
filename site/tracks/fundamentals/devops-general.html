@@ -16,9 +16,11 @@
     <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-khung-calms-lean-kanban-wip-va-chi-so-dora">2. Khung CALMS, Lean (Kanban WIP) và Chỉ số DORA</a></li><li><a href="#3-quy-trinh-phat-trien-anh-so-phien-ban-va-kho-artifact">3. Quy trình phát triển, Đánh số phiên bản và Kho Artifact</a></li><li><a href="#4-chien-luoc-trien-khai-deployment-strategies">4. Chiến lược triển khai (Deployment Strategies)</a></li><li><a href="#5-ha-tang-hien-ai-iac-immutable-infrastructure-va-gitops">5. Hạ tầng hiện đại: IaC, Immutable Infrastructure và GitOps</a></li><li><a href="#6-kien-truc-cloud-native-twelve-factor-app-stateless-va-hang-oi">6. Kiến trúc Cloud-Native: Twelve-Factor App, Stateless và Hàng đợi</a></li><li><a href="#7-van-hoa-sre-quan-sat-he-thong-va-phuc-hoi-tham-hoa">7. Văn hóa SRE, Quan sát hệ thống và Phục hồi thảm họa</a></li><li><a href="#8-con-so-va-cong-thuc-can-nho">8. Con số và Công thức cần nhớ</a></li><li><a href="#9-loi-hay-gap-trong-thuc-hanh-devops-va-cach-khac-phuc">9. Lỗi hay gặp trong thực hành DevOps và cách khắc phục</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
     <article class="fx-article">
 <h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
-<p>Trong mô hình phát triển phần mềm truyền thống, hai bộ phận có mục tiêu xung đột trực tiếp với nhau:
-- <strong>Dev (Phát triển)</strong> được đánh giá dựa trên việc ra mắt tính năng mới càng nhanh càng tốt.
-- <strong>Ops (Vận hành)</strong> được đánh giá dựa trên sự ổn định của hệ thống; mỗi lần triển khai (deploy) lại là một nguy cơ gây sập production.</p>
+<p>Trong mô hình phát triển phần mềm truyền thống, hai bộ phận có mục tiêu xung đột trực tiếp với nhau:</p>
+<ul>
+<li><strong>Dev (Phát triển)</strong> được đánh giá dựa trên việc ra mắt tính năng mới càng nhanh càng tốt.</li>
+<li><strong>Ops (Vận hành)</strong> được đánh giá dựa trên sự ổn định của hệ thống; mỗi lần triển khai (deploy) lại là một nguy cơ gây sập production.</li>
+</ul>
 <p>Kết quả là một "bức tường ngăn cách": Dev viết code xong rồi ném sang cho Ops tự chạy. Khi sự cố xảy ra, hai bên đổ lỗi cho nhau, việc phát hành chậm chạp và đầy rủi ro.</p>
 <p><strong>DevOps</strong> trước hết là một <strong>văn hóa làm việc</strong> nhằm phá bỏ bức tường đó: Dev và Ops <strong>cùng chia sẻ trách nhiệm</strong> xuyên suốt vòng đời phần mềm, từ lúc viết mã, kiểm thử, triển khai cho tới vận hành trên production. Nhờ tự động hóa và vòng phản hồi nhanh, đội ngũ vừa giao thay đổi <strong>nhanh hơn</strong>, vừa <strong>an toàn hơn</strong>. Các công cụ như CI/CD, Docker hay Terraform chỉ là phương tiện hỗ trợ văn hóa này.</p>
 <p>Hãy hình dung một <strong>đội đua xe công thức</strong>: kỹ sư chế tạo động cơ và đội thợ pit-stop không hoạt động tách rời. Cả hai cùng theo dõi cảm biến trên đường đua để thay lốp trong 2 giây mà xe vẫn vận hành an toàn ở tốc độ cao.</p>
@@ -219,11 +221,13 @@ def checkout(user_id, cart):
 <h2 id="5-ha-tang-hien-ai-iac-immutable-infrastructure-va-gitops">5. Hạ tầng hiện đại: IaC, Immutable Infrastructure và GitOps</h2>
 <h3 id="infrastructure-as-code-iac">Infrastructure as Code (IaC)</h3>
 <p>Thay vì bấm chuột thủ công trên giao diện web của nhà cung cấp cloud (thường gọi là "ClickOps"), <strong>Infrastructure as Code</strong> (như HashiCorp Terraform, AWS CloudFormation) định nghĩa toàn bộ mạng VPC, máy chủ, database, quyền IAM bằng các tệp mã nguồn khai báo (<strong>declarative</strong>: mô tả trạng thái cuối cùng muốn có, công cụ tự tính bước cần làm).</p>
-<p>Vì sao IaC vượt trội hơn bấm tay trên console?
-- <strong>Quản lý phiên bản trong Git</strong>: biết chính xác ai đổi gì, lúc nào và vì sao.
-- <strong>Đánh giá qua Pull Request</strong>: đồng đội kiểm tra trước khi thay đổi chạm vào production (xem trước bằng <code>terraform plan</code>).
-- <strong>Tính lặp lại (Repeatability) và nhất quán</strong>: dùng cùng một module để dựng môi trường dev, staging và production giống hệt nhau, đồng thời tái tạo toàn bộ hạ tầng nhanh chóng khi gặp thảm họa.
-- <strong>Tính lũy đẳng (Idempotency)</strong>: chạy cùng một đoạn mã IaC 1 lần hay 10 lần đều cho ra đúng một trạng thái hạ tầng giống nhau, không tạo trùng tài nguyên. (Chú ý: IaC vẫn cần tài khoản cloud và quyền IAM đầy đủ, và giá tài nguyên cloud không thay đổi so với tạo bằng console.)</p>
+<p>Vì sao IaC vượt trội hơn bấm tay trên console?</p>
+<ul>
+<li><strong>Quản lý phiên bản trong Git</strong>: biết chính xác ai đổi gì, lúc nào và vì sao.</li>
+<li><strong>Đánh giá qua Pull Request</strong>: đồng đội kiểm tra trước khi thay đổi chạm vào production (xem trước bằng <code>terraform plan</code>).</li>
+<li><strong>Tính lặp lại (Repeatability) và nhất quán</strong>: dùng cùng một module để dựng môi trường dev, staging và production giống hệt nhau, đồng thời tái tạo toàn bộ hạ tầng nhanh chóng khi gặp thảm họa.</li>
+<li><strong>Tính lũy đẳng (Idempotency)</strong>: chạy cùng một đoạn mã IaC 1 lần hay 10 lần đều cho ra đúng một trạng thái hạ tầng giống nhau, không tạo trùng tài nguyên. (Chú ý: IaC vẫn cần tài khoản cloud và quyền IAM đầy đủ, và giá tài nguyên cloud không thay đổi so với tạo bằng console.)</li>
+</ul>
 <h3 id="immutable-infrastructure-va-pets-vs-cattle">Immutable Infrastructure và "Pets vs Cattle"</h3>
 <ul>
 <li><strong>Immutable Infrastructure (Hạ tầng bất biến)</strong>: bạn <strong>không bao giờ SSH vào máy chủ đang chạy</strong> để cài gói hay sửa cấu hình tại chỗ (mutable). Khi có bản vá hay phiên bản mới, bạn build một image mới (ví dụ AMI bằng HashiCorp Packer, hoặc Docker image), khởi tạo máy chủ mới từ image đó rồi <strong>thay thế hẳn</strong> máy chủ cũ. Cách làm này triệt tiêu <strong>configuration drift</strong> (hiện tượng mỗi máy bị sửa tay một kiểu sau vài tháng), giúp rollback cực dễ (chạy lại image cũ). Dữ liệu bền vững luôn được tách ra ngoài máy chủ (database, volume, S3).</li>

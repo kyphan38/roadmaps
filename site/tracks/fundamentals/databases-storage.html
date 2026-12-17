@@ -19,16 +19,20 @@
 <p>Với DevOps, database không chỉ là một chiếc hộp đen nhận câu SQL rồi trả dữ liệu. Khi API chậm đột biến, CPU database vọt 100%, hay ổ đĩa đầy bất ngờ, nguyên nhân gần như luôn nằm ở một trong các tầng bên dưới: thiếu index gây quét toàn bảng, transaction treo khóa hàng, <code>VACUUM</code> không chạy kịp, 1,000 kết nối trực tiếp làm cạn RAM, hoặc ổ đĩa cạn IOPS.</p>
 <p>Nếu bạn cần ôn lại cây B+tree, page cache/<code>fsync()</code> và cấu trúc ổ cứng NVMe/SSD, hãy xem trước <a href="data-structures.html">trang Data Structures</a>, <a href="computer-architecture.html">trang Computer Architecture</a> và <a href="operating-systems.html">trang Operating Systems</a>. Trang này giải thích cách PostgreSQL và hạ tầng lưu trữ hoạt động bên trong để bạn đọc được kế hoạch truy vấn, chẩn đoán khóa/I/O và thiết kế sao lưu an toàn.</p>
 <h2 id="2-uong-i-cua-cau-sql-btree-index-va-explain-analyze">2. Đường đi của câu SQL, B+tree Index và <code>EXPLAIN ANALYZE</code></h2>
-<p>Mọi câu SQL gửi tới PostgreSQL đều đi qua 3 giai đoạn:
-1. <strong>Parse:</strong> phân tích cú pháp, kiểm tra bảng/cột có tồn tại và quyền truy cập.
-2. <strong>Plan (Optimizer):</strong> dựa vào bảng thống kê dữ liệu (<code>pg_statistic</code> do <code>ANALYZE</code> thu thập), bộ tối ưu ước lượng chi phí (cost) của các phương án (Seq Scan hay Index Scan, Nested Loop hay Hash Join) và chọn kế hoạch rẻ nhất.
-3. <strong>Execute:</strong> thực thi kế hoạch và trả kết quả về client.</p>
+<p>Mọi câu SQL gửi tới PostgreSQL đều đi qua 3 giai đoạn:</p>
+<ol>
+<li><strong>Parse:</strong> phân tích cú pháp, kiểm tra bảng/cột có tồn tại và quyền truy cập.</li>
+<li><strong>Plan (Optimizer):</strong> dựa vào bảng thống kê dữ liệu (<code>pg_statistic</code> do <code>ANALYZE</code> thu thập), bộ tối ưu ước lượng chi phí (cost) của các phương án (Seq Scan hay Index Scan, Nested Loop hay Hash Join) và chọn kế hoạch rẻ nhất.</li>
+<li><strong>Execute:</strong> thực thi kế hoạch và trả kết quả về client.</li>
+</ol>
 <h3 id="btree-index-va-thu-tu-cot-trong-composite-index">B+tree Index và Thứ tự cột trong Composite Index</h3>
 <p>Index mặc định trong PostgreSQL là <strong>B+tree</strong> (cây cân bằng nhiều nhánh có độ sâu rất nông: bảng 10 triệu dòng thường chỉ sâu 3 đến 4 tầng, tìm kiếm tốn <code>O(log n)</code> tức chỉ đọc 3 đến 4 page đĩa 8 KB). Nếu không có index phù hợp, database buộc phải làm <strong>Sequential Scan (Full Table Scan)</strong> đọc tuần tự toàn bộ bảng (<code>O(n)</code>).</p>
-<p>Với <strong>Composite Index</strong> (index nhiều cột, ví dụ <code>CREATE INDEX idx_orders_user_date ON orders (user_id, created_at)</code>), thứ tự cột cực kỳ quan trọng theo <strong>quy tắc tiền tố trái (leftmost prefix)</strong>:
-- Dữ liệu trên cây được sắp theo <code>user_id</code> trước, rồi cùng <code>user_id</code> mới sắp theo <code>created_at</code>.
-- Truy vấn <code>WHERE user_id = 42</code> hoặc <code>WHERE user_id = 42 AND created_at &gt; '2026-01-01'</code> <strong>dùng được index</strong>.
-- Truy vấn chỉ lọc <code>WHERE created_at &gt; '2026-01-01'</code> (bỏ qua cột đầu <code>user_id</code>) <strong>không dùng được</strong> index này hiệu quả và thường rơi về Seq Scan. Quy tắc chọn thứ tự: đặt cột so sánh bằng (<code>=</code>) trước, cột so sánh khoảng (<code>&gt;</code>, <code>&lt;</code>, <code>BETWEEN</code>) sau.</p>
+<p>Với <strong>Composite Index</strong> (index nhiều cột, ví dụ <code>CREATE INDEX idx_orders_user_date ON orders (user_id, created_at)</code>), thứ tự cột cực kỳ quan trọng theo <strong>quy tắc tiền tố trái (leftmost prefix)</strong>:</p>
+<ul>
+<li>Dữ liệu trên cây được sắp theo <code>user_id</code> trước, rồi cùng <code>user_id</code> mới sắp theo <code>created_at</code>.</li>
+<li>Truy vấn <code>WHERE user_id = 42</code> hoặc <code>WHERE user_id = 42 AND created_at &gt; '2026-01-01'</code> <strong>dùng được index</strong>.</li>
+<li>Truy vấn chỉ lọc <code>WHERE created_at &gt; '2026-01-01'</code> (bỏ qua cột đầu <code>user_id</code>) <strong>không dùng được</strong> index này hiệu quả và thường rơi về Seq Scan. Quy tắc chọn thứ tự: đặt cột so sánh bằng (<code>=</code>) trước, cột so sánh khoảng (<code>&gt;</code>, <code>&lt;</code>, <code>BETWEEN</code>) sau.</li>
+</ul>
 <p>Đọc từng dòng output của <code>EXPLAIN ANALYZE</code> trong PostgreSQL:</p>
 <pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, total FROM orders WHERE user_id = 42 AND status = 'paid';
@@ -40,19 +44,23 @@ SELECT id, total FROM orders WHERE user_id = 42 AND status = 'paid';
 Planning Time: 0.182 ms
 Execution Time: 0.095 ms
 </code></pre>
-<p><strong>Đọc output:</strong>
-- <code>Index Scan using idx_orders_user_status</code>: Planner đã dùng index thay vì <code>Seq Scan</code>.
-- <code>cost=0.43..12.85 rows=3</code>: chi phí và số dòng <strong>ước lượng</strong> trước khi chạy.
-- <code>actual time=0.041..0.068 rows=4 loops=1</code>: thời gian <strong>thực tế</strong> (ms) trả về dòng đầu (<code>0.041</code>) và dòng cuối (<code>0.068</code>), trả ra <code>4</code> dòng (khớp sát ước lượng <code>3</code>). Nếu <code>rows</code> ước lượng lệch xa <code>actual rows</code> hàng nghìn lần, cần chạy <code>ANALYZE orders;</code> để cập nhật thống kê.
-- <code>Buffers: shared hit=5 read=1</code>: 5 trang (page 8 KB) có sẵn trong RAM (<code>shared_buffers</code>), chỉ phải đọc 1 trang từ đĩa/OS cache.</p>
+<p><strong>Đọc output:</strong></p>
+<ul>
+<li><code>Index Scan using idx_orders_user_status</code>: Planner đã dùng index thay vì <code>Seq Scan</code>.</li>
+<li><code>cost=0.43..12.85 rows=3</code>: chi phí và số dòng <strong>ước lượng</strong> trước khi chạy.</li>
+<li><code>actual time=0.041..0.068 rows=4 loops=1</code>: thời gian <strong>thực tế</strong> (ms) trả về dòng đầu (<code>0.041</code>) và dòng cuối (<code>0.068</code>), trả ra <code>4</code> dòng (khớp sát ước lượng <code>3</code>). Nếu <code>rows</code> ước lượng lệch xa <code>actual rows</code> hàng nghìn lần, cần chạy <code>ANALYZE orders;</code> để cập nhật thống kê.</li>
+<li><code>Buffers: shared hit=5 read=1</code>: 5 trang (page 8 KB) có sẵn trong RAM (<code>shared_buffers</code>), chỉ phải đọc 1 trang từ đĩa/OS cache.</li>
+</ul>
 <p>Để học sâu về tối ưu index và SQL, xem hướng dẫn miễn phí cực kỳ dễ hiểu tại <a href="https://use-the-index-luke.com/" target="_blank" rel="noopener">use-the-index-luke.com</a>.</p>
 <p><strong>Thử ở nhà:</strong> Chạy PostgreSQL bằng Docker (<code>docker run -d --name pg -e POSTGRES_PASSWORD=pass postgres:16</code>), tạo bảng 100,000 dòng bằng <code>generate_series</code>, rồi chạy <code>EXPLAIN (ANALYZE, BUFFERS)</code> trước và sau khi tạo <code>CREATE INDEX</code> để so sánh <code>Seq Scan</code> với <code>Index Scan</code>. Dọn bằng <code>docker rm -f pg</code>.</p>
 <h2 id="3-acid-isolation-levels-mvcc-vacuum-va-deadlock">3. ACID, Isolation Levels, MVCC, <code>VACUUM</code> và Deadlock</h2>
-<p>Một <strong>Transaction</strong> gom nhiều câu SQL thành một đơn vị công việc đảm bảo <strong>ACID</strong>:
-- <strong>Atomicity:</strong> hoặc thành công hết (<code>COMMIT</code>), hoặc hủy hết (<code>ROLLBACK</code>).
-- <strong>Consistency:</strong> dữ liệu luôn thỏa mọi ràng buộc (<code>UNIQUE</code>, <code>FOREIGN KEY</code>, <code>CHECK</code>).
-- <strong>Isolation:</strong> các transaction chạy đồng thời không làm nhiễu nhau tùy theo mức cô lập.
-- <strong>Durability:</strong> đã báo <code>COMMIT</code> thành công thì dữ liệu không mất dù mất điện ngay lập tức.</p>
+<p>Một <strong>Transaction</strong> gom nhiều câu SQL thành một đơn vị công việc đảm bảo <strong>ACID</strong>:</p>
+<ul>
+<li><strong>Atomicity:</strong> hoặc thành công hết (<code>COMMIT</code>), hoặc hủy hết (<code>ROLLBACK</code>).</li>
+<li><strong>Consistency:</strong> dữ liệu luôn thỏa mọi ràng buộc (<code>UNIQUE</code>, <code>FOREIGN KEY</code>, <code>CHECK</code>).</li>
+<li><strong>Isolation:</strong> các transaction chạy đồng thời không làm nhiễu nhau tùy theo mức cô lập.</li>
+<li><strong>Durability:</strong> đã báo <code>COMMIT</code> thành công thì dữ liệu không mất dù mất điện ngay lập tức.</li>
+</ul>
 <h3 id="4-muc-isolation-va-cac-di-thuong-anomalies">4 mức Isolation và các dị thường (Anomalies)</h3>
 <div class="fx-table"><table>
 <thead>
@@ -110,15 +118,19 @@ COMMIT;                                      -- balance thành 150
 <p><strong>Thử ở nhà:</strong> Mở hai cửa sổ <code>psql</code> vào cùng container PostgreSQL ở mục 2, tạo bảng <code>t(id int primary key, v int)</code>, chạy thử đúng kịch bản khóa chéo dòng <code>id=1</code> và <code>id=2</code> để thấy thông báo <code>ERROR: deadlock detected</code> sau 1 giây.</p>
 <h2 id="4-wal-write-ahead-log-replication-va-connection-pooling">4. WAL (Write-Ahead Log), Replication và Connection Pooling</h2>
 <h3 id="wal-va-fsync">WAL và <code>fsync()</code></h3>
-<p>Ghi trực tiếp dữ liệu ngẫu nhiên vào các trang bảng rải rác trên đĩa rất chậm (random I/O). Để vừa nhanh vừa đảm bảo <strong>Durability</strong>, PostgreSQL dùng <strong>WAL (Write-Ahead Log)</strong>:
-1. Mọi thay đổi được ghi <strong>tuần tự (sequential append)</strong> vào file WAL và gọi <code>fsync()</code> ép xuống đĩa vật lý trước khi trả về <code>COMMIT OK</code>.
-2. Bản sửa trong RAM (<code>shared_buffers</code>) được ghi chậm dần xuống file dữ liệu chính trong nền bởi <code>checkpointer</code>.
-3. Nếu máy chủ mất điện đột ngột, khi khởi động lại PostgreSQL chỉ cần đọc lại WAL kể từ checkpoint gần nhất để khôi phục 100% các giao dịch đã commit.</p>
+<p>Ghi trực tiếp dữ liệu ngẫu nhiên vào các trang bảng rải rác trên đĩa rất chậm (random I/O). Để vừa nhanh vừa đảm bảo <strong>Durability</strong>, PostgreSQL dùng <strong>WAL (Write-Ahead Log)</strong>:</p>
+<ol>
+<li>Mọi thay đổi được ghi <strong>tuần tự (sequential append)</strong> vào file WAL và gọi <code>fsync()</code> ép xuống đĩa vật lý trước khi trả về <code>COMMIT OK</code>.</li>
+<li>Bản sửa trong RAM (<code>shared_buffers</code>) được ghi chậm dần xuống file dữ liệu chính trong nền bởi <code>checkpointer</code>.</li>
+<li>Nếu máy chủ mất điện đột ngột, khi khởi động lại PostgreSQL chỉ cần đọc lại WAL kể từ checkpoint gần nhất để khôi phục 100% các giao dịch đã commit.</li>
+</ol>
 <h3 id="streaming-replication-va-rui-ro-failover">Streaming Replication và Rủi ro Failover</h3>
-<p>Từ chính luồng WAL này, Primary đẩy bản ghi liên tục sang Replica (<strong>Streaming Replication</strong>):
-- <strong>Asynchronous (mặc định):</strong> Primary trả <code>COMMIT OK</code> ngay khi ghi WAL cục bộ xong, không chờ Replica. Độ trễ thấp nhất, nhưng tồn tại <strong>replication lag</strong> (vài ms đến vài giây). Nếu Primary chết đột ngột, dữ liệu trong khoảng lag chưa kịp sang Replica sẽ bị mất (<strong>RPO &gt; 0</strong>).
-- <strong>Synchronous:</strong> Primary chờ ít nhất 1 Replica xác nhận đã ghi WAL xuống đĩa rồi mới báo <code>COMMIT OK</code>. Không mất dữ liệu khi failover, nhưng tăng độ trễ ghi và nếu Replica sập thì lệnh ghi có thể bị treo.
-- <strong>Rủi ro Failover:</strong> Failover tự động sai cách dễ gây <strong>split-brain</strong> (hai Primary cùng nhận ghi). Vì vậy production dùng công cụ điều phối dựa trên Consensus như <strong>Patroni</strong> (kết hợp <code>etcd</code>) để đảm bảo chỉ có duy nhất 1 Primary.</p>
+<p>Từ chính luồng WAL này, Primary đẩy bản ghi liên tục sang Replica (<strong>Streaming Replication</strong>):</p>
+<ul>
+<li><strong>Asynchronous (mặc định):</strong> Primary trả <code>COMMIT OK</code> ngay khi ghi WAL cục bộ xong, không chờ Replica. Độ trễ thấp nhất, nhưng tồn tại <strong>replication lag</strong> (vài ms đến vài giây). Nếu Primary chết đột ngột, dữ liệu trong khoảng lag chưa kịp sang Replica sẽ bị mất (<strong>RPO &gt; 0</strong>).</li>
+<li><strong>Synchronous:</strong> Primary chờ ít nhất 1 Replica xác nhận đã ghi WAL xuống đĩa rồi mới báo <code>COMMIT OK</code>. Không mất dữ liệu khi failover, nhưng tăng độ trễ ghi và nếu Replica sập thì lệnh ghi có thể bị treo.</li>
+<li><strong>Rủi ro Failover:</strong> Failover tự động sai cách dễ gây <strong>split-brain</strong> (hai Primary cùng nhận ghi). Vì vậy production dùng công cụ điều phối dựa trên Consensus như <strong>Patroni</strong> (kết hợp <code>etcd</code>) để đảm bảo chỉ có duy nhất 1 Primary.</li>
+</ul>
 <h3 id="connection-pool-va-pgbouncer">Connection Pool và PgBouncer</h3>
 <p>Mỗi kết nối tới PostgreSQL tạo ra <strong>một tiến trình OS riêng biệt (<code>fork</code>)</strong>, tiêu tốn khoảng 5 đến 10 MB RAM và làm tăng chi phí context switch cũng như tranh chấp khóa nội bộ (LWLock). Mở 1,000 kết nối trực tiếp từ 50 Pod microservice sẽ làm CPU và RAM PostgreSQL sụp đổ ngay lập tức.</p>
 <p><strong>PgBouncer</strong> đứng giữa ứng dụng và PostgreSQL làm bộ ghép kênh (connection pooler): nó nhận hàng nghìn kết nối nhẹ từ ứng dụng nhưng chỉ mở một nhóm nhỏ kết nối thật (ví dụ 20 đến 50 kết nối, tương ứng 2x đến 4x số lõi CPU) tới PostgreSQL. Ở chế độ <strong>Transaction Pooling</strong>, ngay khi ứng dụng kết thúc một transaction, kết nối thật lập tức được mượn cho client khác dùng.</p>
@@ -194,10 +206,12 @@ COMMIT;                                      -- balance thành 150
 </tbody>
 </table></div>
 <h3 id="iops-throughput-va-latency">IOPS, Throughput và Latency</h3>
-<p>Ba chỉ số đĩa cứng bắt buộc phải tách bạch:
-- <strong>IOPS (I/O Operations Per Second):</strong> số thao tác đọc/ghi mỗi giây (quan trọng với DB đọc/ghi nhiều block nhỏ 4-16 KB ngẫu nhiên).
-- <strong>Throughput (MB/s):</strong> lượng dữ liệu truyền mỗi giây (<code>Throughput = IOPS * Block Size</code>, quan trọng với backup, scan bảng lớn, data analytics).
-- <strong>Latency (ms):</strong> thời gian chờ xong 1 thao tác I/O (<code>await</code>). Khi hàng đợi I/O đầy, latency tăng vọt trước khi throughput đạt trần.</p>
+<p>Ba chỉ số đĩa cứng bắt buộc phải tách bạch:</p>
+<ul>
+<li><strong>IOPS (I/O Operations Per Second):</strong> số thao tác đọc/ghi mỗi giây (quan trọng với DB đọc/ghi nhiều block nhỏ 4-16 KB ngẫu nhiên).</li>
+<li><strong>Throughput (MB/s):</strong> lượng dữ liệu truyền mỗi giây (<code>Throughput = IOPS * Block Size</code>, quan trọng với backup, scan bảng lớn, data analytics).</li>
+<li><strong>Latency (ms):</strong> thời gian chờ xong 1 thao tác I/O (<code>await</code>). Khi hàng đợi I/O đầy, latency tăng vọt trước khi throughput đạt trần.</li>
+</ul>
 <p>Đọc output thực tế của <code>iostat -xz 1</code> khi đĩa đang chịu tải:</p>
 <pre><code class="language-bash">iostat -xz 1 2 | tail -n 5
 </code></pre>
@@ -260,9 +274,11 @@ nvme0n1  45.0  1820.0   720.0  29120.0     0.85    14.20   26.10   96.4
 </table></div>
 <p><strong>Thử ở nhà:</strong> Trên máy ảo Linux, cài <code>sysstat</code> và <code>fio</code>, chạy lệnh <code>fio</code> ở trên với <code>--filename=/tmp/fio-test</code>, rồi mở terminal thứ hai chạy <code>iostat -xz 1</code> để xem <code>w/s</code>, <code>w_await</code>, <code>%util</code> nhảy lên theo thời gian thực. Xóa <code>/tmp/fio-test</code> khi xong.</p>
 <h2 id="7-backup-rpo-rto-pitr-va-nguyen-tac-vang">7. Backup: RPO, RTO, PITR và nguyên tắc vàng</h2>
-<p>Mọi chiến lược sao lưu phải bắt đầu từ hai con số nghiệp vụ:
-- <strong>RPO (Recovery Point Objective):</strong> lượng dữ liệu tối đa chấp nhận bị mất khi xảy ra thảm họa (ví dụ RPO = 5 phút nghĩa là không được mất quá 5 phút giao dịch gần nhất).
-- <strong>RTO (Recovery Time Objective):</strong> thời gian tối đa cho phép hệ thống ngừng hoạt động để khôi phục xong (ví dụ RTO = 30 phút).</p>
+<p>Mọi chiến lược sao lưu phải bắt đầu từ hai con số nghiệp vụ:</p>
+<ul>
+<li><strong>RPO (Recovery Point Objective):</strong> lượng dữ liệu tối đa chấp nhận bị mất khi xảy ra thảm họa (ví dụ RPO = 5 phút nghĩa là không được mất quá 5 phút giao dịch gần nhất).</li>
+<li><strong>RTO (Recovery Time Objective):</strong> thời gian tối đa cho phép hệ thống ngừng hoạt động để khôi phục xong (ví dụ RTO = 30 phút).</li>
+</ul>
 <h3 id="so-sanh-cac-hinh-thuc-backup">So sánh các hình thức Backup</h3>
 <ul>
 <li><strong>Logical Dump (<code>pg_dump</code>):</strong> xuất ra file SQL/custom format. Linh hoạt (khôi phục được từng bảng, nâng phiên bản major), nhưng chậm khi database lớn hơn vài chục GB và tốn CPU lúc restore.</li>

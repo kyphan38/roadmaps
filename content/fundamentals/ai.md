@@ -70,6 +70,7 @@ Khi vận hành mô hình mở (như Llama, Qwen, Mistral) tự host trên hạ 
 ### Hai giai đoạn suy luận: Prefill và Decode
 
 Mỗi yêu cầu gửi tới LLM diễn ra qua hai pha có đặc tính phần cứng hoàn toàn khác nhau:
+
 1. **Prefill (Xử lý đầu vào)**: mô hình đọc toàn bộ input prompt cùng lúc bằng phép nhân ma trận song song. Pha này bị giới hạn bởi **năng lực tính toán GPU (compute-bound)** và quyết định chỉ số **TTFT (Time to First Token - thời gian tới chữ đầu tiên)**.
 2. **Decode (Sinh đầu ra)**: mô hình sinh từng token một tuần tự. Với mỗi token sinh ra, GPU phải đọc lại toàn bộ trọng số mô hình và **KV Cache** từ bộ nhớ VRAM. Pha này bị giới hạn bởi **băng thông bộ nhớ VRAM (memory-bandwidth-bound)** và quyết định tốc độ chữ chảy ra (**TPOT - Time Per Output Token** hay **tokens/second**).
 
@@ -92,6 +93,7 @@ Công thức nhanh ước lượng VRAM cần cho **trọng số mô hình (Mode
 Nếu bạn dùng code Python thuần (`transformers`) để phục vụ nhiều người dùng, GPU sẽ bị lãng phí rất lớn vì **static batching** (phải đợi câu dài nhất trong lô xong hết mới nhận lô mới) và phân mảnh bộ nhớ KV Cache.
 
 Các **LLM Serving Engine** chuẩn production như **vLLM**, **TensorRT-LLM**, **TGI** (và **Ollama** cho máy dev cục bộ) giải quyết điều này bằng hai kỹ thuật lớn:
+
 - **Continuous Batching (In-flight Batching)**: ngay khi một request trong lô sinh xong token kết thúc, engine chèn ngay request đang chờ tiếp theo vào slot trống, tăng thông lượng gấp nhiều lần.
 - **PagedAttention (của vLLM)**: quản lý KV Cache theo từng trang bộ nhớ nhỏ (giống cơ chế virtual memory paging của hệ điều hành Linux), loại bỏ phân mảnh VRAM và cho phép chia sẻ bộ nhớ phần prefix giống nhau giữa các request.
 
@@ -143,6 +145,7 @@ Một cuộc chat thông thường chỉ nhận prompt và trả về một câu
 ### Cơ chế Tool Calling (Function Calling) thực sự chạy thế nào?
 
 Nhiều người hiểu nhầm rằng mô hình AI tự SSH vào máy chủ của bạn để gõ lệnh. Thực tế hoàn toàn khác:
+
 1. Bạn gửi cho LLM danh sách mô tả các công cụ được phép dùng.
 2. Mô hình **chỉ trả về một yêu cầu có cấu trúc (JSON)** gồm tên tool và tham số (ví dụ `{"tool": "get_pod_logs", "args": {"pod": "api-7f9b"}}`).
 3. **Chính mã nguồn ứng dụng của bạn** kiểm tra quyền, kiểm tra an toàn, quyết định có thực thi hay không, chạy lệnh rồi gửi kết quả quay lại cho mô hình.
@@ -180,6 +183,7 @@ Khi cần chọn mô hình cho một tác vụ sản lượng lớn (ví dụ ph
 ### Rào chắn bảo vệ (Guardrails) và Human-in-the-Loop
 
 Một hệ thống AI vận hành trong doanh nghiệp bắt buộc phải có **Guardrails** gồm bốn lớp:
+
 1. **Least-privilege tools**: mặc định cấp cho AI agent điều tra sự cố quyền **chỉ đọc (read-only)**.
 2. **Lọc đầu vào và đầu ra (Input/Output checks)**: tự động phát hiện và chặn secret/PII, kiểm tra định dạng JSON schema.
 3. **Human-in-the-Loop (Người duyệt tại điểm chốt)**: đặt bước con người phê duyệt **trước mọi hành động làm thay đổi production hoặc khó hoàn tác** (như `terraform apply`, xóa dữ liệu, rollback, thay đổi IAM). Các bước chỉ đọc (liệt kê pod, đọc log) có thể tự động hóa cao hơn.

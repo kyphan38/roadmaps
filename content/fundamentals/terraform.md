@@ -38,6 +38,7 @@ Mọi dự án Terraform đều xoay quanh năm lệnh cơ bản. Hiểu rõ l�
 | `terraform apply` | Thực thi kế hoạch thay đổi lên cloud và cập nhật tệp state | Có (đọc và ghi) | Có |
 
 Lưu ý hai cặp lệnh rất hay bị hỏi so sánh trong phỏng vấn:
+
 - **`terraform fmt` và `terraform validate`**: `fmt` chỉ căn chỉnh hình thức code cho đẹp và thống nhất (nó không báo biến thừa và không liên quan tới khóa state). `validate` kiểm tra logic nội bộ như thiếu thuộc tính bắt buộc hay sai kiểu dữ liệu, hoạt động hoàn toàn **offline**, vì thế nó không kiểm tra quyền IAM trên AWS và không phát hiện được sai lệch hạ tầng (drift).
 - **`terraform plan -refresh-only`**: dùng khi bạn chỉ muốn đối chiếu state với tài nguyên thật trên cloud để phát hiện **drift** (thay đổi làm bằng tay ngoài Terraform) mà **không đề xuất thay đổi cấu hình nào**. Nếu chấp nhận trạng thái thực tế trên cloud, bạn chạy `terraform apply -refresh-only` để cập nhật lại state.
 
@@ -71,6 +72,7 @@ Saved the plan to: tfplan
 ```
 
 Đọc output:
+
 - Trong kết quả `plan`, ký hiệu `+` là tạo mới, `-` là xóa, `~` là cập nhật tại chỗ (in-place, thường không gây gián đoạn), còn **`-/+` kèm chú thích `# forces replacement`** nghĩa là thuộc tính vừa sửa (ở đây là `ami`) không thể đổi tại chỗ, nên Terraform bắt buộc phải **xóa tài nguyên cũ rồi tạo tài nguyên mới**.
 - Trong CI/CD, luôn dùng cặp **`terraform plan -out=tfplan`** rồi **`terraform apply tfplan`**. Cách này đảm bảo những gì người duyệt thấy ở bước `plan` chính xác là những gì `apply` sẽ chạy, tránh trường hợp có người khác thay đổi hạ tầng giữa lúc chờ duyệt. Lưu ý rằng `apply tfplan` vẫn khóa state và xác thực cloud bình thường, đồng thời tệp `tfplan` có thể chứa giá trị bí mật nên cần bảo vệ cẩn thận và xóa sau khi chạy.
 
@@ -83,6 +85,7 @@ Saved the plan to: tfplan
 Khi làm việc nhóm, bạn **không bao giờ** lưu state trên máy cá nhân hoặc commit lên Git, vì hai lý do: các thành viên sẽ ghi đè nhau, và state chứa thông tin nhạy cảm. Thay vào đó, ta lưu trên **remote backend**, phổ biến nhất trên AWS là **Amazon S3**.
 
 Một backend S3 chuẩn production cần hai lớp bảo vệ cốt lõi (và một lớp bổ trợ):
+
 1. **State locking (Khóa trạng thái)**: ngăn hai người hoặc hai pipeline CI chạy `apply` cùng lúc làm hỏng state. Trên AWS S3, ta dùng bảng **DynamoDB** (cách truyền thống) hoặc cơ chế khóa gốc ngay trên S3 với **`use_lockfile = true`** (từ Terraform 1.10+).
 2. **Encryption (Mã hóa)**: bật mã hóa lúc lưu trữ (`encrypt = true` với SSE-S3 hoặc SSE-KMS) và siết quyền IAM chỉ cho phép những role cần thiết đọc bucket.
 3. **Versioning (Lưu phiên bản trên S3)**: giúp khôi phục lại bản state cũ nếu xảy ra sự cố ngoài ý muốn.
@@ -245,6 +248,7 @@ import {
 Đọc output: ưu tiên dùng khối `moved` và `import` trong code Git thay cho lệnh `state mv` / `import` chạy tay, vì đồng đội có thể review thay đổi trên Pull Request và CI/CD sẽ tự thực thi nhất quán qua mọi môi trường.
 
 Lưu ý hai chi tiết hay bị hiểu sai:
+
 - Khi bạn chạy **`terraform state rm aws_instance.web`**, máy chủ EC2 thật trên AWS **vẫn chạy bình thường**, nhưng Terraform quên mất nó. Vì Terraform không bao giờ tự sửa tệp `.tf` của bạn, nếu bạn không xóa khối `resource` trong code thì lần `plan` tiếp theo sẽ muốn tạo thêm một EC2 thứ hai bị trùng.
 - **`-target=<address>`**: chỉ dùng trong tình huống khẩn cấp hoặc phá vòng lặp phụ thuộc. Nếu lạm dụng `-target` trong deploy thường ngày, hạ tầng và state sẽ chỉ được cập nhật một phần, dần dần lệch khỏi các tài nguyên phụ thuộc xung quanh.
 
@@ -259,6 +263,7 @@ Terraform luôn coi **code HCL là nguồn sự thật**: ở lần `terraform p
 **Module** là một thư mục chứa các tệp `.tf` có thể tái sử dụng (như một hàm trong lập trình: nhận `variables`, tạo tài nguyên, trả về `outputs`). Tách hạ tầng thành module dùng chung giúp giảm lặp code và chuẩn hóa bảo mật.
 
 Khi cần tách môi trường `dev`, `staging`, `prod`, Terraform có lệnh `terraform workspace` để tạo nhiều state từ cùng một thư mục code. Tuy nhiên, **chỉ dùng `terraform workspace` cho production có nhược điểm lớn**:
+
 - Tất cả môi trường dùng chung một bộ code và thường chung backend/quyền IAM. Chỉ cần một kỹ sư quên chạy `terraform workspace select dev` và chạy nhầm lệnh trong `prod`, thay đổi sẽ đánh thẳng vào production.
 - Khó nâng cấp phiên bản provider hoặc thử thay đổi kiến trúc riêng trên `dev` trước khi đưa lên `prod`.
 

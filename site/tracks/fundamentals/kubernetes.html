@@ -195,17 +195,21 @@ deployment.apps/api rolled back
 <li><strong>ConfigMap</strong>: lưu dữ liệu cấu hình <strong>không nhạy cảm</strong> dạng <code>key: value</code> (URL dịch vụ, cờ tính năng, tệp cấu hình văn bản hoặc cả <code>binaryData</code>).</li>
 <li><strong>Secret</strong>: lưu dữ liệu <strong>nhạy cảm</strong> (mật khẩu DB, API token, chứng chỉ TLS). Việc tách riêng cho phép bạn siết chặt quyền RBAC với Secret (chỉ một số ít người hoặc Pod được đọc) và bật thêm các lớp bảo vệ riêng.</li>
 </ul>
-<p>Cả hai đều có thể đưa vào Pod bằng biến môi trường (<code>env</code>, <code>envFrom</code>) hoặc gắn thành tệp trong thư mục (<code>volumes</code> / <code>volumeMounts</code>). Lưu ý hành vi khi cập nhật:
-- Nếu mount dưới dạng <strong>volume (tệp tin)</strong>, kubelet sẽ tự đồng bộ nội dung mới vào trong Pod sau một khoảng ngắn (trừ khi dùng <code>subPath</code>).
-- Nếu truyền qua <strong>biến môi trường (<code>env</code>)</strong>, Pod đang chạy sẽ <strong>không thấy giá trị mới</strong> cho tới khi bị khởi động lại. Không có đối tượng nào tự động restart Pod khi giá trị bị sửa.</p>
+<p>Cả hai đều có thể đưa vào Pod bằng biến môi trường (<code>env</code>, <code>envFrom</code>) hoặc gắn thành tệp trong thư mục (<code>volumes</code> / <code>volumeMounts</code>). Lưu ý hành vi khi cập nhật:</p>
+<ul>
+<li>Nếu mount dưới dạng <strong>volume (tệp tin)</strong>, kubelet sẽ tự đồng bộ nội dung mới vào trong Pod sau một khoảng ngắn (trừ khi dùng <code>subPath</code>).</li>
+<li>Nếu truyền qua <strong>biến môi trường (<code>env</code>)</strong>, Pod đang chạy sẽ <strong>không thấy giá trị mới</strong> cho tới khi bị khởi động lại. Không có đối tượng nào tự động restart Pod khi giá trị bị sửa.</li>
+</ul>
 <p>Một hiểu nhầm cực kỳ nguy hiểm về <strong>Secret</strong>: mặc định, Secret trong Kubernetes <strong>chỉ được mã hóa dạng <code>base64</code></strong>, <strong>KHÔNG phải mã hóa bảo mật (encryption)</strong>. Bất kỳ ai đọc được Secret đều giải ngược lại trong một giây:</p>
 <pre><code class="language-bash">$ kubectl get secret db-creds -n prod -o jsonpath='{.data.password}' | base64 -d
 s3cr3t-pass
 </code></pre>
-<p>Đọc output: <code>base64</code> chỉ là cách biểu diễn dữ liệu sang chuỗi ký tự an toàn cho JSON/YAML. Secret vẫn được lưu trong <code>etcd</code> (và kubelet mount vào Pod bằng RAM <code>tmpfs</code>). Để bảo vệ Secret thực sự trong môi trường production, bạn phải:
-1. Bật <strong>Encryption at Rest</strong> trên API server (dùng khóa từ cloud KMS như AWS KMS).
-2. Hạn chế quyền <code>get</code>/<code>list</code> trên tài nguyên <code>secrets</code> bằng RBAC.
-3. Hoặc quản lý bí mật ở kho ngoài như HashiCorp Vault, AWS Secrets Manager và đồng bộ vào cluster bằng External Secrets Operator.</p>
+<p>Đọc output: <code>base64</code> chỉ là cách biểu diễn dữ liệu sang chuỗi ký tự an toàn cho JSON/YAML. Secret vẫn được lưu trong <code>etcd</code> (và kubelet mount vào Pod bằng RAM <code>tmpfs</code>). Để bảo vệ Secret thực sự trong môi trường production, bạn phải:</p>
+<ol>
+<li>Bật <strong>Encryption at Rest</strong> trên API server (dùng khóa từ cloud KMS như AWS KMS).</li>
+<li>Hạn chế quyền <code>get</code>/<code>list</code> trên tài nguyên <code>secrets</code> bằng RBAC.</li>
+<li>Hoặc quản lý bí mật ở kho ngoài như HashiCorp Vault, AWS Secrets Manager và đồng bộ vào cluster bằng External Secrets Operator.</li>
+</ol>
 <h3 id="helm-trinh-quan-ly-goi-cho-kubernetes">Helm: Trình quản lý gói cho Kubernetes</h3>
 <p>Một ứng dụng thực tế thường cần hàng chục file YAML (Deployment, Service, Ingress, ConfigMap, HPA, PDB). <strong>Helm</strong> gom chúng lại thành một gói gọi là <strong>Chart</strong>:</p>
 <ul>
@@ -306,9 +310,11 @@ spec:
 <p>Đọc output: yêu cầu tới <code>shop.example.com/api/...</code> đi vào Service <code>api</code>, còn các đường dẫn khác đi vào Service <code>web</code>, cùng chia sẻ một điểm vào duy nhất.</p>
 <h3 id="networkpolicy-va-yeu-cau-ve-cni">NetworkPolicy và yêu cầu về CNI</h3>
 <p><strong>NetworkPolicy</strong> là tường lửa ảo kiểm soát lưu lượng ra/vào (ingress và egress) giữa các Pod (lưu lượng east-west ở tầng L3/L4).</p>
-<p>Hai quy tắc cực kỳ quan trọng về NetworkPolicy:
-1. <strong>Mặc định cho phép tất cả</strong>: nếu <strong>không có NetworkPolicy nào chọn một Pod</strong>, Kubernetes cho phép <strong>mọi lưu lượng đi vào và đi ra</strong> từ Pod đó, kể cả giữa các namespace khác nhau. Ngay khi có ít nhất một NetworkPolicy chọn Pod cho chiều <code>Ingress</code> (hoặc <code>Egress</code>), chiều đó chuyển sang chỉ cho phép những gì khớp luật. Thực hành tốt là tạo luật <strong>default deny-all</strong> trước, sau đó mở riêng từng luồng cần thiết (đừng quên mở cổng UDP/TCP <code>53</code> cho CoreDNS nếu chặn egress).
-2. <strong>Phụ thuộc vào CNI plugin</strong>: API server chỉ lưu file NetworkPolicy. <strong>CNI</strong> (Container Network Interface, thành phần cấp IP và nối mạng cho Pod) mới là bên thực thi luật. Nếu cluster dùng CNI không hỗ trợ (như Flannel cơ bản), tạo NetworkPolicy sẽ không chặn được gói tin nào. Cần dùng CNI có hỗ trợ như <strong>Calico</strong>, <strong>Cilium</strong>, hoặc AWS VPC CNI đã bật tính năng network policy.</p>
+<p>Hai quy tắc cực kỳ quan trọng về NetworkPolicy:</p>
+<ol>
+<li><strong>Mặc định cho phép tất cả</strong>: nếu <strong>không có NetworkPolicy nào chọn một Pod</strong>, Kubernetes cho phép <strong>mọi lưu lượng đi vào và đi ra</strong> từ Pod đó, kể cả giữa các namespace khác nhau. Ngay khi có ít nhất một NetworkPolicy chọn Pod cho chiều <code>Ingress</code> (hoặc <code>Egress</code>), chiều đó chuyển sang chỉ cho phép những gì khớp luật. Thực hành tốt là tạo luật <strong>default deny-all</strong> trước, sau đó mở riêng từng luồng cần thiết (đừng quên mở cổng UDP/TCP <code>53</code> cho CoreDNS nếu chặn egress).</li>
+<li><strong>Phụ thuộc vào CNI plugin</strong>: API server chỉ lưu file NetworkPolicy. <strong>CNI</strong> (Container Network Interface, thành phần cấp IP và nối mạng cho Pod) mới là bên thực thi luật. Nếu cluster dùng CNI không hỗ trợ (như Flannel cơ bản), tạo NetworkPolicy sẽ không chặn được gói tin nào. Cần dùng CNI có hỗ trợ như <strong>Calico</strong>, <strong>Cilium</strong>, hoặc AWS VPC CNI đã bật tính năng network policy.</li>
+</ol>
 <pre><code class="language-yaml">apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -396,12 +402,16 @@ parameters:
 <p>Đọc output: bất kỳ PVC nào trỏ tới <code>storageClassName: gp3-retain</code> sẽ tự động được cấp một ổ EBS <code>gp3</code> đã mã hóa. Nhờ <code>WaitForFirstConsumer</code>, ổ đĩa chỉ được tạo tại đúng Availability Zone nơi Pod được xếp lịch. Nếu PVC bị xóa, <code>reclaimPolicy: Retain</code> bảo vệ ổ đĩa thật không bị xóa theo.</p>
 <h2 id="7-lap-lich-tai-nguyen-co-gian-va-bao-tri-node">7. Lập lịch, Tài nguyên, Co giãn và Bảo trì Node</h2>
 <h3 id="requests-limits-va-qos-classes"><code>requests</code>, <code>limits</code> và QoS Classes</h3>
-<p>Mỗi container nên khai báo hai mức tài nguyên:
-- <strong><code>requests</code></strong>: mức tối thiểu đảm bảo cho container. <strong><code>kube-scheduler</code> dùng <code>requests</code></strong> để tìm node còn đủ chỗ trống; <strong>HPA</strong> cũng dựa vào <code>requests</code> để tính phần trăm sử dụng.
-- <strong><code>limits</code></strong>: mức trần cứng khi container đang chạy.</p>
-<p>Kubernetes xử lý vượt trần CPU và vượt trần RAM hoàn toàn khác nhau:
-- <strong>CPU là tài nguyên nén được (compressible)</strong>: vượt CPU limit, container chỉ bị nhân Linux <strong>bóp chậm lại (CPU throttling)</strong> chứ <strong>không bị giết</strong>.
-- <strong>Memory là tài nguyên không nén được (incompressible)</strong>: vượt memory limit, nhân Linux kích hoạt <strong>OOM Killer</strong> và <strong>giết ngay container</strong> bằng tín hiệu <code>SIGKILL</code>, hiện lý do <strong><code>OOMKilled</code></strong> với <strong>Exit Code <code>137</code></strong> (<code>128 + 9</code>, trong đó <code>9</code> là số hiệu của <code>SIGKILL</code>).</p>
+<p>Mỗi container nên khai báo hai mức tài nguyên:</p>
+<ul>
+<li><strong><code>requests</code></strong>: mức tối thiểu đảm bảo cho container. <strong><code>kube-scheduler</code> dùng <code>requests</code></strong> để tìm node còn đủ chỗ trống; <strong>HPA</strong> cũng dựa vào <code>requests</code> để tính phần trăm sử dụng.</li>
+<li><strong><code>limits</code></strong>: mức trần cứng khi container đang chạy.</li>
+</ul>
+<p>Kubernetes xử lý vượt trần CPU và vượt trần RAM hoàn toàn khác nhau:</p>
+<ul>
+<li><strong>CPU là tài nguyên nén được (compressible)</strong>: vượt CPU limit, container chỉ bị nhân Linux <strong>bóp chậm lại (CPU throttling)</strong> chứ <strong>không bị giết</strong>.</li>
+<li><strong>Memory là tài nguyên không nén được (incompressible)</strong>: vượt memory limit, nhân Linux kích hoạt <strong>OOM Killer</strong> và <strong>giết ngay container</strong> bằng tín hiệu <code>SIGKILL</code>, hiện lý do <strong><code>OOMKilled</code></strong> với <strong>Exit Code <code>137</code></strong> (<code>128 + 9</code>, trong đó <code>9</code> là số hiệu của <code>SIGKILL</code>).</li>
+</ul>
 <p>Dựa trên cách bạn khai báo <code>requests</code> và <code>limits</code>, Kubernetes tự động gán một trong 3 hạng chất lượng dịch vụ (<strong>QoS Class</strong>). Khi node cạn RAM, kubelet đuổi Pod từ hạng thấp nhất lên cao nhất:</p>
 <div class="fx-table"><table>
 <thead>
@@ -464,9 +474,11 @@ parameters:
 </table></div>
 <p>Trong thực tế, <strong>HPA</strong> thường đi cặp với <strong>Cluster Autoscaler</strong> hoặc <strong>Karpenter</strong>: khi tải tăng, HPA tạo thêm Pod; nếu các node hiện có hết chỗ, Karpenter lập tức mở thêm node mới vừa khít với nhu cầu.</p>
 <h3 id="bao-tri-node-an-toan-pdb-cordon-va-drain">Bảo trì Node an toàn: PDB, <code>cordon</code> và <code>drain</code></h3>
-<p>Khi cần nâng cấp hệ điều hành hoặc thay node, ta di chuyển Pod khỏi node cũ bằng hai lệnh:
-- <strong><code>kubectl cordon &lt;node&gt;</code></strong>: đánh dấu node ở trạng thái <code>SchedulingDisabled</code> ("không nhận Pod mới"), các Pod đang chạy vẫn ở nguyên đó.
-- <strong><code>kubectl drain &lt;node&gt;</code></strong>: thực hiện <code>cordon</code> <strong>và đuổi (evict) êm ái</strong> toàn bộ Pod đang chạy sang các node khác (tôn trọng grace period và PDB). Sau khi bảo trì xong, chạy <strong><code>kubectl uncordon &lt;node&gt;</code></strong> để node nhận lại Pod mới.</p>
+<p>Khi cần nâng cấp hệ điều hành hoặc thay node, ta di chuyển Pod khỏi node cũ bằng hai lệnh:</p>
+<ul>
+<li><strong><code>kubectl cordon &lt;node&gt;</code></strong>: đánh dấu node ở trạng thái <code>SchedulingDisabled</code> ("không nhận Pod mới"), các Pod đang chạy vẫn ở nguyên đó.</li>
+<li><strong><code>kubectl drain &lt;node&gt;</code></strong>: thực hiện <code>cordon</code> <strong>và đuổi (evict) êm ái</strong> toàn bộ Pod đang chạy sang các node khác (tôn trọng grace period và PDB). Sau khi bảo trì xong, chạy <strong><code>kubectl uncordon &lt;node&gt;</code></strong> để node nhận lại Pod mới.</li>
+</ul>
 <p>Khi chạy <code>drain</code>, ta gần như luôn phải thêm cờ <strong><code>--ignore-daemonsets</code></strong> vì các Pod thuộc <strong>DaemonSet</strong> (như CNI, agent log) sinh ra để chạy trên từng node và không thể chuyển sang node khác. Nếu không bỏ qua, <code>drain</code> sẽ từ chối thực hiện.</p>
 <p>Để việc <code>drain</code> hay nâng cấp cluster (gọi là <strong>voluntary disruption</strong>, gián đoạn có chủ đích) không làm sập toàn bộ dịch vụ cùng lúc, ta khai báo <strong>PodDisruptionBudget (PDB)</strong> (ví dụ <code>minAvailable: 2</code> hoặc <code>maxUnavailable: 1</code>). Kubernetes sẽ chờ Pod mới chạy ổn trên node khác rồi mới đuổi tiếp Pod tiếp theo. Lưu ý: PDB <strong>không thể</strong> ngăn các sự cố bất ngờ (involuntary disruption) như node mất điện hay container bị <code>OOMKilled</code>.</p>
 <pre><code class="language-bash">$ kubectl drain node-wk-01 --ignore-daemonsets --delete-emptydir-data
@@ -611,10 +623,12 @@ Forwarding from 127.0.0.1:8080 -&gt; 8080
 # 3. Xem danh sách sự kiện sắp xếp theo thời gian (mới nhất nằm cuối cùng)
 $ kubectl get events -n prod --sort-by=.lastTimestamp
 </code></pre>
-<p>Đọc output:
-- <code>--dry-run=server</code> chính xác hơn nhiều so với <code>--dry-run=client</code> (chỉ kiểm tra cú pháp cục bộ) vì nó chạy qua đầy đủ bộ lọc của API server nhưng không lưu dữ liệu.
-- <code>kubectl port-forward</code> tạo đường hầm tạm qua API server để kiểm tra Service nội bộ từ máy cá nhân mà không phải mở port ra internet (khác <code>kubectl proxy</code> trỏ tới API server, <code>kubectl attach</code> gắn vào stdout của container, hay <code>kubectl expose</code> tạo Service mới).
-- Với một số loại event đời mới có trường <code>.lastTimestamp</code> rỗng, bạn có thể sắp xếp bằng <code>--sort-by=.metadata.creationTimestamp</code>. Còn để xem mức tiêu thụ CPU/RAM hiện tại của Pod và node, dùng <code>kubectl top pods</code> và <code>kubectl top nodes</code> (cần <code>metrics-server</code>).</p>
+<p>Đọc output:</p>
+<ul>
+<li><code>--dry-run=server</code> chính xác hơn nhiều so với <code>--dry-run=client</code> (chỉ kiểm tra cú pháp cục bộ) vì nó chạy qua đầy đủ bộ lọc của API server nhưng không lưu dữ liệu.</li>
+<li><code>kubectl port-forward</code> tạo đường hầm tạm qua API server để kiểm tra Service nội bộ từ máy cá nhân mà không phải mở port ra internet (khác <code>kubectl proxy</code> trỏ tới API server, <code>kubectl attach</code> gắn vào stdout của container, hay <code>kubectl expose</code> tạo Service mới).</li>
+<li>Với một số loại event đời mới có trường <code>.lastTimestamp</code> rỗng, bạn có thể sắp xếp bằng <code>--sort-by=.metadata.creationTimestamp</code>. Còn để xem mức tiêu thụ CPU/RAM hiện tại của Pod và node, dùng <code>kubectl top pods</code> và <code>kubectl top nodes</code> (cần <code>metrics-server</code>).</li>
+</ul>
 <h2 id="11-loi-hay-gap-va-cach-debug">11. Lỗi hay gặp và cách debug</h2>
 <p>Hầu hết sự cố trong Kubernetes đều có thể khoanh vùng trong vài phút nếu đi đúng quy trình: kiểm tra trạng thái Pod -&gt; đọc Events trong <code>kubectl describe</code> -&gt; xem log.</p>
 <div class="fx-table"><table>

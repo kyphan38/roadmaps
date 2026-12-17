@@ -11,6 +11,7 @@ Một máy chủ đơn lẻ dù mạnh tới đâu cũng có hai giới hạn v�
 Nhưng cái giá phải trả là rất lớn: trong một máy đơn, gọi hàm hoặc là chạy xong hoặc là crash cả chương trình; còn trên nhiều máy, mạng ở giữa có thể chậm, mất gói hoặc đứt đôi, tạo ra **lỗi cục bộ (partial failure)** mà bạn không thể biết chắc phía bên kia đã chết hay chỉ đang chậm.
 
 8 ngộ nhận kinh điển về hệ thống phân tán (**8 Fallacies of Distributed Computing**) tóm gọn những giả định sai lầm mà kỹ sư hay mắc phải:
+
 1. Mạng luôn đáng tin cậy.
 2. Độ trễ bằng 0.
 3. Băng thông vô hạn.
@@ -25,6 +26,7 @@ Nếu cần ôn lại TCP/IP và SLO/SLI, hãy xem [trang Networking Internals](
 ## 2. Các chế độ lỗi (Failure Modes) và cơ chế Retry an toàn
 
 Trong hệ thống phân tán, lỗi hiếm khi gọn gàng. Có 4 chế độ lỗi thực tế cần phân biệt:
+
 - **Crash-stop (chết hẳn):** node tắt nguồn hoặc tiến trình crash đột ngột. Đây thực ra là loại lỗi dễ xử lý nhất.
 - **Network partition (chia cắt mạng):** hai nhóm node vẫn sống khỏe nhưng không gửi được gói tin cho nhau, dễ dẫn tới **split-brain** (hai bên cùng tưởng mình là leader).
 - **Slow node (node chậm):** đĩa bị lỗi sector hoặc GC pause kéo dài khiến node mất 15 giây mới trả lời một request đáng lẽ chỉ tốn 10 ms.
@@ -66,6 +68,7 @@ Delays (s): [0.128, 0.01, 0.22, 0.357, 2.357]
 Khi client gửi yêu cầu thanh toán 100 USD rồi bị **timeout**, client không biết tiền đã bị trừ chưa hay gói tin bị rớt giữa đường. Nếu client retry mù quáng, khách hàng có thể bị trừ tiền hai lần.
 
 Để retry an toàn, API ghi phải đạt tính **Idempotency (lũy đẳng)**: thực hiện cùng một yêu cầu 1 lần hay 5 lần đều chỉ tạo ra đúng một kết quả duy nhất. Cách làm tiêu chuẩn là dùng **Idempotency Key**:
+
 1. Client tạo một UUID duy nhất (`Idempotency-Key: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d`) trước khi gửi request đầu tiên.
 2. Server lưu key này cùng kết quả trong cùng một transaction database với lệnh trừ tiền (ràng buộc `UNIQUE` trên cột `idempotency_key`).
 3. Nếu client retry với cùng key đó, server thấy key đã tồn tại và trả về đúng kết quả đã lưu mà không trừ tiền lại.
@@ -83,6 +86,7 @@ Khi client gửi yêu cầu thanh toán 100 USD rồi bị **timeout**, client k
 ## 4. Replication, Quorum (`W + R > N`) và Mô hình Nhất quán
 
 Để chịu lỗi mất máy và tăng năng lực đọc, dữ liệu được sao chép (replicate) sang nhiều node theo 3 kiến trúc chính:
+
 1. **Leader-Follower (Primary-Replica):** Mọi lệnh ghi đi qua 1 Leader duy nhất rồi sao chép xuống các Follower (đọc có thể san tải sang Follower). Phổ biến nhất (PostgreSQL, MySQL, etcd).
 2. **Multi-Leader:** Nhiều Leader nhận ghi độc lập (ví dụ mỗi châu lục một Leader). Ghi nhanh nhưng phải giải quyết **xung đột ghi (write conflict)** rất phức tạp.
 3. **Leaderless (Dynamo-style, như Cassandra, DynamoDB):** Client gửi lệnh ghi/đọc song song tới nhiều bản sao (`N` node) và dùng **Quorum** để đảm bảo đọc được bản mới nhất.
@@ -91,6 +95,7 @@ Khi client gửi yêu cầu thanh toán 100 USD rồi bị **timeout**, client k
 Giả sử mỗi khóa dữ liệu được lưu trên `N` bản sao. Mỗi lệnh ghi thành công khi ít nhất `W` bản sao xác nhận; mỗi lệnh đọc hỏi `R` bản sao và lấy bản có số phiên bản (version) lớn nhất. Nếu **`W + R > N`**, tập `W` node vừa ghi và tập `R` node được đọc **bắt buộc phải giao nhau ít nhất 1 node**, nên bạn luôn nhìn thấy dữ liệu mới nhất.
 
 Ví dụ với **`N = 3`**:
+
 - `W = 2, R = 2`: `2 + 2 = 4 > 3`. Chịu được 1 node chết cho cả đọc và ghi, đảm bảo giao nhau.
 - `W = 3, R = 1`: `3 + 1 = 4 > 3`. Đọc cực nhanh, nhưng chỉ cần 1 node chết là không ghi được.
 - `W = 1, R = 1`: `1 + 1 = 2 <= 3`. Nhanh nhất, chịu được 2 node chết, nhưng có thể đọc phải dữ liệu cũ (eventual consistency).
@@ -105,12 +110,14 @@ Ví dụ với **`N = 3`**:
 ## 5. Định lý CAP và PACELC
 
 **Định lý CAP** phát biểu rằng trong một hệ thống lưu trữ phân tán, **khi xảy ra chia cắt mạng (Partition - P)**, bạn chỉ được chọn một trong hai:
+
 - **C (Consistency - Linearizability):** Từ chối phục vụ (trả lỗi) ở nhánh bị cô lập để tránh trả về dữ liệu cũ hoặc gây xung đột. Ví dụ: `etcd`, ZooKeeper.
 - **A (Availability):** Mọi node không chết vẫn tiếp tục trả lời request, chấp nhận nguy cơ dữ liệu hai nhánh tạm thời lệch nhau. Ví dụ: DNS, Cassandra (cấu hình `ONE`).
 
 Sai lầm phổ biến nhất là nghĩ "hệ thống chọn CA và bỏ P". Trên thực tế, **chia cắt mạng (P) là điều không thể tránh khỏi** trong mọi mạng thật, nên bài toán thực sự là **CP hay AP khi có P**.
 
 Tuy nhiên, phần lớn thời gian mạng **không bị chia cắt**. **Định lý PACELC** bổ sung phần còn thiếu của CAP:
+
 - **If P (Partition):** chọn giữa **A** (Availability) và **C** (Consistency).
 - **Else (E - khi mạng bình thường):** chọn giữa **L** (Latency - độ trễ thấp) và **C** (Consistency - đồng bộ chặt).
 
@@ -123,6 +130,7 @@ Ví dụ: `etcd` là **PC/EC** (luôn ưu tiên nhất quán dù phải chịu t
 Làm sao 3 hoặc 5 máy chủ trên mạng không đáng tin cậy có thể thống nhất tuyệt đối một giá trị duy nhất (như "ai là leader", hay "Pod A chạy trên node nào") mà không bao giờ xảy ra split-brain? Đó là bài toán **Consensus**, và thuật toán phổ biến nhất hiện nay là **Raft** (dùng trong `etcd`, Consul, CockroachDB).
 
 Raft chia thời gian thành các nhiệm kỳ gọi là **Term** (số nguyên tăng dần: Term 1, Term 2...) và hoạt động qua hai cơ chế chính:
+
 1. **Leader Election (Bầu chọn Leader):** Mỗi node ở một trong 3 trạng thái: `Leader`, `Follower`, hoặc `Candidate`. Leader định kỳ gửi heartbeat cho Follower. Nếu một Follower không nhận được heartbeat quá thời gian **election timeout** (chọn ngẫu nhiên, ví dụ 150 đến 300 ms để tránh hòa phiếu), nó tăng Term lên 1, chuyển thành `Candidate`, tự bầu cho mình và xin phiếu các node khác. Ai nhận được **đa số tuyệt đối (Quorum = `floor(N/2) + 1`)** trở thành Leader mới.
 2. **Log Replication (Sao chép nhật ký):** Mọi lệnh ghi từ client đều đi tới Leader. Leader ghi vào log của mình ở trạng thái chưa commit, gửi `AppendEntries` tới các Follower. Ngay khi **đa số (`Quorum`)** xác nhận đã ghi xuống đĩa, Leader đánh dấu mục đó là **committed**, áp dụng vào state machine và trả về thành công cho client.
 
@@ -165,16 +173,19 @@ Xem minh họa tương tác từng bước tại [thesecretlivesofdata.com/raft]
 ## 7. Đồng hồ vật lý, NTP và Đồng hồ Logic
 
 Trong máy tính có hai loại đồng hồ bạn tuyệt đối không được nhầm lẫn:
+
 - **Wall-clock (Time-of-day clock, ví dụ `CLOCK_REALTIME`):** cho biết ngày giờ hiện tại (UTC). Đồng hồ này đồng bộ với **NTP (Network Time Protocol)** nên có thể **nhảy cóc về phía trước hoặc nhảy lùi về quá khứ** nếu máy bị lệch giờ.
 - **Monotonic clock (ví dụ `CLOCK_MONOTONIC`):** đếm số giây/nano-giây trôi qua từ lúc khởi động, **chỉ tăng đều và không bao giờ nhảy lùi**. Luôn dùng monotonic clock để đo thời gian chạy (duration) và tính timeout; dùng wall-clock để đo timeout có thể làm phép trừ ra số âm hoặc timeout sai!
 
 ### Tại sao "Last Write Wins" (LWW) bằng timestamp dễ làm mất dữ liệu?
 Ngay cả khi chạy NTP tốt, đồng hồ giữa hai máy chủ vẫn có thể lệch nhau (**clock skew**) vài mili-giây đến vài chục mili-giây. Giả sử máy A chạy nhanh hơn máy B đúng `15 ms`:
+
 1. User 1 ghi `X = "A"` tại máy A lúc `10:00:00.020` (giờ thật là `.005`).
 2. 5 ms sau (giờ thật `.010`), User 2 ghi `X = "B"` tại máy B lúc `10:00:00.010`.
 3. Nếu hệ thống giải quyết xung đột theo quy tắc **Last Write Wins** dựa trên timestamp gắn ở client/node, nó thấy `.020 > .010` nên giữ `"A"` và **âm thầm vứt bỏ lệnh ghi mới hơn `"B"`**.
 
 Để xác định thứ tự nhân quả (happens-before) mà không phụ thuộc đồng hồ vật lý, hệ thống phân tán dùng **Logical Clocks (Đồng hồ logic)**:
+
 - **Lamport Clock:** mỗi node giữ một bộ đếm số nguyên; mỗi sự kiện nội bộ tăng lên 1, khi nhận tin nhắn kèm timestamp `T` thì cập nhật `local = max(local, T) + 1`.
 - **Vector Clock:** lưu một mảng bộ đếm cho từng node, giúp phân biệt được hai sự kiện cái nào xảy ra trước cái nào, hay chúng xảy ra **đồng thời (concurrent)** để báo xung đột.
 
@@ -198,6 +209,7 @@ Khi dữ liệu vượt quá dung lượng RAM/đĩa của một máy chủ, b�
 ```
 
 **Ví dụ (vòng 0..359):**
+
 - 3 node đặt tại `Node A = 30`, `Node B = 140`, `Node C = 260`.
 - `key1 (45)` -> `Node B (140)`; `key2 (190)` -> `Node C (260)`; `key3 (320)` -> `Node A (30)`.
 - Thêm **`Node D (210)`**: chỉ key trong đoạn `(140, 210]` (như `key2`) chuyển từ `Node C` sang `Node D`; `key1`, `key3` đứng yên. Trung bình chỉ **`1/N`** dữ liệu di chuyển.

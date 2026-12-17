@@ -115,6 +115,7 @@ top -bn1 | head -n 12
 ```
 
 **Đọc output:**
+
 - Ở lệnh 1 (`uptime`), load tăng dần từ `3.25` (15m) lên `8.42` (1m) cho thấy vấn đề đang **nặng lên**.
 - Ở lệnh 3 (`vmstat`), cột `r = 6` (tiến trình chờ CPU) và `b = 2` (tiến trình bị chặn chờ I/O ở trạng thái `D`); cột `st` (steal time) bằng `0` chứng tỏ hypervisor không cướp CPU.
 - Ở lệnh 4 (`mpstat`), CPU 0 đạt `100%` trong khi CPU 1 rảnh `82%`: dấu hiệu điển hình của một tiến trình đơn luồng (single-threaded) bị nghẽn.
@@ -246,6 +247,7 @@ Từ file `perf.data`, bộ script `FlameGraph` của Brendan Gregg chuyển hà
 ```
 
 Ba quy tắc đọc Flame Graph bạn phải nhớ:
+
 1. **Trục dọc (Y-axis)** là **độ sâu của call stack**: hàm ở dưới gọi hàm ở trên. Các thanh nằm ở **đỉnh (top edge)** là hàm thực sự đang chiếm CPU tại thời điểm lấy mẫu.
 2. **Chiều rộng của mỗi ô (width)** tỷ lệ thuận với **phần trăm tổng thời gian CPU** mà hàm đó (và các hàm con của nó) tiêu tốn. Hãy tìm các **mặt phẳng rộng ở đỉnh (wide plateaus)**.
 3. **Trục ngang (X-axis) KHÔNG phải là thời gian!** Các khung được sắp xếp theo **thứ tự bảng chữ cái** để gộp các stack giống nhau lại cho dễ nhìn.

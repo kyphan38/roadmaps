@@ -20,10 +20,12 @@
 <p>Hiểu tầng mạng của nhân Linux giúp bạn không còn đoán mò khi gặp lỗi kết nối trong Docker hay Kubernetes: bạn có thể lần theo từng chặng của gói tin bằng <code>ip</code>, <code>iptables</code>/<code>nft</code>, <code>conntrack</code>, <code>ss</code> và <code>tcpdump</code>.</p>
 <p>Nếu bạn cần ôn lại IP/CIDR, TCP 3-way handshake, DNS hay TLS, hãy đọc trước <a href="networking.html">trang Networking</a> và <a href="networking-internals.html">trang Networking Internals</a>. Trang này tập trung vào bên trong nhân Linux và mạng ảo cho container.</p>
 <h2 id="2-uong-i-cua-goi-tin-trong-nhan-linux-va-lenh-ip">2. Đường đi của gói tin trong nhân Linux và lệnh <code>ip</code></h2>
-<p>Khi một gói tin đến card mạng (NIC), nó đi qua các bước chính sau:
-1. <strong>NIC và Driver (DMA -&gt; RX Ring Buffer):</strong> Card mạng dùng DMA (Direct Memory Access) chép khung dữ liệu vào vùng đệm vòng <strong>RX Ring Buffer</strong> trong RAM rồi bắn tín hiệu ngắt cứng (hardware interrupt).
-2. <strong>Softirq (<code>NET_RX_SOFTIRQ</code> / NAPI):</strong> Để tránh CPU bị ngập ngắt cứng khi lưu lượng cao, driver tắt tạm ngắt cứng và đánh thức <strong>softirq</strong> (chế độ NAPI polling) để gom từng lô gói tin, đóng gói thành cấu trúc <code>sk_buff</code> và đẩy lên tầng IP.
-3. <strong>5 điểm móc (hook) Netfilter và Quyết định định tuyến (Routing Decision):</strong></p>
+<p>Khi một gói tin đến card mạng (NIC), nó đi qua các bước chính sau:</p>
+<ol>
+<li><strong>NIC và Driver (DMA -&gt; RX Ring Buffer):</strong> Card mạng dùng DMA (Direct Memory Access) chép khung dữ liệu vào vùng đệm vòng <strong>RX Ring Buffer</strong> trong RAM rồi bắn tín hiệu ngắt cứng (hardware interrupt).</li>
+<li><strong>Softirq (<code>NET_RX_SOFTIRQ</code> / NAPI):</strong> Để tránh CPU bị ngập ngắt cứng khi lưu lượng cao, driver tắt tạm ngắt cứng và đánh thức <strong>softirq</strong> (chế độ NAPI polling) để gom từng lô gói tin, đóng gói thành cấu trúc <code>sk_buff</code> và đẩy lên tầng IP.</li>
+<li><strong>5 điểm móc (hook) Netfilter và Quyết định định tuyến (Routing Decision):</strong></li>
+</ol>
 <pre><code class="language-text">  Gói tin đến (NIC)
          |
          v
@@ -72,10 +74,12 @@ docker0          UP             172.17.0.1/16
 <p><strong>Đọc output:</strong> <code>ip -br addr</code> cho danh sách interface gọn gàng kèm IP. <code>ip route get 8.8.8.8</code> hỏi thẳng nhân Linux xem gói tin tới <code>8.8.8.8</code> sẽ đi qua gateway nào (<code>10.0.1.1</code>), ra card nào (<code>eth0</code>) và gắn IP nguồn nào (<code>10.0.1.15</code>). <code>ip neigh</code> hiển thị bảng ARP ánh xạ IP sang địa chỉ MAC (trạng thái <code>REACHABLE</code>, <code>STALE</code>, hoặc <code>FAILED</code> khi không phân giải được MAC).</p>
 <p><strong>Thử ở nhà:</strong> Chạy <code>ip route get 1.1.1.1</code> và <code>ip neigh show</code> trên máy Linux của bạn để xem gateway mặc định và địa chỉ MAC tương ứng.</p>
 <h2 id="3-netfilter-iptables-nftables-va-conntrack">3. Netfilter, <code>iptables</code>, <code>nftables</code> và <code>conntrack</code></h2>
-<p><strong>Netfilter</strong> là khung xử lý gói tin nằm trong nhân Linux, còn <code>iptables</code> và thế hệ kế nhiệm <strong><code>nftables</code></strong> (<code>nft</code>) là công cụ user-space để nạp luật (rule) vào 5 hook ở trên. Các luật được nhóm vào các bảng (table) theo mục đích:
-- <strong><code>filter</code>:</strong> cho phép (<code>ACCEPT</code>) hoặc chặn (<code>DROP</code>/<code>REJECT</code>) gói tin.
-- <strong><code>nat</code>:</strong> dịch địa chỉ/cổng đích (<code>DNAT</code> ở <code>PREROUTING</code>/<code>OUTPUT</code>) và dịch địa chỉ nguồn (<code>SNAT</code>/<code>MASQUERADE</code> ở <code>POSTROUTING</code>).
-- <strong><code>mangle</code>:</strong> sửa tiêu đề gói tin (TTL, TOS, đánh dấu <code>MARK</code> để định tuyến chính sách).</p>
+<p><strong>Netfilter</strong> là khung xử lý gói tin nằm trong nhân Linux, còn <code>iptables</code> và thế hệ kế nhiệm <strong><code>nftables</code></strong> (<code>nft</code>) là công cụ user-space để nạp luật (rule) vào 5 hook ở trên. Các luật được nhóm vào các bảng (table) theo mục đích:</p>
+<ul>
+<li><strong><code>filter</code>:</strong> cho phép (<code>ACCEPT</code>) hoặc chặn (<code>DROP</code>/<code>REJECT</code>) gói tin.</li>
+<li><strong><code>nat</code>:</strong> dịch địa chỉ/cổng đích (<code>DNAT</code> ở <code>PREROUTING</code>/<code>OUTPUT</code>) và dịch địa chỉ nguồn (<code>SNAT</code>/<code>MASQUERADE</code> ở <code>POSTROUTING</code>).</li>
+<li><strong><code>mangle</code>:</strong> sửa tiêu đề gói tin (TTL, TOS, đánh dấu <code>MARK</code> để định tuyến chính sách).</li>
+</ul>
 <p>Đọc output lệnh <code>iptables -t nat -L -n -v</code> (trên máy chạy Docker):</p>
 <pre><code class="language-bash">sudo iptables -t nat -L DOCKER -n -v
 </code></pre>
@@ -110,10 +114,12 @@ net.netfilter.nf_conntrack_max = 262144
 <p><strong>Đọc output:</strong> Mỗi dòng <code>conntrack</code> lưu đủ hai chiều: chiều đi (<code>10.0.1.50:51234 -&gt; 10.0.1.15:8080</code>) và chiều trả lời mong đợi sau khi <code>DNAT</code> (<code>172.17.0.2:80 -&gt; 10.0.1.50:51234</code>). Khi hệ thống có quá nhiều kết nối ngắn (như API gateway hoặc node Kubernetes tải cao) làm <code>nf_conntrack_count</code> chạm <code>nf_conntrack_max</code>, nhân Linux sẽ <strong>đánh rơi gói tin mới</strong> và ghi vào <code>dmesg</code>: <code>nf_conntrack: table full, dropping packet</code>.</p>
 <p><strong>Thử ở nhà:</strong> Kiểm tra tỷ lệ dùng bảng conntrack trên máy Linux bằng <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code> (nếu module đã nạp).</p>
 <h2 id="4-veth-linux-bridge-va-network-namespace-tu-noi-hai-namespace">4. <code>veth</code>, Linux Bridge và Network Namespace: Tự nối hai namespace</h2>
-<p>Mọi mạng container (Docker, Podman, Kubernetes) đều xây từ ba viên gạch có sẵn trong nhân Linux:
-- <strong>Network namespace (<code>netns</code>):</strong> tạo một ngăn xếp mạng tách biệt (card mạng, IP, bảng định tuyến, iptables riêng).
-- <strong><code>veth</code> pair (Virtual Ethernet pair):</strong> một sợi dây cáp mạng ảo có đúng hai đầu (<code>veth0 &lt;-&gt; veth1</code>). Gói tin đẩy vào đầu này lập tức chui ra ở đầu kia. Một đầu cắm vào trong namespace của container, đầu kia cắm ra namespace của host.
-- <strong>Linux Bridge (<code>br0</code> / <code>docker0</code>):</strong> một bộ chuyển mạch (Layer 2 switch) ảo trong nhân Linux để nối nhiều đầu <code>veth</code> với nhau.</p>
+<p>Mọi mạng container (Docker, Podman, Kubernetes) đều xây từ ba viên gạch có sẵn trong nhân Linux:</p>
+<ul>
+<li><strong>Network namespace (<code>netns</code>):</strong> tạo một ngăn xếp mạng tách biệt (card mạng, IP, bảng định tuyến, iptables riêng).</li>
+<li><strong><code>veth</code> pair (Virtual Ethernet pair):</strong> một sợi dây cáp mạng ảo có đúng hai đầu (<code>veth0 &lt;-&gt; veth1</code>). Gói tin đẩy vào đầu này lập tức chui ra ở đầu kia. Một đầu cắm vào trong namespace của container, đầu kia cắm ra namespace của host.</li>
+<li><strong>Linux Bridge (<code>br0</code> / <code>docker0</code>):</strong> một bộ chuyển mạch (Layer 2 switch) ảo trong nhân Linux để nối nhiều đầu <code>veth</code> với nhau.</li>
+</ul>
 <pre><code class="language-text">+--------------------+                      +--------------------+
 |   netns: ns1       |                      |   netns: ns2       |
 |  veth1 (10.10.0.1) |                      |  veth2 (10.10.0.2) |
@@ -161,9 +167,11 @@ sudo ip netns exec ns1 ping -c 2 10.10.0.2
 <code>sudo ip netns del ns1 &amp;&amp; sudo ip netns del ns2 &amp;&amp; sudo ip link del br0</code>.</p>
 <h2 id="5-docker-bridge-networking-va-kubernetes-networking">5. Docker Bridge Networking và Kubernetes Networking</h2>
 <h3 id="docker-bridge-va-port-publishing-p-808080">Docker Bridge và Port Publishing (<code>-p 8080:80</code>)</h3>
-<p>Mạng mặc định <code>bridge</code> của Docker chính là mô hình ở mục 4: Docker tạo bridge <code>docker0</code> (<code>172.17.0.1/16</code>), mỗi container có một <code>netns</code> riêng nối vào <code>docker0</code> qua cặp <code>veth</code>.
-- <strong>Container đi ra Internet (Outbound):</strong> Nhân Linux bật <code>net.ipv4.ip_forward = 1</code> và Docker thêm luật <code>MASQUERADE</code> (SNAT) ở chuỗi <code>POSTROUTING</code> để đổi IP nguồn <code>172.17.0.2</code> thành IP thật của host <code>eth0</code> trước khi ra ngoài.
-- <strong>Bên ngoài gọi vào container (<code>-p 8080:80</code>):</strong> Docker thêm luật <strong><code>DNAT</code></strong> trong chuỗi <code>PREROUTING -&gt; DOCKER</code> để đổi đích <code>host_ip:8080</code> thành <code>172.17.0.2:80</code> (như đã thấy ở mục 3).</p>
+<p>Mạng mặc định <code>bridge</code> của Docker chính là mô hình ở mục 4: Docker tạo bridge <code>docker0</code> (<code>172.17.0.1/16</code>), mỗi container có một <code>netns</code> riêng nối vào <code>docker0</code> qua cặp <code>veth</code>.</p>
+<ul>
+<li><strong>Container đi ra Internet (Outbound):</strong> Nhân Linux bật <code>net.ipv4.ip_forward = 1</code> và Docker thêm luật <code>MASQUERADE</code> (SNAT) ở chuỗi <code>POSTROUTING</code> để đổi IP nguồn <code>172.17.0.2</code> thành IP thật của host <code>eth0</code> trước khi ra ngoài.</li>
+<li><strong>Bên ngoài gọi vào container (<code>-p 8080:80</code>):</strong> Docker thêm luật <strong><code>DNAT</code></strong> trong chuỗi <code>PREROUTING -&gt; DOCKER</code> để đổi đích <code>host_ip:8080</code> thành <code>172.17.0.2:80</code> (như đã thấy ở mục 3).</li>
+</ul>
 <h3 id="pod-to-pod-va-service-trong-kubernetes">Pod-to-Pod và Service trong Kubernetes</h3>
 <p>Kubernetes quy định hai nguyên tắc vàng: mọi Pod có IP riêng và mọi Pod phải nói chuyện trực tiếp với mọi Pod khác trên các node khác nhau <strong>không qua NAT</strong>. Plugin <strong>CNI</strong> thực hiện việc này theo một trong hai mô hình:</p>
 <div class="fx-table"><table>
@@ -190,14 +198,18 @@ sudo ip netns exec ns1 ping -c 2 10.10.0.2
 </tr>
 </tbody>
 </table></div>
-<p>Với <strong>Kubernetes Service (<code>ClusterIP</code>)</strong>: <code>ClusterIP</code> là một <strong>IP ảo không gắn vào bất kỳ card mạng nào</strong>. Trên mỗi node, <strong><code>kube-proxy</code></strong> (chế độ <code>iptables</code> hoặc <code>IPVS</code>) cài các luật <code>DNAT</code> ở <code>PREROUTING</code>/<code>OUTPUT</code>:
-- Chế độ <strong><code>iptables</code></strong>: dùng xác suất tuần tự (<code>--mode random --probability</code>) để chọn một Pod backend và <code>DNAT</code> sang IP Pod đó. Khi cluster có hàng nghìn Service, danh sách rule duyệt tuyến tính <code>O(n)</code> trở nên chậm.
-- Chế độ <strong><code>IPVS</code></strong> (hoặc <strong>Cilium eBPF</strong>): dùng bảng băm <code>O(1)</code> trong nhân Linux nên mở rộng tốt cho hàng chục nghìn Service và hỗ trợ nhiều thuật toán cân bằng tải (Round Robin, Least Connections).</p>
+<p>Với <strong>Kubernetes Service (<code>ClusterIP</code>)</strong>: <code>ClusterIP</code> là một <strong>IP ảo không gắn vào bất kỳ card mạng nào</strong>. Trên mỗi node, <strong><code>kube-proxy</code></strong> (chế độ <code>iptables</code> hoặc <code>IPVS</code>) cài các luật <code>DNAT</code> ở <code>PREROUTING</code>/<code>OUTPUT</code>:</p>
+<ul>
+<li>Chế độ <strong><code>iptables</code></strong>: dùng xác suất tuần tự (<code>--mode random --probability</code>) để chọn một Pod backend và <code>DNAT</code> sang IP Pod đó. Khi cluster có hàng nghìn Service, danh sách rule duyệt tuyến tính <code>O(n)</code> trở nên chậm.</li>
+<li>Chế độ <strong><code>IPVS</code></strong> (hoặc <strong>Cilium eBPF</strong>): dùng bảng băm <code>O(1)</code> trong nhân Linux nên mở rộng tốt cho hàng chục nghìn Service và hỗ trợ nhiều thuật toán cân bằng tải (Round Robin, Least Connections).</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Trên cluster <code>kind</code>, chạy <code>docker exec kind-control-plane iptables -t nat -L KUBE-SERVICES -n | head -n 10</code> để xem trực tiếp các luật <code>DNAT</code> mà <code>kube-proxy</code> sinh ra cho mỗi Service.</p>
 <h2 id="6-trang-thai-socket-backlog-va-oc-ss">6. Trạng thái Socket, Backlog và đọc <code>ss</code></h2>
-<p>Trước khi ứng dụng nhận được kết nối TCP, nhân Linux quản lý hai hàng đợi (queue) cho mỗi listening socket:
-1. <strong>SYN Queue (incomplete connections):</strong> chứa các kết nối mới nhận gói <code>SYN</code> và đang chờ <code>ACK</code> cuối của 3-way handshake.
-2. <strong>Accept Queue (completed connections):</strong> chứa các kết nối đã hoàn tất 3-way handshake, đang xếp hàng chờ ứng dụng gọi hàm <code>accept()</code>. Độ dài tối đa bị giới hạn bởi <code>min(backlog_của_app, net.core.somaxconn)</code>.</p>
+<p>Trước khi ứng dụng nhận được kết nối TCP, nhân Linux quản lý hai hàng đợi (queue) cho mỗi listening socket:</p>
+<ol>
+<li><strong>SYN Queue (incomplete connections):</strong> chứa các kết nối mới nhận gói <code>SYN</code> và đang chờ <code>ACK</code> cuối của 3-way handshake.</li>
+<li><strong>Accept Queue (completed connections):</strong> chứa các kết nối đã hoàn tất 3-way handshake, đang xếp hàng chờ ứng dụng gọi hàm <code>accept()</code>. Độ dài tối đa bị giới hạn bởi <code>min(backlog_của_app, net.core.somaxconn)</code>.</li>
+</ol>
 <p>Nếu ứng dụng bận không gọi <code>accept()</code> kịp, Accept Queue đầy và nhân Linux sẽ đánh rơi gói hoặc trả <code>RST</code>, gây lỗi kết nối dù CPU chưa chắc 100%. Lệnh <code>ss</code> (thay thế <code>netstat</code>) giúp kiểm tra ngay:</p>
 <pre><code class="language-bash">ss -ltnp
 ss -tan state time-wait | wc -l
@@ -209,10 +221,12 @@ LISTEN  128     128     127.0.0.1:5432       0.0.0.0:*          users:((&quot;po
 
 482
 </code></pre>
-<p><strong>Đọc output:</strong>
-- Với socket trạng thái <code>LISTEN</code>, ý nghĩa của hai cột <code>Recv-Q</code> và <code>Send-Q</code> rất dễ nhầm: <strong><code>Send-Q</code> là sức chứa tối đa của Accept Queue</strong> (<code>511</code> cho nginx, <code>128</code> cho postgres), còn <strong><code>Recv-Q</code> là số kết nối đang xếp hàng chờ <code>accept()</code></strong>. Ở dòng postgres, <code>Recv-Q</code> = <code>128</code> bằng đúng <code>Send-Q</code> = <code>128</code>: Accept Queue đã đầy tràn!
-- Với kết nối đã thiết lập (<code>ESTABLISHED</code>), <code>Recv-Q</code> là số byte đã nhận nhưng app chưa <code>read()</code>, <code>Send-Q</code> là số byte đã gửi nhưng phía kia chưa <code>ACK</code>.
-- Lệnh thứ hai đếm số socket đang ở trạng thái <code>TIME-WAIT</code> (<code>482</code>). Quá nhiều <code>TIME-WAIT</code> (hàng chục nghìn) có thể làm cạn dải port nguồn tạm (<code>ip_local_port_range</code>, thường 28,232 port) khi gọi outbound ngắn liên tục.</p>
+<p><strong>Đọc output:</strong></p>
+<ul>
+<li>Với socket trạng thái <code>LISTEN</code>, ý nghĩa của hai cột <code>Recv-Q</code> và <code>Send-Q</code> rất dễ nhầm: <strong><code>Send-Q</code> là sức chứa tối đa của Accept Queue</strong> (<code>511</code> cho nginx, <code>128</code> cho postgres), còn <strong><code>Recv-Q</code> là số kết nối đang xếp hàng chờ <code>accept()</code></strong>. Ở dòng postgres, <code>Recv-Q</code> = <code>128</code> bằng đúng <code>Send-Q</code> = <code>128</code>: Accept Queue đã đầy tràn!</li>
+<li>Với kết nối đã thiết lập (<code>ESTABLISHED</code>), <code>Recv-Q</code> là số byte đã nhận nhưng app chưa <code>read()</code>, <code>Send-Q</code> là số byte đã gửi nhưng phía kia chưa <code>ACK</code>.</li>
+<li>Lệnh thứ hai đếm số socket đang ở trạng thái <code>TIME-WAIT</code> (<code>482</code>). Quá nhiều <code>TIME-WAIT</code> (hàng chục nghìn) có thể làm cạn dải port nguồn tạm (<code>ip_local_port_range</code>, thường 28,232 port) khi gọi outbound ngắn liên tục.</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Chạy <code>ss -ltn</code> trên máy Linux để xem mọi cổng TCP đang lắng nghe cùng kích thước backlog <code>Send-Q</code> mặc định của chúng.</p>
 <h2 id="7-oc-output-tcpdump-tung-dong-va-xu-ly-loi-mtu">7. Đọc output <code>tcpdump</code> từng dòng và xử lý lỗi MTU</h2>
 <p>Khi mọi công cụ cao cấp đều mù mờ, <strong><code>tcpdump</code></strong> cho bạn nhìn thẳng từng gói tin thực sự đi qua card mạng:</p>
@@ -226,12 +240,14 @@ LISTEN  128     128     127.0.0.1:5432       0.0.0.0:*          users:((&quot;po
 10:30:11.139800 eth0 In  IP 93.184.216.34.443 &gt; 10.0.1.15.54320: Flags [F.], seq 3400, ack 518, win 509, length 0
 10:30:11.139910 eth0 Out IP 10.0.1.15.54320 &gt; 93.184.216.34.443: Flags [R], seq 518, win 0, length 0
 </code></pre>
-<p><strong>Đọc output (ý nghĩa các cờ TCP trong <code>Flags [...]</code>):</strong>
-- <code>-nn</code>: không phân giải DNS và tên port (nhanh và rõ số IP/port).
-- <code>[S]</code> (<code>SYN</code>): mở kết nối. <code>[S.]</code> (<code>SYN-ACK</code>): phía kia đồng ý (dấu <code>.</code> đại diện cho <code>ACK</code>). <code>[.]</code> (<code>ACK</code>): hoàn tất 3-way handshake.
-- <code>[P.]</code> (<code>PSH-ACK</code>): đang đẩy dữ liệu ứng dụng (<code>length 517</code>, ví dụ TLS ClientHello).
-- <code>[F.]</code> (<code>FIN-ACK</code>): yêu cầu đóng kết nối êm ái.
-- <code>[R]</code> (<code>RST</code>): ngắt kết nối đột ngột (thường do cổng đóng, tiến trình chết hoặc tường lửa/LB cắt phiên).</p>
+<p><strong>Đọc output (ý nghĩa các cờ TCP trong <code>Flags [...]</code>):</strong></p>
+<ul>
+<li><code>-nn</code>: không phân giải DNS và tên port (nhanh và rõ số IP/port).</li>
+<li><code>[S]</code> (<code>SYN</code>): mở kết nối. <code>[S.]</code> (<code>SYN-ACK</code>): phía kia đồng ý (dấu <code>.</code> đại diện cho <code>ACK</code>). <code>[.]</code> (<code>ACK</code>): hoàn tất 3-way handshake.</li>
+<li><code>[P.]</code> (<code>PSH-ACK</code>): đang đẩy dữ liệu ứng dụng (<code>length 517</code>, ví dụ TLS ClientHello).</li>
+<li><code>[F.]</code> (<code>FIN-ACK</code>): yêu cầu đóng kết nối êm ái.</li>
+<li><code>[R]</code> (<code>RST</code>): ngắt kết nối đột ngột (thường do cổng đóng, tiến trình chết hoặc tường lửa/LB cắt phiên).</li>
+</ul>
 <h3 id="loi-mtu-va-phan-manh-goi-tin-fragmentation">Lỗi MTU và Phân mảnh gói tin (Fragmentation)</h3>
 <p><strong>MTU (Maximum Transmission Unit)</strong> là kích thước tối đa của một gói IP trên một liên kết (mặc định Ethernet là <strong>1500 byte</strong>). Trong mạng overlay (VXLAN, WireGuard, VPN), phần header bọc thêm tốn 50 đến 80 byte, khiến MTU hữu dụng giảm xuống còn khoảng <strong>1420 đến 1450 byte</strong>.</p>
 <p>Nếu ứng dụng gửi gói 1500 byte có bật cờ <code>DF</code> (Don't Fragment) qua đường hầm MTU 1450 mà tường lửa lại chặn gói phản hồi <code>ICMP Fragmentation Needed</code>, bạn sẽ gặp "hố đen PMTU" (Path MTU Black Hole): <strong><code>ping</code> nhỏ và SSH login vẫn chạy, nhưng tải trang lớn hoặc TLS handshake lại bị treo cứng</strong>.</p>
@@ -248,14 +264,16 @@ ping: local error: message too long, mtu=1450
 <h2 id="8-ebpf-o-muc-tong-quan-quan-sat-va-inh-tuyen-ngay-trong-nhan">8. eBPF ở mức tổng quan: Quan sát và định tuyến ngay trong nhân</h2>
 <p>Trước đây, muốn thêm tính năng mạng hiệu năng cao hoặc theo dõi sâu trong nhân Linux, bạn phải viết kernel module (rất dễ làm panic cả máy chủ). <strong>eBPF (extended Berkeley Packet Filter)</strong> cho phép chạy các chương trình nhỏ an toàn <strong>ngay bên trong nhân Linux</strong> mà không cần sửa mã nguồn nhân hay tải kernel module.</p>
 <p>Trước khi chạy, mọi chương trình eBPF đều phải đi qua <strong>eBPF Verifier</strong> để kiểm chứng: không có vòng lặp vô hạn, không truy cập bộ nhớ ngoài vùng cho phép, không làm treo nhân. Nhờ đó eBPF vừa nhanh như code nhân, vừa an toàn.</p>
-<p>Trong DevOps hiện đại, eBPF nổi bật ở hai mảng:
-1. <strong>Observability và Debug (bộ công cụ <code>bcc</code> và <code>bpftrace</code>):</strong> gắn vào các điểm móc của nhân (<code>kprobe</code>, <code>tracepoint</code>) với chi phí CPU cực thấp:
+<p>Trong DevOps hiện đại, eBPF nổi bật ở hai mảng:</p>
+<ol>
+<li><strong>Observability và Debug (bộ công cụ <code>bcc</code> và <code>bpftrace</code>):</strong> gắn vào các điểm móc của nhân (<code>kprobe</code>, <code>tracepoint</code>) với chi phí CPU cực thấp:
    ```bash
    # Theo dõi mọi kết nối TCP outbound mới theo thời gian thực (bcc)
    sudo tcpconnect
    # Output:
    # PID    COMM         IP SADDR            DADDR            DPORT
-   # 18422  curl         4  10.0.1.15        93.184.216.34    443</p>
+   # 18422  curl         4  10.0.1.15        93.184.216.34    443</li>
+</ol>
 <p># Theo dõi mọi tiến trình mới được chạy bằng execve() (bcc)
    sudo execsnoop
    <code>``

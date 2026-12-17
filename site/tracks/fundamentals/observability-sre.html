@@ -18,11 +18,13 @@
 <h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
 <p>Giám sát truyền thống (<strong>Monitoring</strong>) trả lời những câu hỏi bạn <strong>đã biết trước</strong> cần hỏi: "CPU có trên 80% không?", "Ổ đĩa có đầy không?". Nhưng trong hệ thống microservice hiện đại có hàng chục dịch vụ gọi qua lại, sự cố thường xảy ra theo những cách chưa từng thấy trước đây.</p>
 <p><strong>Observability (Khả năng quan sát)</strong> là khả năng hiểu được <strong>trạng thái bên trong</strong> của hệ thống chỉ bằng cách nhìn vào các tín hiệu phát ra bên ngoài (<strong>Metrics, Logs, Traces</strong>), giúp bạn điều tra cả những lỗi hoàn toàn mới. Đi cùng với nó là <strong>SRE (Site Reliability Engineering)</strong>, bộ kỷ luật kỹ thuật (khởi nguồn từ Google) dùng toán học và tự động hóa để cân bằng giữa <strong>tốc độ ra mắt tính năng mới</strong> và <strong>độ ổn định của dịch vụ</strong>.</p>
-<p>Hãy hình dung <strong>buồng lái máy bay</strong>:
-- <strong>Metrics</strong> là các đồng hồ đo tốc độ, độ cao và nhiệt độ động cơ (nhẹ, vẽ thành biểu đồ theo thời gian).
-- <strong>Logs</strong> là hộp đen ghi chi tiết từng sự kiện xảy ra theo từng dòng thời gian.
-- <strong>Traces</strong> là bản đồ hành trình theo dõi trọn vẹn một chuyến bay qua từng trạm kiểm soát không lưu.
-- <strong>SLO và Error Budget</strong> là quy định an toàn bay: khi có sự cố nhỏ vẫn còn trong ngưỡng cho phép, hãng tiếp tục khai thác bình thường; khi sắp chạm giới hạn an toàn, mọi chuyến bay thử nghiệm mới phải dừng lại để bảo dưỡng.</p>
+<p>Hãy hình dung <strong>buồng lái máy bay</strong>:</p>
+<ul>
+<li><strong>Metrics</strong> là các đồng hồ đo tốc độ, độ cao và nhiệt độ động cơ (nhẹ, vẽ thành biểu đồ theo thời gian).</li>
+<li><strong>Logs</strong> là hộp đen ghi chi tiết từng sự kiện xảy ra theo từng dòng thời gian.</li>
+<li><strong>Traces</strong> là bản đồ hành trình theo dõi trọn vẹn một chuyến bay qua từng trạm kiểm soát không lưu.</li>
+<li><strong>SLO và Error Budget</strong> là quy định an toàn bay: khi có sự cố nhỏ vẫn còn trong ngưỡng cho phép, hãng tiếp tục khai thác bình thường; khi sắp chạm giới hạn an toàn, mọi chuyến bay thử nghiệm mới phải dừng lại để bảo dưỡng.</li>
+</ul>
 <pre><code class="language-text">   User Request ---&gt; [API Gateway] ---&gt; [Auth Service] ---&gt; [Order Service] ---&gt; [Payment DB]
                           |                   |                   |                   |
                           +-------------------+-------------------+-------------------+
@@ -89,9 +91,11 @@
 <p><strong>OpenTelemetry (OTel)</strong> giải quyết triệt để vấn đề <strong>khóa nhà cung cấp (vendor lock-in)</strong> bằng một <strong>chuẩn mở trung lập (vendor-neutral standard)</strong> thống nhất cho cả <strong>metrics, logs và traces</strong>. Ứng dụng chỉ cần gắn OTel SDK một lần duy nhất và gửi dữ liệu theo chuẩn OTLP về <strong>OTel Collector</strong>; từ Collector bạn có thể cấu hình chuyển tiếp sang Prometheus/Grafana, Datadog hay Splunk mà không cần đụng vào code ứng dụng.</p>
 <h2 id="3-prometheus-co-che-pull-loai-metric-va-cardinality-explosion">3. Prometheus: Cơ chế Pull, Loại Metric và Cardinality Explosion</h2>
 <h3 id="co-che-hoat-ong-pull-vs-push">Cơ chế hoạt động (Pull vs Push)</h3>
-<p><strong>Prometheus</strong> là hệ thống lưu trữ cơ sở dữ liệu chuỗi thời gian (TSDB) chuẩn mực trong thế giới cloud-native và Kubernetes:
-- <strong>Mô hình Pull (mặc định)</strong>: đối với các dịch vụ chạy dài hạn (như Kubernetes Pods, API server, Node Exporter), Prometheus <strong>chủ động đi lấy (scrape)</strong> dữ liệu định kỳ (ví dụ mỗi 15 giây) bằng cách gửi HTTP GET tới endpoint <strong><code>/metrics</code></strong> của từng target. Cơ chế Pull giúp Prometheus biết ngay khi nào một target chết (không scrape được -&gt; metric <code>up == 0</code>) và không bị ứng dụng dội ngược làm quá tải.
-- <strong>Pushgateway (ngoại lệ)</strong>: chỉ dùng cho các <strong>batch job / CronJob chạy ngắn hạn</strong> rồi tắt trước khi Prometheus kịp scrape.</p>
+<p><strong>Prometheus</strong> là hệ thống lưu trữ cơ sở dữ liệu chuỗi thời gian (TSDB) chuẩn mực trong thế giới cloud-native và Kubernetes:</p>
+<ul>
+<li><strong>Mô hình Pull (mặc định)</strong>: đối với các dịch vụ chạy dài hạn (như Kubernetes Pods, API server, Node Exporter), Prometheus <strong>chủ động đi lấy (scrape)</strong> dữ liệu định kỳ (ví dụ mỗi 15 giây) bằng cách gửi HTTP GET tới endpoint <strong><code>/metrics</code></strong> của từng target. Cơ chế Pull giúp Prometheus biết ngay khi nào một target chết (không scrape được -&gt; metric <code>up == 0</code>) và không bị ứng dụng dội ngược làm quá tải.</li>
+<li><strong>Pushgateway (ngoại lệ)</strong>: chỉ dùng cho các <strong>batch job / CronJob chạy ngắn hạn</strong> rồi tắt trước khi Prometheus kịp scrape.</li>
+</ul>
 <h3 id="4-loai-metric-va-cach-tinh-percentile-trong-prometheus">4 loại Metric và cách tính Percentile trong Prometheus</h3>
 <ol>
 <li><strong>Counter</strong>: chỉ tăng (hoặc reset về 0 khi restart), ví dụ <code>http_requests_total</code>. Luôn dùng kèm hàm <code>rate()</code> hoặc <code>increase()</code> trong PromQL.</li>
@@ -121,11 +125,13 @@ histogram_quantile(
 <h2 id="4-ba-phuong-phap-chon-chi-so-four-golden-signals-red-va-use">4. Ba phương pháp chọn chỉ số: Four Golden Signals, RED và USE</h2>
 <p>Khi đứng trước một hệ thống mới, kỹ sư rất dễ bị ngợp vì có hàng nghìn chỉ số. Ba khung tư duy chuẩn giúp bạn biết chính xác cần vẽ gì lên dashboard:</p>
 <h3 id="1-four-golden-signals-sach-google-sre">1. Four Golden Signals (Sách Google SRE)</h3>
-<p>Áp dụng cho mọi dịch vụ hướng người dùng:
-1. <strong>Latency (Độ trễ)</strong>: thời gian xử lý một request (cần đo tách biệt giữa request thành công và request lỗi, vì lỗi 500 thường trả về rất nhanh nhưng không phải là tín hiệu tốt).
-2. <strong>Traffic (Lưu lượng)</strong>: nhu cầu đặt lên hệ thống, ví dụ số HTTP requests/giây (RPS) tại ingress hoặc số message/giây trong hàng đợi.
-3. <strong>Errors (Lỗi)</strong>: tỷ lệ request thất bại (ví dụ % HTTP 5xx, timeout, hoặc lỗi logic nghiệp vụ).
-4. <strong>Saturation (Độ bão hòa)</strong>: mức độ "đầy" của tài nguyên nút cổ chai <strong>trước khi lỗi bùng phát</strong>, ví dụ <strong>database connection pool đang dùng 95% giới hạn</strong>, hàng đợi CPU (run queue) dài, hoặc I/O đĩa chạm trần.</p>
+<p>Áp dụng cho mọi dịch vụ hướng người dùng:</p>
+<ol>
+<li><strong>Latency (Độ trễ)</strong>: thời gian xử lý một request (cần đo tách biệt giữa request thành công và request lỗi, vì lỗi 500 thường trả về rất nhanh nhưng không phải là tín hiệu tốt).</li>
+<li><strong>Traffic (Lưu lượng)</strong>: nhu cầu đặt lên hệ thống, ví dụ số HTTP requests/giây (RPS) tại ingress hoặc số message/giây trong hàng đợi.</li>
+<li><strong>Errors (Lỗi)</strong>: tỷ lệ request thất bại (ví dụ % HTTP 5xx, timeout, hoặc lỗi logic nghiệp vụ).</li>
+<li><strong>Saturation (Độ bão hòa)</strong>: mức độ "đầy" của tài nguyên nút cổ chai <strong>trước khi lỗi bùng phát</strong>, ví dụ <strong>database connection pool đang dùng 95% giới hạn</strong>, hàng đợi CPU (run queue) dài, hoặc I/O đĩa chạm trần.</li>
+</ol>
 <h3 id="2-phuong-phap-red-va-phuong-phap-use">2. Phương pháp RED và Phương pháp USE</h3>
 <div class="fx-table"><table>
 <thead>
@@ -152,9 +158,11 @@ histogram_quantile(
 </tbody>
 </table></div>
 <h3 id="vi-sao-phai-theo-doi-p95-p99-thay-vi-chi-xem-trung-binh-averagemean">Vì sao phải theo dõi <code>p95</code> / <code>p99</code> thay vì chỉ xem Trung bình (Average/Mean)?</h3>
-<p>Giá trị trung bình (mean) <strong>che giấu hoàn toàn phần đuôi chậm (tail latency)</strong>. Giả sử 99 request phản hồi trong <code>20ms</code> và 1 request bị treo <code>5,000ms</code> (5 giây):
-- Trung bình (Mean) = <code>(99 * 20 + 5000) / 100 = 69.8ms</code> -&gt; nhìn biểu đồ tưởng hệ thống cực nhanh!
-- <strong><code>p99</code></strong> = <code>5,000ms</code> -&gt; phơi bày đúng trải nghiệm tệ hại của 1% request chậm nhất (và trên thực tế, 1% người dùng bị chậm thường lại là nhóm khách hàng có giỏ hàng lớn nhất hoặc gọi nhiều API nhất).</p>
+<p>Giá trị trung bình (mean) <strong>che giấu hoàn toàn phần đuôi chậm (tail latency)</strong>. Giả sử 99 request phản hồi trong <code>20ms</code> và 1 request bị treo <code>5,000ms</code> (5 giây):</p>
+<ul>
+<li>Trung bình (Mean) = <code>(99 * 20 + 5000) / 100 = 69.8ms</code> -&gt; nhìn biểu đồ tưởng hệ thống cực nhanh!</li>
+<li><strong><code>p99</code></strong> = <code>5,000ms</code> -&gt; phơi bày đúng trải nghiệm tệ hại của 1% request chậm nhất (và trên thực tế, 1% người dùng bị chậm thường lại là nhóm khách hàng có giỏ hàng lớn nhất hoặc gọi nhiều API nhất).</li>
+</ul>
 <h2 id="5-sli-slo-sla-error-budget-va-bang-tinh-so-chin">5. SLI, SLO, SLA, Error Budget và Bảng tính "Số chín"</h2>
 <h3 id="phan-biet-sli-slo-va-sla">Phân biệt SLI, SLO và SLA</h3>
 <div class="fx-table"><table>
@@ -185,9 +193,11 @@ histogram_quantile(
 </table></div>
 <h3 id="error-budget-ngan-sach-loi">Error Budget (Ngân sách lỗi)</h3>
 <p><strong>Error Budget = <code>100% - SLO</code></strong>. Với SLO khả dụng là <code>99.9%</code> mỗi tháng, ngân sách lỗi của bạn là <strong><code>0.1%</code></strong> (tương đương ~43 phút downtime hoặc 1,000 request lỗi trên mỗi 1 triệu request).</p>
-<p>Error Budget giải quyết xung đột kinh điển giữa team Product (muốn ra tính năng nhanh) và team Ops (muốn ổn định, không muốn thay đổi):
-- <strong>Khi vẫn còn Error Budget</strong>: đội ngũ thoải mái phát hành tính năng mới, thử nghiệm, chấp nhận rủi ro có kiểm soát.
-- <strong>Khi Error Budget chạm mức 0</strong>: tạm dừng hoặc giảm tốc các đợt phát hành tính năng rủi ro, dồn toàn bộ năng lực kỹ thuật sang cải thiện độ tin cậy (sửa lỗi gốc, thêm test, cải thiện failover) cho đến khi ngân sách hồi phục.</p>
+<p>Error Budget giải quyết xung đột kinh điển giữa team Product (muốn ra tính năng nhanh) và team Ops (muốn ổn định, không muốn thay đổi):</p>
+<ul>
+<li><strong>Khi vẫn còn Error Budget</strong>: đội ngũ thoải mái phát hành tính năng mới, thử nghiệm, chấp nhận rủi ro có kiểm soát.</li>
+<li><strong>Khi Error Budget chạm mức 0</strong>: tạm dừng hoặc giảm tốc các đợt phát hành tính năng rủi ro, dồn toàn bộ năng lực kỹ thuật sang cải thiện độ tin cậy (sửa lỗi gốc, thêm test, cải thiện failover) cho đến khi ngân sách hồi phục.</li>
+</ul>
 <h3 id="bang-tinh-thoi-gian-downtime-cho-phep-nines-table">Bảng tính thời gian Downtime cho phép ("Nines" Table)</h3>
 <p>Một tháng 30 ngày có <code>30 * 24 * 60 = 43,200 phút</code> (<code>2,592,000 giây</code>). Một năm 365 ngày có <code>525,600 phút</code>.</p>
 <div class="fx-table"><table>
@@ -255,17 +265,21 @@ histogram_quantile(
 <h2 id="6-canh-bao-thong-minh-burn-rate-chong-alert-fatigue-toil-va-su-co">6. Cảnh báo thông minh (Burn-Rate), Chống Alert Fatigue, Toil và Sự cố</h2>
 <h3 id="multi-window-multi-burn-rate-alerting">Multi-Window, Multi-Burn-Rate Alerting</h3>
 <p>Nếu bạn đặt cảnh báo đánh thức kỹ sư trực (page) mỗi khi tỷ lệ lỗi nhảy lên trong 1 phút, kỹ sư sẽ bị gọi dậy liên tục giữa đêm vì các đợt nhiễu thoáng qua (một pod restart, một cú giật mạng ngắn).</p>
-<p>Giải pháp của SRE là <strong>Multi-Window, Multi-Burn-Rate Alerting</strong>:
-- <strong>Burn rate (tốc độ đốt ngân sách lỗi)</strong>: burn rate = <code>1</code> nghĩa là bạn đang tiêu hết đúng 100% error budget trong 30 ngày. Burn rate = <code>14.4</code> nghĩa là ở tốc độ lỗi hiện tại, bạn sẽ đốt cháy <strong>2% ngân sách tháng chỉ trong 1 giờ</strong> (hết sạch cả tháng trong ~2 ngày).
-- <strong>Kết hợp cửa sổ dài và cửa sổ ngắn</strong> (ví dụ cửa sổ dài <strong>1 giờ</strong> và cửa sổ ngắn <strong>5 phút</strong> cùng vượt ngưỡng burn rate <code>14.4</code>):
-  - Cửa sổ dài đảm bảo lỗi đủ lớn để thực sự đe dọa SLO (bỏ qua nhiễu 1 phút).
-  - Cửa sổ ngắn đảm bảo sự cố <strong>vẫn đang tiếp diễn ngay lúc này</strong> (tránh gửi cảnh báo khi sự cố đã tự hết từ 30 phút trước).</p>
+<p>Giải pháp của SRE là <strong>Multi-Window, Multi-Burn-Rate Alerting</strong>:</p>
+<ul>
+<li><strong>Burn rate (tốc độ đốt ngân sách lỗi)</strong>: burn rate = <code>1</code> nghĩa là bạn đang tiêu hết đúng 100% error budget trong 30 ngày. Burn rate = <code>14.4</code> nghĩa là ở tốc độ lỗi hiện tại, bạn sẽ đốt cháy <strong>2% ngân sách tháng chỉ trong 1 giờ</strong> (hết sạch cả tháng trong ~2 ngày).</li>
+<li><strong>Kết hợp cửa sổ dài và cửa sổ ngắn</strong> (ví dụ cửa sổ dài <strong>1 giờ</strong> và cửa sổ ngắn <strong>5 phút</strong> cùng vượt ngưỡng burn rate <code>14.4</code>):</li>
+<li>Cửa sổ dài đảm bảo lỗi đủ lớn để thực sự đe dọa SLO (bỏ qua nhiễu 1 phút).</li>
+<li>Cửa sổ ngắn đảm bảo sự cố <strong>vẫn đang tiếp diễn ngay lúc này</strong> (tránh gửi cảnh báo khi sự cố đã tự hết từ 30 phút trước).</li>
+</ul>
 <h3 id="chong-kiet-suc-canh-bao-alert-fatigue">Chống kiệt sức cảnh báo (Alert Fatigue)</h3>
-<p>Để kỹ sư on-call không bị chai lì và bỏ sót sự cố thật, hãy tuân thủ 4 nguyên tắc:
-1. <strong>Chỉ page cho triệu chứng ảnh hưởng người dùng / đe dọa SLO</strong> và <strong>có thể hành động được (actionable)</strong> (thay vì page vì một máy chủ có CPU chạm 75% nhưng độ trễ API vẫn bình thường).
-2. <strong>Định kỳ dọn dẹp hoặc chuyển các cảnh báo nhiễu sang ticket</strong> xử lý trong giờ hành chính (tuyệt đối không tắt kênh cảnh báo vào ban đêm).
-3. <strong>Mọi cảnh báo page đều phải đính kèm Runbook</strong> (tài liệu hướng dẫn từng bước kiểm tra, giảm nhẹ và leo thang sự cố).
-4. Đo lường số lần page mỗi ca trực (mục tiêu lý tưởng dưới 2 lần/ca) để liên tục tối ưu.</p>
+<p>Để kỹ sư on-call không bị chai lì và bỏ sót sự cố thật, hãy tuân thủ 4 nguyên tắc:</p>
+<ol>
+<li><strong>Chỉ page cho triệu chứng ảnh hưởng người dùng / đe dọa SLO</strong> và <strong>có thể hành động được (actionable)</strong> (thay vì page vì một máy chủ có CPU chạm 75% nhưng độ trễ API vẫn bình thường).</li>
+<li><strong>Định kỳ dọn dẹp hoặc chuyển các cảnh báo nhiễu sang ticket</strong> xử lý trong giờ hành chính (tuyệt đối không tắt kênh cảnh báo vào ban đêm).</li>
+<li><strong>Mọi cảnh báo page đều phải đính kèm Runbook</strong> (tài liệu hướng dẫn từng bước kiểm tra, giảm nhẹ và leo thang sự cố).</li>
+<li>Đo lường số lần page mỗi ca trực (mục tiêu lý tưởng dưới 2 lần/ca) để liên tục tối ưu.</li>
+</ol>
 <h3 id="quan-ly-su-co-mttd-mttr-toil-va-blameless-postmortem">Quản lý sự cố: MTTD, MTTR, Toil và Blameless Postmortem</h3>
 <ul>
 <li><strong>MTTD (Mean Time to Detect)</strong>: thời gian trung bình từ lúc sự cố bắt đầu xảy ra đến khi đội ngũ phát hiện ra. Giảm MTTD bằng cảnh báo theo triệu chứng/SLO và giám sát tốt.</li>

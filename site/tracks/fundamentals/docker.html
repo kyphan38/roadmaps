@@ -134,9 +134,11 @@ $ docker run myapi --port 9090
 </code></pre>
 <p>Đọc output: tham số <code>--port 9090</code> thay thế <code>CMD</code> và được nối vào sau <code>ENTRYPOINT</code>, không bị bỏ qua.</p>
 <h3 id="exec-form-va-shell-form-bai-toan-pid-1-va-sigterm">Exec Form và Shell Form (Bài toán <code>PID 1</code> và <code>SIGTERM</code>)</h3>
-<p>Mọi chỉ thị <code>CMD</code> và <code>ENTRYPOINT</code> có hai cách viết:
-- <strong>Exec form (khuyến nghị)</strong>: <code>CMD ["app", "--serve"]</code> (mảng JSON). Ứng dụng chạy <strong>trực tiếp làm <code>PID 1</code></strong>.
-- <strong>Shell form (tránh dùng cho lệnh chính)</strong>: <code>CMD app --serve</code>. Docker tự động bọc nó thành <code>/bin/sh -c "app --serve"</code>, khiến <strong><code>/bin/sh</code> trở thành <code>PID 1</code></strong> còn ứng dụng chỉ là tiến trình con.</p>
+<p>Mọi chỉ thị <code>CMD</code> và <code>ENTRYPOINT</code> có hai cách viết:</p>
+<ul>
+<li><strong>Exec form (khuyến nghị)</strong>: <code>CMD ["app", "--serve"]</code> (mảng JSON). Ứng dụng chạy <strong>trực tiếp làm <code>PID 1</code></strong>.</li>
+<li><strong>Shell form (tránh dùng cho lệnh chính)</strong>: <code>CMD app --serve</code>. Docker tự động bọc nó thành <code>/bin/sh -c "app --serve"</code>, khiến <strong><code>/bin/sh</code> trở thành <code>PID 1</code></strong> còn ứng dụng chỉ là tiến trình con.</li>
+</ul>
 <p>Tại sao điều này quan trọng? Khi chạy <code>docker stop</code> hoặc khi Kubernetes xóa Pod, hệ thống gửi tín hiệu <strong><code>SIGTERM</code></strong> tới <strong><code>PID 1</code></strong> để ứng dụng đóng kết nối êm ái. Shell <code>/bin/sh</code> mặc định <strong>không chuyển tiếp <code>SIGTERM</code></strong> xuống tiến trình con. Kết quả là ứng dụng không biết mình cần dừng, treo cho tới khi hết thời gian chờ (10 giây ở Docker, 30 giây ở Kubernetes) rồi bị ép chết đột ngột bằng <code>SIGKILL</code>, dễ gây lỗi request đang xử lý dở. (Lưu ý nhỏ: shell form tự thay thế biến môi trường như <code>$PORT</code>, còn exec form thì không.)</p>
 <h3 id="copy-vs-add-va-expose"><code>COPY</code> vs <code>ADD</code> và <code>EXPOSE</code></h3>
 <ul>
@@ -175,9 +177,11 @@ CMD [&quot;--addr&quot;, &quot;:8080&quot;]
 <li><strong><code>docker stop &lt;container&gt;</code></strong>: gửi tín hiệu <strong><code>SIGTERM</code></strong> trước (hoặc tín hiệu khai báo trong <code>STOPSIGNAL</code>) để ứng dụng dọn dẹp và đóng kết nối gọn gàng. Nếu sau thời gian chờ mặc định là <strong>10 giây</strong> (đổi được bằng cờ <code>-t</code>) container vẫn chưa thoát, Docker gửi tiếp <strong><code>SIGKILL</code></strong> để chấm dứt ngay lập tức.</li>
 <li><strong><code>docker kill &lt;container&gt;</code></strong>: gửi ngay <strong><code>SIGKILL</code></strong> mà không có thời gian chờ.</li>
 </ul>
-<p>Để mở một shell tương tác bên trong container <strong>đang chạy</strong> phục vụ việc kiểm tra, dùng <strong><code>docker exec -it &lt;container&gt; sh</code></strong>:
-- <code>-i</code> (<code>--interactive</code>): giữ luồng đầu vào chuẩn (<code>stdin</code>) mở.
-- <code>-t</code> (<code>--tty</code>): cấp một terminal ảo.</p>
+<p>Để mở một shell tương tác bên trong container <strong>đang chạy</strong> phục vụ việc kiểm tra, dùng <strong><code>docker exec -it &lt;container&gt; sh</code></strong>:</p>
+<ul>
+<li><code>-i</code> (<code>--interactive</code>): giữ luồng đầu vào chuẩn (<code>stdin</code>) mở.</li>
+<li><code>-t</code> (<code>--tty</code>): cấp một terminal ảo.</li>
+</ul>
 <p>Chú ý phân biệt <code>docker exec</code> (chạy thêm một tiến trình trong container đang chạy) với <code>docker run</code> (tạo một container hoàn toàn mới từ image). Nếu image tối giản như <code>distroless</code> không cài sẵn <code>/bin/sh</code>, <code>docker exec ... sh</code> sẽ báo lỗi không tìm thấy file; khi đó cần debug bằng <code>kubectl debug</code> (ephemeral container) hoặc gắn container phụ có công cụ mạng vào cùng namespace.</p>
 <pre><code class="language-bash"># Chạy nền, mở cổng 8080 của host vào cổng 80 của container
 $ docker run -d --name api -p 8080:80 nginx:1.27-alpine
@@ -264,9 +268,11 @@ Address:   172.18.0.2
 <p>Đọc output: Docker nhúng DNS cục bộ tại <code>127.0.0.11</code> bên trong mạng <code>app-net</code>, tự động phân giải tên container <code>db</code> thành IP nội bộ <code>172.18.0.2</code>.</p>
 <h3 id="docker-compose-va-cam-bay-depends_on">Docker Compose và Cạm bẫy <code>depends_on</code></h3>
 <p><strong>Docker Compose</strong> cho phép định nghĩa và chạy đồng thời nhiều container trong một tệp <code>compose.yaml</code>. Mặc định Compose tự tạo một <strong>user-defined bridge network</strong> cho project nên các service gọi nhau bằng tên service (không phải qua <code>localhost</code>).</p>
-<p>Một hiểu nhầm cực kỳ phổ biến là viết <code>depends_on: [db]</code> rồi tưởng rằng service <code>api</code> sẽ chờ database khởi động xong hoàn toàn mới chạy. Thực tế:
-- Mặc định <code>depends_on: [db]</code> <strong>chỉ đảm bảo thứ tự start container</strong> (<code>db</code> được khởi chạy trước <code>api</code>), hoàn toàn <strong>không chờ</strong> tiến trình PostgreSQL bên trong sẵn sàng nhận kết nối, và cũng không tự khởi động lại <code>api</code> khi <code>db</code> restart.
-- Để chờ database thực sự sẵn sàng, cần khai báo <strong><code>healthcheck</code></strong> cho <code>db</code> và dùng <strong><code>condition: service_healthy</code></strong>. Dù vậy, mã nguồn ứng dụng vẫn luôn nên có cơ chế tự thử lại kết nối (retry).</p>
+<p>Một hiểu nhầm cực kỳ phổ biến là viết <code>depends_on: [db]</code> rồi tưởng rằng service <code>api</code> sẽ chờ database khởi động xong hoàn toàn mới chạy. Thực tế:</p>
+<ul>
+<li>Mặc định <code>depends_on: [db]</code> <strong>chỉ đảm bảo thứ tự start container</strong> (<code>db</code> được khởi chạy trước <code>api</code>), hoàn toàn <strong>không chờ</strong> tiến trình PostgreSQL bên trong sẵn sàng nhận kết nối, và cũng không tự khởi động lại <code>api</code> khi <code>db</code> restart.</li>
+<li>Để chờ database thực sự sẵn sàng, cần khai báo <strong><code>healthcheck</code></strong> cho <code>db</code> và dùng <strong><code>condition: service_healthy</code></strong>. Dù vậy, mã nguồn ứng dụng vẫn luôn nên có cơ chế tự thử lại kết nối (retry).</li>
+</ul>
 <pre><code class="language-yaml">services:
   db:
     image: postgres:16-alpine

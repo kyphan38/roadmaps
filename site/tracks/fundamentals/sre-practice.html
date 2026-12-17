@@ -40,9 +40,11 @@
 <p>Nhắc nhanh: <strong>SLI</strong> (Service Level Indicator) là thước đo trải nghiệm người dùng (tỷ lệ request không phải 5xx, hoặc tỷ lệ request dưới 200ms). <strong>SLO</strong> (Service Level Objective) là mục tiêu nội bộ cho SLI trong một cửa sổ thời gian (ví dụ 30 ngày). <strong>SLA</strong> (Service Level Agreement) là cam kết hợp đồng với khách hàng, luôn có ngưỡng thấp hơn SLO để tạo vùng đệm xử lý.</p>
 <h3 id="tinh-toan-error-budget-cu-the">Tính toán Error Budget cụ thể</h3>
 <p><strong>Error Budget</strong> (ngân sách lỗi) bằng <code>100% - SLO</code>.</p>
-<p>Xét cửa sổ <strong>30 ngày</strong> (<code>30 * 24 * 60 = 43,200 phút</code>):
-- <strong>SLO 99.9%:</strong> Error Budget là <code>0.1%</code> -&gt; tối đa <code>43.2 phút</code> downtime (43 phút 12 giây).
-- <strong>SLO 99.99%:</strong> Error Budget là <code>0.01%</code> -&gt; tối đa <code>4.32 phút</code> downtime (4 phút 19 giây).</p>
+<p>Xét cửa sổ <strong>30 ngày</strong> (<code>30 * 24 * 60 = 43,200 phút</code>):</p>
+<ul>
+<li><strong>SLO 99.9%:</strong> Error Budget là <code>0.1%</code> -&gt; tối đa <code>43.2 phút</code> downtime (43 phút 12 giây).</li>
+<li><strong>SLO 99.99%:</strong> Error Budget là <code>0.01%</code> -&gt; tối đa <code>4.32 phút</code> downtime (4 phút 19 giây).</li>
+</ul>
 <p>Với dịch vụ web, nên đo SLI theo <strong>request-based</strong> thay vì <strong>time-based</strong> vì 1 phút lỗi lúc cao điểm ảnh hưởng nhiều người hơn 1 phút lúc 3 giờ sáng. Nếu API có 10,000,000 request trong 30 ngày và SLO 99.9%, Error Budget là <code>10,000</code> request lỗi.</p>
 <pre><code class="language-python">python3 - &lt;&lt;'EOF'
 total_min = 30 * 24 * 60
@@ -61,17 +63,21 @@ SLO  99.99% | Downtime:   4.32 min | Bad reqs:   1000
 </code></pre>
 <p><strong>Đọc output:</strong> Thêm một "số 9" làm ngân sách lỗi giảm 10 lần. Ở mức 99.99% (4.32 phút/tháng), con người không kịp thức dậy debug và rollback bằng tay; bắt buộc phải có tự động failover hoặc auto-rollback.</p>
 <h3 id="error-budget-policy-khi-ngan-sach-can">Error Budget Policy khi ngân sách cạn</h3>
-<p>Error Budget chỉ có tác dụng khi đi kèm <strong>Error Budget Policy</strong> được thống nhất trước giữa Product, Dev và SRE:
-- <strong>Còn &gt; 50%:</strong> Tự do release tính năng mới bình thường.
-- <strong>Còn 10% đến 50%:</strong> Giảm tốc, chạy canary kỹ hơn và review chặt thay đổi cấu hình.
-- <strong>Cạn 0%:</strong> Tạm dừng (freeze) release tính năng mới, chỉ cho phép vá bảo mật P0 và bản sửa tăng độ tin cậy; viết postmortem cho sự cố tiêu quá 20% ngân sách.</p>
+<p>Error Budget chỉ có tác dụng khi đi kèm <strong>Error Budget Policy</strong> được thống nhất trước giữa Product, Dev và SRE:</p>
+<ul>
+<li><strong>Còn &gt; 50%:</strong> Tự do release tính năng mới bình thường.</li>
+<li><strong>Còn 10% đến 50%:</strong> Giảm tốc, chạy canary kỹ hơn và review chặt thay đổi cấu hình.</li>
+<li><strong>Cạn 0%:</strong> Tạm dừng (freeze) release tính năng mới, chỉ cho phép vá bảo mật P0 và bản sửa tăng độ tin cậy; viết postmortem cho sự cố tiêu quá 20% ngân sách.</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Chạy đoạn Python trên với <code>total_req = 259_200_000</code> (100 RPS trong 30 ngày) và tính xem một sự cố kéo dài 3 phút với 20% lỗi đốt bao nhiêu phần trăm ngân sách của SLO 99.9%. Kết quả mong đợi: <code>3,600 / 259,200 = 1.39%</code> ngân sách.</p>
 <hr />
 <h2 id="3-burn-rate-alerting-trieu-chung-thay-vi-nguyen-nhan">3. Burn Rate Alerting: Triệu chứng thay vì Nguyên nhân</h2>
 <p>Cảnh báo theo <strong>nguyên nhân (cause-based)</strong> như <code>CPU &gt; 80%</code> hay <code>1 pod restart</code> thường đánh thức người trực khi người dùng không hề bị ảnh hưởng, gây <strong>alert fatigue</strong> (mệt mỏi vì cảnh báo giả). SRE cảnh báo theo <strong>triệu chứng (symptom-based)</strong>: chỉ gọi người (page) khi trải nghiệm người dùng xấu đi hoặc Error Budget đang cháy quá nhanh.</p>
-<p><strong>Burn rate</strong> là tỷ lệ giữa tốc độ lỗi hiện tại và tốc độ lỗi cho phép bởi SLO. Với SLO 99.9% (cho phép <code>0.001</code> lỗi):
-- Burn rate = <strong>1x</strong> (<code>0.1%</code> lỗi): đốt hết 100% ngân sách trong đúng 30 ngày (720 giờ).
-- Burn rate = <strong>14.4x</strong> (<code>1.44%</code> lỗi): đốt hết ngân sách trong <code>720 / 14.4 = 50 giờ</code>, tức mất <strong>2% ngân sách chỉ trong 1 giờ</strong>.</p>
+<p><strong>Burn rate</strong> là tỷ lệ giữa tốc độ lỗi hiện tại và tốc độ lỗi cho phép bởi SLO. Với SLO 99.9% (cho phép <code>0.001</code> lỗi):</p>
+<ul>
+<li>Burn rate = <strong>1x</strong> (<code>0.1%</code> lỗi): đốt hết 100% ngân sách trong đúng 30 ngày (720 giờ).</li>
+<li>Burn rate = <strong>14.4x</strong> (<code>1.44%</code> lỗi): đốt hết ngân sách trong <code>720 / 14.4 = 50 giờ</code>, tức mất <strong>2% ngân sách chỉ trong 1 giờ</strong>.</li>
+</ul>
 <p>Để tránh báo giả do nhiễu ngắn và tắt cảnh báo nhanh sau khi sửa xong, sách Google SRE Workbook khuyến nghị <strong>Multi-Window, Multi-Burn-Rate</strong>: yêu cầu cả cửa sổ dài VÀ cửa sổ ngắn (bằng 1/12 cửa sổ dài) cùng vượt ngưỡng.</p>
 <div class="fx-table"><table>
 <thead>
@@ -156,11 +162,13 @@ END {printf &quot;Total: %.1fh | Toil: %.1fh (%.1f%%)\n&quot;, total, toil, (toi
 </code></pre>
 <p><strong>Đọc output:</strong> Tỷ lệ toil tuần này là 25%, đạt ngưỡng an toàn dưới 50%. Nếu vượt 50% nhiều tuần liên tiếp, cần ngừng nhận thêm dịch vụ mới để tập trung tự động hóa.</p>
 <h3 id="suc-khoe-on-call">Sức khỏe On-Call</h3>
-<p>Để tránh kiệt sức (burnout) khi trực 24/7, cần theo dõi các chỉ số sau:
-- <strong>Pages per shift:</strong> Mục tiêu tối đa 2 sự cố cần xử lý mỗi ca 12 giờ.
-- <strong>Actionability:</strong> Mọi page phải có <strong>runbook</strong> (sổ tay xử lý) và đòi hỏi thao tác con người. Cảnh báo chỉ bấm Acknowledge rồi ngủ tiếp phải bị xóa hoặc hạ thành ticket.
-- <strong>Rotation size:</strong> Vòng trực bền vững nên có tối thiểu 6 đến 8 kỹ sư, kèm người trực phụ (secondary) và lịch trực bóng (shadow) cho thành viên mới.
-- <strong>Handoff:</strong> Cuối ca trực, bàn giao rõ các cảnh báo nhiễu và sự cố đang mở cho người tiếp theo.</p>
+<p>Để tránh kiệt sức (burnout) khi trực 24/7, cần theo dõi các chỉ số sau:</p>
+<ul>
+<li><strong>Pages per shift:</strong> Mục tiêu tối đa 2 sự cố cần xử lý mỗi ca 12 giờ.</li>
+<li><strong>Actionability:</strong> Mọi page phải có <strong>runbook</strong> (sổ tay xử lý) và đòi hỏi thao tác con người. Cảnh báo chỉ bấm Acknowledge rồi ngủ tiếp phải bị xóa hoặc hạ thành ticket.</li>
+<li><strong>Rotation size:</strong> Vòng trực bền vững nên có tối thiểu 6 đến 8 kỹ sư, kèm người trực phụ (secondary) và lịch trực bóng (shadow) cho thành viên mới.</li>
+<li><strong>Handoff:</strong> Cuối ca trực, bàn giao rõ các cảnh báo nhiễu và sự cố đang mở cho người tiếp theo.</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Chạy lệnh <code>awk</code> ở trên với dữ liệu mô phỏng tuần làm việc của bạn để xem tỷ lệ toil, sau đó dọn file bằng <code>rm /tmp/weekly_work.csv</code>.</p>
 <hr />
 <h2 id="5-van-hanh-su-co-vai-tro-severity-va-timeline">5. Vận hành Sự cố: Vai trò, Severity và Timeline</h2>
@@ -267,10 +275,12 @@ cấp lại chứng chỉ qua cert-manager.
 <h2 id="7-capacity-planning-va-truc-giac-hang-oi">7. Capacity Planning và Trực giác Hàng đợi</h2>
 <p><strong>Capacity Planning</strong> đảm bảo hạ tầng đủ sức gánh tải tương lai mà vẫn đạt SLO.</p>
 <h3 id="inh-luat-little-littles-law">Định luật Little (Little's Law)</h3>
-<p>Trong hệ thống ổn định: <code>L = lambda * W</code>
-- <code>L</code>: Số request đang xử lý đồng thời (concurrency).
-- <code>lambda</code>: Tốc độ request đến (RPS).
-- <code>W</code>: Độ trễ trung bình mỗi request (giây).</p>
+<p>Trong hệ thống ổn định: <code>L = lambda * W</code></p>
+<ul>
+<li><code>L</code>: Số request đang xử lý đồng thời (concurrency).</li>
+<li><code>lambda</code>: Tốc độ request đến (RPS).</li>
+<li><code>W</code>: Độ trễ trung bình mỗi request (giây).</li>
+</ul>
 <p><strong>Ví dụ:</strong> API nhận <strong>500 RPS</strong>, độ trễ trung bình <strong>40ms</strong> (<code>0.04s</code>) -&gt; <code>L = 500 * 0.04 = 20</code> request đồng thời. Nếu database chậm lên <strong>400ms</strong> (<code>0.4s</code>), dù RPS không đổi, <code>L</code> nhảy vọt lên <strong>200</strong>. Nếu connection pool chỉ có 100 slot, hệ thống lập tức nghẽn và trả lỗi 503.</p>
 <h3 id="tai-sao-o-tre-bung-no-gan-100-utilization">Tại sao độ trễ bùng nổ gần 100% Utilization?</h3>
 <p>Trong hàng đợi M/M/1 với mức sử dụng tài nguyên <code>rho</code> (utilization từ <code>0</code> đến <code>1</code>), tổng thời gian đáp ứng tỷ lệ thuận với <code>1 / (1 - rho)</code>. Với thời gian xử lý gốc khi rảnh là <strong>10ms</strong>:</p>
@@ -341,10 +351,12 @@ Util 99% -&gt; wait:  990.0 ms | total:  1000.0 ms
 <p><strong>Thử ở nhà:</strong> Tính <code>L</code> cho dịch vụ 1,200 RPS với độ trễ trung bình 50ms (<code>0.05s</code>). Kết quả mong đợi: <code>L = 60</code> đồng thời; để giữ utilization quanh 60% cần năng lực khoảng 100 worker/slot.</p>
 <hr />
 <h2 id="8-release-safety-chaos-engineering-va-game-days">8. Release Safety, Chaos Engineering và Game Days</h2>
-<p>Phần lớn sự cố production xuất phát từ thay đổi mới. SRE giảm rủi ro bằng 3 kỹ thuật phát hành:
-- <strong>Canary Deployment:</strong> Đưa bản mới ra 1% đến 5% traffic, tự động so sánh 5xx và p99 giữa canary và baseline trước khi mở rộng.
-- <strong>Feature Flags:</strong> Tách <strong>deploy</strong> (đẩy code) khỏi <strong>release</strong> (bật tính năng), giúp tắt tính năng lỗi trong vài giây không cần redeploy.
-- <strong>Rollback First:</strong> Luôn giữ khả năng quay về bản N-1 an toàn (ví dụ migration database tương thích ngược theo 2 pha).</p>
+<p>Phần lớn sự cố production xuất phát từ thay đổi mới. SRE giảm rủi ro bằng 3 kỹ thuật phát hành:</p>
+<ul>
+<li><strong>Canary Deployment:</strong> Đưa bản mới ra 1% đến 5% traffic, tự động so sánh 5xx và p99 giữa canary và baseline trước khi mở rộng.</li>
+<li><strong>Feature Flags:</strong> Tách <strong>deploy</strong> (đẩy code) khỏi <strong>release</strong> (bật tính năng), giúp tắt tính năng lỗi trong vài giây không cần redeploy.</li>
+<li><strong>Rollback First:</strong> Luôn giữ khả năng quay về bản N-1 an toàn (ví dụ migration database tương thích ngược theo 2 pha).</li>
+</ul>
 <h3 id="chaos-engineering-va-game-days">Chaos Engineering và Game Days</h3>
 <p><strong>Chaos Engineering</strong> chủ động tạo lỗi có kiểm soát theo 4 bước: (1) đo steady state, (2) đặt giả thuyết, (3) tiêm lỗi với <strong>blast radius</strong> nhỏ nhất (staging trước, hoặc 1% traffic), (4) kiểm chứng và vá điểm yếu. <strong>Game Day</strong> là buổi diễn tập sự cố thực tế (1 đến 2 giờ) để đội ngũ tập phân vai IC/Ops/Comms và kiểm tra runbook.</p>
 <pre><code class="language-bash">kubectl get pods -n demo-app -l app=web

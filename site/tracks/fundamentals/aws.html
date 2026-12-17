@@ -17,11 +17,13 @@
     <article class="fx-article">
 <h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
 <p><strong>AWS (Amazon Web Services)</strong> là nền tảng điện toán đám mây cho phép bạn thuê hạ tầng (mạng, máy ảo, lưu trữ, cơ sở dữ liệu, Kubernetes) theo nhu cầu qua API thay vì mua máy chủ vật lý đặt tại phòng máy. Với kỹ sư DevOps, học AWS không phải là học thuộc lòng hàng trăm dịch vụ, mà là nắm chắc <strong>bảy mảnh ghép cốt lõi</strong>: Danh tính &amp; Phân quyền (<strong>IAM</strong>), Mạng (<strong>VPC</strong>), Cân bằng tải &amp; DNS (<strong>ELB</strong>, <strong>Route 53</strong>, <strong>CloudFront</strong>), Lưu trữ (<strong>S3</strong>, <strong>EBS</strong>, <strong>EFS</strong>), Cơ sở dữ liệu (<strong>RDS</strong>), Chạy ứng dụng &amp; Container (<strong>EC2</strong>, <strong>ASG</strong>, <strong>ECS</strong>, <strong>EKS</strong>), và Giám sát &amp; Kiểm toán (<strong>CloudWatch</strong>, <strong>CloudTrail</strong>, <strong>VPC Flow Logs</strong>).</p>
-<p>Hãy hình dung một <strong>khu công nghiệp hiện đại</strong>:
-- <strong>Region</strong> (ví dụ <code>ap-southeast-1</code> ở Singapore) là một thành phố.
-- <strong>Availability Zone (AZ)</strong> là từng cụm nhà xưởng tách biệt về điện, nước và mạng trong thành phố đó, giúp một cụm gặp sự cố thì các cụm khác vẫn hoạt động.
-- <strong>VPC (Virtual Private Cloud)</strong> là hàng rào khu đất riêng của công ty bạn bên trong Region.
-- <strong>IAM</strong> là hệ thống thẻ ra vào quy định ai được phép bấm nút nào trong khu xưởng.</p>
+<p>Hãy hình dung một <strong>khu công nghiệp hiện đại</strong>:</p>
+<ul>
+<li><strong>Region</strong> (ví dụ <code>ap-southeast-1</code> ở Singapore) là một thành phố.</li>
+<li><strong>Availability Zone (AZ)</strong> là từng cụm nhà xưởng tách biệt về điện, nước và mạng trong thành phố đó, giúp một cụm gặp sự cố thì các cụm khác vẫn hoạt động.</li>
+<li><strong>VPC (Virtual Private Cloud)</strong> là hàng rào khu đất riêng của công ty bạn bên trong Region.</li>
+<li><strong>IAM</strong> là hệ thống thẻ ra vào quy định ai được phép bấm nút nào trong khu xưởng.</li>
+</ul>
 <pre><code class="language-text">Internet
    |
    v
@@ -46,10 +48,12 @@ Route 53 (DNS) ---&gt; CloudFront (CDN) ---&gt; S3 Private Bucket (via OAC)
 <h2 id="2-iam-phan-quyen-anh-gia-policy-va-xac-thuc-an-toan">2. IAM: Phân quyền, Đánh giá Policy và Xác thực an toàn</h2>
 <p><strong>IAM (Identity and Access Management)</strong> quản lý danh tính và quyền gọi API trên toàn bộ tài khoản AWS. Mọi thao tác trên AWS (từ bấm nút Console đến chạy <code>aws s3 ls</code>) đều là một lời gọi HTTP API phải đi qua bộ kiểm tra IAM.</p>
 <h3 id="quy-tac-anh-gia-policy-policy-evaluation-logic">Quy tắc đánh giá Policy (Policy Evaluation Logic)</h3>
-<p>Khi một yêu cầu gửi tới AWS, IAM quyết định cho phép hay từ chối theo ba bước rất gọn:
-1. Mặc định ban đầu là <strong>Implicit Deny</strong> (từ chối ngầm định): không có luật nào cho phép thì bị chặn.
-2. Nếu có ít nhất một luật <strong>Allow</strong> khớp (từ group, user hoặc role policy), yêu cầu được phép.
-3. <strong>Quy tắc vàng: Explicit Deny luôn thắng mọi Allow.</strong> Dù một IAM user thuộc group có quyền <code>s3:*</code> (Allow toàn bộ S3), nhưng user đó có thêm một inline policy ghi <code>Explicit Deny</code> cho <code>s3:DeleteBucket</code>, thì hành động xóa bucket chắc chắn bị từ chối (bất kể có bật MFA hay không).</p>
+<p>Khi một yêu cầu gửi tới AWS, IAM quyết định cho phép hay từ chối theo ba bước rất gọn:</p>
+<ol>
+<li>Mặc định ban đầu là <strong>Implicit Deny</strong> (từ chối ngầm định): không có luật nào cho phép thì bị chặn.</li>
+<li>Nếu có ít nhất một luật <strong>Allow</strong> khớp (từ group, user hoặc role policy), yêu cầu được phép.</li>
+<li><strong>Quy tắc vàng: Explicit Deny luôn thắng mọi Allow.</strong> Dù một IAM user thuộc group có quyền <code>s3:*</code> (Allow toàn bộ S3), nhưng user đó có thêm một inline policy ghi <code>Explicit Deny</code> cho <code>s3:DeleteBucket</code>, thì hành động xóa bucket chắc chắn bị từ chối (bất kể có bật MFA hay không).</li>
+</ol>
 <h3 id="role-ngan-han-thay-cho-access-key-tinh">Role ngắn hạn thay cho Access Key tĩnh</h3>
 <p>Nguyên tắc bảo mật cốt lõi của AWS là <strong>ưu tiên IAM Role với thông tin xác thực tạm thời (temporary credentials)</strong> thay vì tạo IAM User kèm <code>AWS_ACCESS_KEY_ID</code> tĩnh dài hạn (và tuyệt đối không dùng tài khoản <strong>Root</strong> cho tác vụ tự động).</p>
 <ul>
@@ -75,15 +79,19 @@ Route 53 (DNS) ---&gt; CloudFront (CDN) ---&gt; S3 Private Bucket (via OAC)
 <p>Đọc output: <code>AccessKeyId</code> bắt đầu bằng <code>ASIA...</code> (khác với <code>AKIA...</code> của key tĩnh) đi kèm <code>SessionToken</code> và thời điểm hết hạn <code>Expiration</code> tự động, giảm mạnh rủi ro nếu chẳng may bị rò rỉ.</p>
 <h2 id="3-mang-vpc-subnet-nat-gateway-vpc-endpoint-firewall-va-transit-gateway">3. Mạng VPC: Subnet, NAT Gateway, VPC Endpoint, Firewall và Transit Gateway</h2>
 <h3 id="public-subnet-private-subnet-va-nat-gateway">Public Subnet, Private Subnet và NAT Gateway</h3>
-<p>Sự khác biệt duy nhất giữa <strong>Public Subnet</strong> và <strong>Private Subnet</strong> nằm ở <strong>Route Table (bảng định tuyến)</strong>:
-- <strong>Public Subnet</strong>: có đường định tuyến mặc định <code>0.0.0.0/0</code> trỏ ra <strong>Internet Gateway (IGW)</strong>, cho phép giao tiếp hai chiều với internet (khi máy có public IP).
-- <strong>Private Subnet</strong>: không trỏ thẳng ra IGW. Để máy chủ trong private subnet tải bản vá OS hay gọi API bên ngoài (chỉ đi ra - outbound, không ai từ ngoài gọi thẳng vào được), ta dùng <strong>NAT Gateway</strong>.
-- <strong>Vị trí bắt buộc của NAT Gateway</strong>: NAT Gateway <strong>phải được đặt trong Public Subnet</strong> (nơi có route ra IGW) và gắn một <strong>Elastic IP</strong>; sau đó bảng route của Private Subnet trỏ <code>0.0.0.0/0</code> về NAT Gateway đó.</p>
+<p>Sự khác biệt duy nhất giữa <strong>Public Subnet</strong> và <strong>Private Subnet</strong> nằm ở <strong>Route Table (bảng định tuyến)</strong>:</p>
+<ul>
+<li><strong>Public Subnet</strong>: có đường định tuyến mặc định <code>0.0.0.0/0</code> trỏ ra <strong>Internet Gateway (IGW)</strong>, cho phép giao tiếp hai chiều với internet (khi máy có public IP).</li>
+<li><strong>Private Subnet</strong>: không trỏ thẳng ra IGW. Để máy chủ trong private subnet tải bản vá OS hay gọi API bên ngoài (chỉ đi ra - outbound, không ai từ ngoài gọi thẳng vào được), ta dùng <strong>NAT Gateway</strong>.</li>
+<li><strong>Vị trí bắt buộc của NAT Gateway</strong>: NAT Gateway <strong>phải được đặt trong Public Subnet</strong> (nơi có route ra IGW) và gắn một <strong>Elastic IP</strong>; sau đó bảng route của Private Subnet trỏ <code>0.0.0.0/0</code> về NAT Gateway đó.</li>
+</ul>
 <h3 id="tiet-kiem-phi-nat-bang-s3-gateway-vpc-endpoint">Tiết kiệm phí NAT bằng S3 Gateway VPC Endpoint</h3>
 <p>NAT Gateway tính phí theo giờ <strong>và tính phí xử lý dữ liệu theo mỗi GB đi qua</strong>. Nếu các máy chủ EC2 trong private subnet thường xuyên tải tập dữ liệu lớn từ Amazon S3 qua NAT Gateway, hóa đơn truyền dữ liệu sẽ tăng vọt.</p>
-<p>Giải pháp là thêm <strong>S3 Gateway VPC Endpoint</strong> (và tương tự cho DynamoDB) vào bảng định tuyến của private subnet:
-- <strong>Hoàn toàn miễn phí</strong> (không tốn phí giờ và không tốn phí theo GB).
-- Lưu lượng tới S3 đi thẳng trên mạng xương sống nội bộ của AWS, vừa nhanh hơn, vừa an toàn hơn (không cần đưa EC2 ra public subnet), vừa bỏ hoàn toàn phí NAT Gateway. (Với các dịch vụ AWS khác như SSM, ECR, Secrets Manager, AWS cung cấp <strong>Interface Endpoint</strong> chạy qua AWS PrivateLink).</p>
+<p>Giải pháp là thêm <strong>S3 Gateway VPC Endpoint</strong> (và tương tự cho DynamoDB) vào bảng định tuyến của private subnet:</p>
+<ul>
+<li><strong>Hoàn toàn miễn phí</strong> (không tốn phí giờ và không tốn phí theo GB).</li>
+<li>Lưu lượng tới S3 đi thẳng trên mạng xương sống nội bộ của AWS, vừa nhanh hơn, vừa an toàn hơn (không cần đưa EC2 ra public subnet), vừa bỏ hoàn toàn phí NAT Gateway. (Với các dịch vụ AWS khác như SSM, ECR, Secrets Manager, AWS cung cấp <strong>Interface Endpoint</strong> chạy qua AWS PrivateLink).</li>
+</ul>
 <h3 id="security-group-sg-va-network-acl-nacl">Security Group (SG) và Network ACL (NACL)</h3>
 <p>AWS cung cấp hai lớp tường lửa mạng độc lập với cơ chế hoạt động ngược nhau:</p>
 <div class="fx-table"><table>

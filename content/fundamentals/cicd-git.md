@@ -9,6 +9,7 @@ summary: Cơ chế nội tại và quy trình làm việc với Git, các khái 
 Viết được đoạn code chạy tốt trên máy cá nhân mới chỉ là một nửa chặng đường. Nửa còn lại là đưa đoạn code đó từ laptop của hàng chục kỹ sư lên môi trường production một cách **nhanh chóng, lặp lại được và an toàn**.
 
 Hai trụ cột giải quyết bài toán này là **Git** và **CI/CD**:
+
 - **Git** là hệ thống quản lý phiên bản phân tán (Distributed Version Control System): nó lưu toàn bộ lịch sử thay đổi mã nguồn dưới dạng một đồ thị bất biến, giúp cả đội làm việc song song trên nhiều tính năng mà không giẫm chân nhau.
 - **CI/CD (Continuous Integration / Continuous Delivery & Deployment)** là dây chuyền tự động hóa kiểm thử, đóng gói (build) và triển khai (deploy) mỗi khi có thay đổi mới trên Git.
 
@@ -101,6 +102,7 @@ $ git bisect reset                 # Thoát bisect, quay về nhánh cũ
 ### Xử lý sự cố lộ bí mật (Secret) trên Git
 
 Nếu một kỹ sư lỡ commit và **push một khóa API production lên Git remote**, hãy nhớ quy tắc bất di bất dịch:
+
 1. **Bước ĐẦU TIÊN (ngay lập tức): thu hồi (revoke) và xoay vòng (rotate) bí mật đó.** Một khi đã push lên remote, phải coi như bí mật đã bị lộ (bot quét hoặc bản sao của người khác có thể đã tải về). Chạy `git revert` hay xóa thư mục `.git` trên laptop hoàn toàn **không** làm bí mật biến mất khỏi lịch sử.
 2. **Bước thứ hai**: sau khi secret cũ đã vô hiệu hóa, mới tiến hành dọn sạch khỏi lịch sử Git bằng công cụ chuyên dụng như **`git filter-repo`**, sau đó force-push và yêu cầu đội ngũ clone/rebase lại.
 3. **Phòng ngừa**: bật secret scanning (Gitleaks, TruffleHog, GitHub Secret Scanning) ở cả pre-commit hook và CI.
@@ -118,6 +120,7 @@ Nếu một kỹ sư lỡ commit và **push một khóa API production lên Git 
 ### Nguyên tắc "Build once, deploy many"
 
 Một trong những nguyên tắc vàng của CI/CD là **"Build một lần, triển khai nhiều nơi"**:
+
 - Pipeline chỉ build mã nguồn **một lần duy nhất** để tạo ra một **artifact bất biến** có gắn phiên bản rõ ràng (ví dụ Docker image `registry/api:1.4.2` hoặc ghim bằng digest `@sha256:...`).
 - Chính artifact đó được luân chuyển qua `dev` -> `staging` -> `prod`. Tuyệt đối không chạy lại `npm install` hay biên dịch lại từ mã nguồn ở mỗi môi trường (vì phiên bản thư viện có thể đã đổi), và không nướng mật khẩu vào trong image.
 - Chỉ thay đổi **cấu hình và bí mật** (environment variables, ConfigMap, Secrets Manager/Key Vault) khi chạy ở từng môi trường.
@@ -125,6 +128,7 @@ Một trong những nguyên tắc vàng của CI/CD là **"Build một lần, tr
 ### Shift-Left Security & Quality
 
 **Shift-Left** (dịch chuyển sang trái trên dòng thời gian phát triển phần mềm) nghĩa là đẩy các kiểm tra bảo mật và chất lượng về **càng sớm càng tốt** ngay từ lúc lập trình viên mở Pull Request thay vì đợi triển khai xong mới pentest hay chờ khách hàng báo lỗi:
+
 - **SAST** (Static Application Security Testing): quét mã nguồn tĩnh tìm lỗ hổng (SQL injection, hàm không an toàn).
 - **SCA** (Software Composition Analysis / Dependency Scan): quét thư viện bên thứ ba tìm CVE đã biết.
 - **Secret Scanning**: chặn commit chứa API key, token, mật khẩu.
@@ -155,6 +159,7 @@ Nhóm nghiên cứu DORA (DevOps Research and Assessment) chứng minh hiệu qu
 ### Rollback bản phát hành Helm trên Kubernetes
 
 Mỗi lần bạn chạy `helm install` hoặc `helm upgrade` cho một release (ví dụ `api`), Helm lưu lại một **revision** tăng dần (`1`, `2`, `3`...). Nếu bản nâng cấp mới gây lỗi:
+
 - Chạy **`helm history api`** để xem danh sách các revision và tìm revision ổn định trước đó.
 - Chạy **`helm rollback api <revision>`** để quay về bản cũ (Helm sẽ tạo thêm một revision mới với nội dung của bản cũ).
 - **Tránh** chạy `helm uninstall` rồi `install` lại (gây downtime và mất lịch sử), và **tránh** dùng tay `kubectl rollout undo` trên từng Deployment bên trong chart vì sẽ làm trạng thái cluster lệch khỏi lịch sử release của Helm.
@@ -183,6 +188,7 @@ Rollback was a success! Happy Helming!
 Cấu trúc cấp cao của tệp workflow (`.github/workflows/*.yml`): **`on:`** (sự kiện kích hoạt như `push`, `pull_request`) -> **`jobs:`** -> **`steps:`**.
 
 Hai nguyên tắc bảo mật quan trọng nhất trên GitHub Actions:
+
 1. **Xác thực tới AWS bằng OIDC (không dùng static key)**: cấp quyền `permissions: id-token: write` để GitHub phát hành JWT ngắn hạn, sau đó action `aws-actions/configure-aws-credentials` gọi AWS STS đổi lấy credential tạm thời từ một IAM Role có Trust Policy tin tưởng GitHub OIDC provider. Hoàn toàn loại bỏ `AWS_ACCESS_KEY_ID` tĩnh trong repository secrets.
 2. **Ghim third-party Actions theo Full Commit SHA**: không dùng nhãn có thể thay đổi (mutable tag) như `uses: vendor/action@v3` vì nếu tác giả hoặc kẻ tấn công chiếm tài khoản và trỏ lại tag `@v3` sang mã độc (supply chain attack), pipeline của bạn sẽ tự động chạy mã chưa ai kiểm duyệt. Hãy ghim theo **full 40-character commit SHA**.
 
@@ -215,6 +221,7 @@ jobs:
 Cấu trúc phân cấp chuẩn của tệp `azure-pipelines.yml`: **`stages`** -> **`jobs`** -> **`steps`** (bên trong `steps` gồm các `script`/`bash` hoặc `task`).
 
 Ba cơ chế vận hành chuẩn trong Azure Pipelines:
+
 - **Cổng duyệt thủ công trước production**: sử dụng một **`deployment` job** trỏ tới một **`Environment`** (ví dụ `environment: prod`) đã cấu hình **Approvals and Checks** trên giao diện Azure DevOps (không dùng mẹo như `sleep 3600`).
 - **Lấy bí mật an toàn từ Azure Key Vault**: liên kết một **Variable Group** với Azure Key Vault thông qua **Service Connection** (hoặc dùng task `AzureKeyVault@2`) để nạp bí mật lúc chạy, không hardcode trong YAML, không commit `.env` lên Git và không đóng gói bí mật vào pipeline artifact.
 - **Microsoft-hosted vs Self-hosted Agent Pools**:

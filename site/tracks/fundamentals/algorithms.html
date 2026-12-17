@@ -18,10 +18,12 @@
 <h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
 <p>Một <strong>Algorithm (thuật toán)</strong> là chuỗi các bước rõ ràng, hữu hạn để biến đầu vào thành đầu ra mong muốn. Khi xử lý 100 dòng dữ liệu, gần như thuật toán nào cũng chạy xong trong chớp mắt. Nhưng khi dữ liệu tăng lên 1 triệu hay 50 triệu dòng log trên hệ thống production, sự khác biệt giữa hai thuật toán giải cùng một bài toán có thể là <strong>20 mili-giây</strong> so với <strong>hàng chục phút</strong> hoặc làm máy chủ hết RAM (OOM).</p>
 <p><strong>Complexity Analysis (phân tích độ phức tạp)</strong> giúp bạn dự đoán trước một đoạn code sẽ mở rộng (<strong>scale</strong>) ra sao khi kích thước đầu vào <code>n</code> tăng mạnh, trước cả khi chạy thử trên production. Thay vì đo bằng giây (vốn phụ thuộc vào tốc độ CPU hay ngôn ngữ lập trình), ta đếm <strong>tốc độ tăng trưởng của số phép tính cơ bản (Time Complexity)</strong> và <strong>lượng bộ nhớ phụ dùng thêm (Space Complexity)</strong>.</p>
-<p>Hãy hình dung việc tìm một tên người trong cuốn danh bạ 1 triệu cái tên:
-- <strong>Linear Search (O(n))</strong>: đọc lần lượt từng trang từ đầu đến cuối; tệ nhất tốn 1.000.000 bước.
-- <strong>Binary Search (O(log n))</strong>: vì danh bạ đã xếp theo bảng chữ cái, bạn mở ngay trang giữa để loại bỏ một nửa cuốn sách sau mỗi lần lật; chỉ tốn tối đa <strong>20 bước</strong> cho 1 triệu tên!
-- <strong>Thuật toán lồng nhau (O(n^2))</strong>: với mỗi tên trong danh bạ, bạn lại đi so sánh với cả 1 triệu tên còn lại; tốn <strong>1.000 tỷ bước</strong>, không thể chạy nổi trong thực tế.</p>
+<p>Hãy hình dung việc tìm một tên người trong cuốn danh bạ 1 triệu cái tên:</p>
+<ul>
+<li><strong>Linear Search (O(n))</strong>: đọc lần lượt từng trang từ đầu đến cuối; tệ nhất tốn 1.000.000 bước.</li>
+<li><strong>Binary Search (O(log n))</strong>: vì danh bạ đã xếp theo bảng chữ cái, bạn mở ngay trang giữa để loại bỏ một nửa cuốn sách sau mỗi lần lật; chỉ tốn tối đa <strong>20 bước</strong> cho 1 triệu tên!</li>
+<li><strong>Thuật toán lồng nhau (O(n^2))</strong>: với mỗi tên trong danh bạ, bạn lại đi so sánh với cả 1 triệu tên còn lại; tốn <strong>1.000 tỷ bước</strong>, không thể chạy nổi trong thực tế.</li>
+</ul>
 <pre><code class="language-text">                       Tốc độ tăng trưởng số bước khi n tăng
    Số bước
       ^   O(2^n)   O(n^2)
@@ -39,13 +41,15 @@
 <p><strong>Big-O notation</strong> mô tả <strong>cận trên (upper bound)</strong> cho tốc độ phình to của số bước tính toán (hoặc bộ nhớ) khi đầu vào <code>n</code> tiến tới rất lớn. Nó <strong>không</strong> đo thời gian bằng mili-giây trên một CPU cụ thể và <strong>không</strong> đo số dòng mã nguồn (một vòng lặp 3 dòng lồng nhau vẫn có thể tốn <code>O(n^2)</code>).</p>
 <p>Khi rút gọn công thức sang Big-O, ta làm hai quy tắc: <strong>bỏ hệ số nhân hằng số</strong> và <strong>bỏ các hạng tử bậc thấp hơn</strong>. Ví dụ với <code>3n^2 + 100n + 5</code>, tại <code>n = 1.000.000</code>, phần <code>3n^2</code> là 3.000 tỷ bước còn <code>100n + 5</code> chỉ là 100 triệu bước (chưa tới 0.004%). Khi <code>n</code> đủ lớn, bậc <code>n^2</code> hoàn toàn chi phối nên ta viết gọn là <strong><code>O(n^2)</code></strong>.</p>
 <h3 id="con-so-cu-the-tai-n-1000000-va-su-bung-no-cua-o2n">Con số cụ thể tại <code>n = 1.000.000</code> và sự bùng nổ của <code>O(2^n)</code></h3>
-<p>Một lõi CPU hiện đại xử lý được khoảng <code>10^8</code> đến <code>10^9</code> phép tính đơn giản mỗi giây. Nhớ mốc <code>2^20 = 1.048.576</code> (tức <code>log2(1.000.000) ≈ 20</code>) giúp bạn ước lượng ngay thuật toán nào chạy nổi trên production:
-- <strong><code>O(1)</code></strong>: 1 bước (tức thì).
-- <strong><code>O(log n)</code></strong>: khoảng <strong>20 bước</strong> (tức thì).
-- <strong><code>O(n)</code></strong>: <strong>1.000.000 bước</strong> (vài mili-giây).
-- <strong><code>O(n log n)</code></strong>: khoảng <strong>20.000.000 bước</strong> (vài chục mili-giây).
-- <strong><code>O(n^2)</code></strong>: <strong>1.000.000.000.000 (1 nghìn tỷ) bước</strong> (hàng chục phút đến hàng giờ, quá chậm cho production).
-- <strong><code>O(2^n)</code> (hàm mũ)</strong>: cứ tăng <code>n</code> thêm <strong>1 đơn vị</strong>, khối lượng công việc lại <strong>nhân đôi</strong>. Nếu thuật toán <code>O(2^n)</code> chạy mất <strong>1 giây</strong> ở <code>n = 25</code>, thì ở <code>n = 35</code> (tăng thêm 10), thời gian nhân lên <code>2^10 = 1.024</code> lần thành khoảng <strong>1.024 giây (~17 phút)</strong>. Ở <code>n = 60</code>, <code>2^60 ≈ 1.15 x 10^18</code> bước, chạy hàng chục năm không xong.</p>
+<p>Một lõi CPU hiện đại xử lý được khoảng <code>10^8</code> đến <code>10^9</code> phép tính đơn giản mỗi giây. Nhớ mốc <code>2^20 = 1.048.576</code> (tức <code>log2(1.000.000) ≈ 20</code>) giúp bạn ước lượng ngay thuật toán nào chạy nổi trên production:</p>
+<ul>
+<li><strong><code>O(1)</code></strong>: 1 bước (tức thì).</li>
+<li><strong><code>O(log n)</code></strong>: khoảng <strong>20 bước</strong> (tức thì).</li>
+<li><strong><code>O(n)</code></strong>: <strong>1.000.000 bước</strong> (vài mili-giây).</li>
+<li><strong><code>O(n log n)</code></strong>: khoảng <strong>20.000.000 bước</strong> (vài chục mili-giây).</li>
+<li><strong><code>O(n^2)</code></strong>: <strong>1.000.000.000.000 (1 nghìn tỷ) bước</strong> (hàng chục phút đến hàng giờ, quá chậm cho production).</li>
+<li><strong><code>O(2^n)</code> (hàm mũ)</strong>: cứ tăng <code>n</code> thêm <strong>1 đơn vị</strong>, khối lượng công việc lại <strong>nhân đôi</strong>. Nếu thuật toán <code>O(2^n)</code> chạy mất <strong>1 giây</strong> ở <code>n = 25</code>, thì ở <code>n = 35</code> (tăng thêm 10), thời gian nhân lên <code>2^10 = 1.024</code> lần thành khoảng <strong>1.024 giây (~17 phút)</strong>. Ở <code>n = 60</code>, <code>2^60 ≈ 1.15 x 10^18</code> bước, chạy hàng chục năm không xong.</li>
+</ul>
 <pre><code class="language-bash">$ python3 -c &quot;import math
 for n in [10, 1_000, 1_000_000]:
     print(f'n={n:&gt;9,d} | log2={round(math.log2(n)):&gt;2d} | n*log2={round(n*math.log2(n)):&gt;10,d} | n^2={n*n:&gt;17,d}')
@@ -60,11 +64,13 @@ n=1,000,000 | log2=20 | n*log2=19,931,569 | n^2=1,000,000,000,000
 </code></pre>
 <p>Đọc output: khi <code>n</code> tăng từ 1.000 lên 1.000.000 (gấp 1.000 lần), <code>log2(n)</code> chỉ tăng gấp đôi (từ 10 lên 20), <code>n log n</code> tăng gấp ~2.000 lần, còn <code>n^2</code> vọt lên gấp 1 triệu lần (1 nghìn tỷ phép tính).</p>
 <h3 id="best-case-average-case-worst-case-va-amortized-analysis">Best Case, Average Case, Worst Case và Amortized Analysis</h3>
-<p>Cùng một thuật toán có thể chạy rất khác nhau tùy dữ liệu đầu vào:
-- <strong>Best case</strong>: đầu vào thuận lợi nhất (ví dụ tìm thấy ngay phần tử đầu tiên ở O(1)).
-- <strong>Average case</strong>: kỳ vọng trên dữ liệu thông thường hoặc ngẫu nhiên.
-- <strong>Worst case</strong>: đầu vào bất lợi nhất. Với <strong>dịch vụ công khai trên internet</strong>, bạn bắt buộc phải kiểm tra <strong>worst case</strong>, vì dữ liệu bị lệch trong thực tế hoặc đầu vào do kẻ tấn công cố tình tạo ra (như HashDoS ở bảng băm hay mảng đã sắp xếp cho Quicksort cơ bản) có thể kích hoạt nhánh worst case, gây nghẽn CPU và làm tăng vọt độ trễ đuôi (<strong>p99 tail latency</strong>).
-- <strong>Amortized analysis (phân tích khấu hao)</strong>: nói về tổng chi phí của <strong>bất kỳ chuỗi <code>n</code> thao tác liên tiếp nào</strong>, không cần giả định dữ liệu ngẫu nhiên. Ví dụ thao tác <code>append</code> của mảng động là <strong>amortized O(1)</strong>: dù một lần resize đơn lẻ vẫn tốn O(n) để sao chép, khi tăng dung lượng gấp đôi (<code>1 -&gt; 2 -&gt; 4 -&gt; 8 -&gt; 16</code>), tổng số bước cho 16 lần append là <code>16 ghi mới + (1 + 2 + 4 + 8) lần copy = 31 &lt; 2n</code>. Mọi chuỗi <code>n</code> thao tác đều tốn tổng O(n), tức bình quân O(1) mỗi lần gọi.</p>
+<p>Cùng một thuật toán có thể chạy rất khác nhau tùy dữ liệu đầu vào:</p>
+<ul>
+<li><strong>Best case</strong>: đầu vào thuận lợi nhất (ví dụ tìm thấy ngay phần tử đầu tiên ở O(1)).</li>
+<li><strong>Average case</strong>: kỳ vọng trên dữ liệu thông thường hoặc ngẫu nhiên.</li>
+<li><strong>Worst case</strong>: đầu vào bất lợi nhất. Với <strong>dịch vụ công khai trên internet</strong>, bạn bắt buộc phải kiểm tra <strong>worst case</strong>, vì dữ liệu bị lệch trong thực tế hoặc đầu vào do kẻ tấn công cố tình tạo ra (như HashDoS ở bảng băm hay mảng đã sắp xếp cho Quicksort cơ bản) có thể kích hoạt nhánh worst case, gây nghẽn CPU và làm tăng vọt độ trễ đuôi (<strong>p99 tail latency</strong>).</li>
+<li><strong>Amortized analysis (phân tích khấu hao)</strong>: nói về tổng chi phí của <strong>bất kỳ chuỗi <code>n</code> thao tác liên tiếp nào</strong>, không cần giả định dữ liệu ngẫu nhiên. Ví dụ thao tác <code>append</code> của mảng động là <strong>amortized O(1)</strong>: dù một lần resize đơn lẻ vẫn tốn O(n) để sao chép, khi tăng dung lượng gấp đôi (<code>1 -&gt; 2 -&gt; 4 -&gt; 8 -&gt; 16</code>), tổng số bước cho 16 lần append là <code>16 ghi mới + (1 + 2 + 4 + 8) lần copy = 31 &lt; 2n</code>. Mọi chuỗi <code>n</code> thao tác đều tốn tổng O(n), tức bình quân O(1) mỗi lần gọi.</li>
+</ul>
 <h3 id="space-complexity-ung-quen-call-stack">Space Complexity: Đừng quên Call Stack</h3>
 <p><strong>Auxiliary space complexity (độ phức tạp bộ nhớ phụ)</strong> đo lượng RAM mà thuật toán dùng thêm ngoài dữ liệu đầu vào. Một lỗi rất hay gặp là chỉ đếm các danh sách mới cấp phát trên heap mà quên mất <strong>call stack</strong> của đệ quy.</p>
 <p>Xét hàm đệ quy tính tổng mảng <code>sum_arr(arr, i + 1)</code> không hề sao chép mảng <code>arr</code>: vì nó gọi lồng nhau <code>n</code> tầng trước khi chạm điều kiện dừng <code>i == len(arr)</code>, có đúng <strong><code>n</code> stack frame</strong> tồn tại đồng thời trên call stack -&gt; bộ nhớ phụ là <strong>O(n)</strong>. Nếu viết bằng vòng lặp <code>for</code> thông thường chỉ dùng một biến cộng dồn <code>total</code>, bộ nhớ phụ giảm xuống <strong>O(1)</strong>.</p>
@@ -91,9 +97,11 @@ unsorted bug -&gt; idx: 1 val: 20 15 actually in ids: True
 </code></pre>
 <p>Đọc output: trên mảng đã sắp xếp <code>a</code>, <code>bisect_left</code> tìm đúng <code>70</code> tại chỉ số <code>4</code>. Trên mảng <code>ids</code> bị nối thêm <code>15</code> ở cuối, <code>bisect_left</code> trả về vị trí <code>1</code> (chứa <code>20</code>), làm chương trình hiểu nhầm <code>15</code> không tồn tại dù <code>15 in ids</code> là <code>True</code>.</p>
 <h2 id="4-cac-thuat-toan-sap-xep-sorting-kem-vi-du-tung-buoc">4. Các thuật toán sắp xếp (Sorting) kèm ví dụ từng bước</h2>
-<p>Trước khi đi vào từng thuật toán, cần nắm hai khái niệm hay bị hiểu nhầm trong phỏng vấn:
-- <strong>Stable sort (sắp xếp ổn định)</strong>: KHÔNG phải là "không bị crash". Một thuật toán sắp xếp là <strong>stable</strong> nếu khi hai phần tử có <strong>khóa bằng nhau</strong>, thứ tự trước-sau ban đầu của chúng được <strong>giữ nguyên</strong>. Ví dụ bạn sắp xếp log theo <code>timestamp</code> trước, rồi sắp xếp tiếp theo mức độ <code>severity</code> (<code>ERROR</code>, <code>WARN</code>, <code>INFO</code>): nhờ sort ổn định, tất cả dòng cùng mức <code>ERROR</code> vẫn giữ nguyên thứ tự thời gian trước đó.
-- <strong>In-place (tại chỗ)</strong>: thuật toán biến đổi trực tiếp ngay trên mảng đầu vào và chỉ dùng bộ nhớ phụ rất nhỏ (<strong>O(1)</strong> hoặc <strong>O(log n)</strong> cho call stack), không tạo bản sao O(n). Ví dụ trong Python, <code>a.reverse()</code> là in-place (O(1) RAM phụ), còn <code>b = a[::-1]</code> là out-of-place (tạo mảng mới O(n), dễ gây OOM trên mảng nhiều GB).</p>
+<p>Trước khi đi vào từng thuật toán, cần nắm hai khái niệm hay bị hiểu nhầm trong phỏng vấn:</p>
+<ul>
+<li><strong>Stable sort (sắp xếp ổn định)</strong>: KHÔNG phải là "không bị crash". Một thuật toán sắp xếp là <strong>stable</strong> nếu khi hai phần tử có <strong>khóa bằng nhau</strong>, thứ tự trước-sau ban đầu của chúng được <strong>giữ nguyên</strong>. Ví dụ bạn sắp xếp log theo <code>timestamp</code> trước, rồi sắp xếp tiếp theo mức độ <code>severity</code> (<code>ERROR</code>, <code>WARN</code>, <code>INFO</code>): nhờ sort ổn định, tất cả dòng cùng mức <code>ERROR</code> vẫn giữ nguyên thứ tự thời gian trước đó.</li>
+<li><strong>In-place (tại chỗ)</strong>: thuật toán biến đổi trực tiếp ngay trên mảng đầu vào và chỉ dùng bộ nhớ phụ rất nhỏ (<strong>O(1)</strong> hoặc <strong>O(log n)</strong> cho call stack), không tạo bản sao O(n). Ví dụ trong Python, <code>a.reverse()</code> là in-place (O(1) RAM phụ), còn <code>b = a[::-1]</code> là out-of-place (tạo mảng mới O(n), dễ gây OOM trên mảng nhiều GB).</li>
+</ul>
 <h3 id="nhom-on2-co-ban-bubble-selection-va-insertion-sort">Nhóm O(n^2) cơ bản: Bubble, Selection và Insertion Sort</h3>
 <p>Ta theo dõi từng bước trên cùng một mảng nhỏ <code>[5, 2, 4, 1]</code> để thấy rõ cách làm việc của cả ba thuật toán (đều dùng O(1) bộ nhớ phụ):</p>
 <p><strong>1. Bubble Sort (sắp xếp nổi bọt)</strong>: liên tục so sánh hai phần tử kề nhau và đổi chỗ nếu sai thứ tự; sau mỗi lượt, phần tử lớn nhất "nổi" về cuối mảng.</p>
@@ -140,9 +148,11 @@ Tiếp tục:  [1, 3, 4, 5, 10]     (Luôn O(n log n), O(1) RAM phụ, nhưng kh
 <p><strong>7. Timsort (Python <code>list.sort()</code> / <code>sorted()</code> và Java object sort)</strong>: dữ liệu thực tế (như log theo thời gian) thường chứa sẵn nhiều đoạn ngắn đã có thứ tự gọi là <strong>runs</strong>. Timsort kết hợp <strong>Insertion Sort</strong> (cho các đoạn nhỏ) và <strong>Merge Sort</strong> (để trộn các runs lại), nhờ đó vừa <strong>stable</strong>, vừa đảm bảo <strong>O(n log n) worst case</strong>, vừa đạt <strong>O(n)</strong> cực nhanh trên dữ liệu đã hoặc gần sắp xếp (nhưng cần tới O(n) bộ nhớ phụ và chạy đơn luồng trong CPython).</p>
 <h3 id="nhom-tuyen-tinh-khong-so-sanh-counting-sort-va-radix-sort">Nhóm tuyến tính không so sánh: Counting Sort và Radix Sort</h3>
 <p>Mọi thuật toán sắp xếp chỉ dựa trên phép so sánh <code>a &lt; b</code> đều <strong>không thể nhanh hơn <code>O(n log n)</code> trong trường hợp xấu nhất</strong>. Chứng minh bằng toán học rất gọn: <code>n</code> phần tử khác nhau có <strong><code>n!</code> hoán vị</strong> khả dĩ. Mỗi phép so sánh Đúng/Sai chỉ chia cây quyết định nhị phân (<strong>binary decision tree</strong>) thành 2 nhánh. Để có đủ <code>n!</code> nút lá phân biệt mọi trường hợp, chiều cao tối thiểu của cây (số phép so sánh xấu nhất) phải là <strong><code>log2(n!)</code></strong>, mà theo công thức Stirling thì <code>log2(n!) = Omega(n log n)</code>.</p>
-<p><strong>Counting Sort</strong> và <strong>Radix Sort</strong> vượt qua cận dưới này bằng cách <strong>không so sánh từng cặp</strong>, mà ánh xạ trực tiếp giá trị số (hoặc từng chữ số) vào các ô đếm (<strong>buckets</strong>):
-- <strong>Counting Sort</strong>: với <code>n</code> số nguyên trong phạm vi nhỏ <code>0..k</code>, đếm tần suất mỗi giá trị vào mảng đếm cỡ <code>k + 1</code> rồi dựng lại mảng kết quả trong <strong><code>O(n + k)</code></strong> thời gian và <code>O(n + k)</code> RAM (stable).
-- <strong>Radix Sort</strong>: chạy Counting Sort lần lượt theo từng chữ số (từ chữ số hàng đơn vị lên hàng lớn hơn, <code>d</code> chữ số với cơ số <code>b</code>), đạt <strong><code>O(d * (n + b))</code></strong>, rất nhanh cho số nguyên 32-bit/64-bit cố định.</p>
+<p><strong>Counting Sort</strong> và <strong>Radix Sort</strong> vượt qua cận dưới này bằng cách <strong>không so sánh từng cặp</strong>, mà ánh xạ trực tiếp giá trị số (hoặc từng chữ số) vào các ô đếm (<strong>buckets</strong>):</p>
+<ul>
+<li><strong>Counting Sort</strong>: với <code>n</code> số nguyên trong phạm vi nhỏ <code>0..k</code>, đếm tần suất mỗi giá trị vào mảng đếm cỡ <code>k + 1</code> rồi dựng lại mảng kết quả trong <strong><code>O(n + k)</code></strong> thời gian và <code>O(n + k)</code> RAM (stable).</li>
+<li><strong>Radix Sort</strong>: chạy Counting Sort lần lượt theo từng chữ số (từ chữ số hàng đơn vị lên hàng lớn hơn, <code>d</code> chữ số với cơ số <code>b</code>), đạt <strong><code>O(d * (n + b))</code></strong>, rất nhanh cho số nguyên 32-bit/64-bit cố định.</li>
+</ul>
 <pre><code class="language-bash">$ python3 -c &quot;import math
 for n in [4, 10, 100]:
     print(f'n={n:3d}: log2(n!)={math.log2(math.factorial(n)):6.1f}, n*log2(n)={n*math.log2(n):6.1f}')
@@ -164,9 +174,11 @@ stable sort  : [('10:02', 'ERROR'), ('10:03', 'ERROR'), ('10:04', 'INFO'), ('10:
 </code></pre>
 <p>Đọc output: <code>log2(n!)</code> bám sát <code>n * log2(n)</code> (cận dưới của mọi thuật toán so sánh). Với <code>sorted()</code> (Timsort), hai bản ghi cùng mức <code>ERROR</code> giữ nguyên thứ tự gốc <code>10:02</code> trước <code>10:03</code>.</p>
 <h3 id="external-merge-sort-sap-xep-file-100-gb-tren-may-chu-8-gb-ram">External Merge Sort: Sắp xếp file 100 GB trên máy chủ 8 GB RAM</h3>
-<p>Khi file log lớn hơn hẳn RAM (ví dụ 100 GB trên máy 8 GB RAM), không thể nạp hết file vào RAM hay đẩy vào swap (swap sẽ gây nhảy đĩa ngẫu nhiên <em>thrashing</em> làm treo máy). <strong>External Merge Sort</strong> (cách lệnh GNU <code>sort</code> hoạt động) giải quyết trong hai giai đoạn:
-1. Đọc từng khúc vừa đủ RAM (ví dụ 2 GB), sắp xếp trong RAM rồi ghi ra file tạm trên đĩa (~50 file tạm đã sắp xếp).
-2. Mở đồng thời tất cả các file tạm đó và thực hiện <strong>k-way merge</strong> bằng một <strong>min-heap cỡ <code>k</code></strong>: liên tục rút dòng nhỏ nhất trong các file tạm để ghi tuần tự ra file đích.</p>
+<p>Khi file log lớn hơn hẳn RAM (ví dụ 100 GB trên máy 8 GB RAM), không thể nạp hết file vào RAM hay đẩy vào swap (swap sẽ gây nhảy đĩa ngẫu nhiên <em>thrashing</em> làm treo máy). <strong>External Merge Sort</strong> (cách lệnh GNU <code>sort</code> hoạt động) giải quyết trong hai giai đoạn:</p>
+<ol>
+<li>Đọc từng khúc vừa đủ RAM (ví dụ 2 GB), sắp xếp trong RAM rồi ghi ra file tạm trên đĩa (~50 file tạm đã sắp xếp).</li>
+<li>Mở đồng thời tất cả các file tạm đó và thực hiện <strong>k-way merge</strong> bằng một <strong>min-heap cỡ <code>k</code></strong>: liên tục rút dòng nhỏ nhất trong các file tạm để ghi tuần tự ra file đích.</li>
+</ol>
 <pre><code class="language-bash">$ sort -S 2G -T /mnt/fast-ssd big_100gb.log -o sorted.log
 </code></pre>
 <p>Đọc lệnh: <code>-S 2G</code> giới hạn bộ nhớ đệm RAM tối đa 2 GB và <code>-T /mnt/fast-ssd</code> trỏ thư mục file tạm sang ổ đĩa rộng (tránh làm đầy phân vùng <code>/tmp</code>). Tổng thời gian vẫn là <code>O(n log n)</code> nhưng RAM giữ cố định 2 GB và I/O đĩa diễn ra tuần tự.</p>
@@ -273,9 +285,11 @@ stable sort  : [('10:02', 'ERROR'), ('10:03', 'ERROR'), ('10:04', 'INFO'), ('10:
 <p><strong>BFS (duyệt theo chiều rộng)</strong> dùng <strong>Queue (FIFO)</strong> để mở rộng từng lớp khoảng cách tính từ đỉnh xuất phát: thăm hết mọi đỉnh cách 1 bước (1 hop), rồi mới tới 2 bước, 3 bước... Giống vòng sóng lan trên mặt hồ, <strong>lần đầu tiên BFS chạm đích chắc chắn là đường đi ngắn nhất (ít cạnh nhất)</strong> trên <strong>đồ thị không trọng số (unweighted graph)</strong>.</p>
 <h3 id="dfs-depth-first-search-phat-hien-chu-trinh-va-topological-sort">DFS (Depth-First Search), phát hiện chu trình và Topological Sort</h3>
 <p><strong>DFS (duyệt theo chiều sâu)</strong> dùng <strong>Stack</strong> (hoặc đệ quy) để đi sâu hết một nhánh rồi mới quay lui. Vì đi sâu trước, DFS <strong>không đảm bảo</strong> tìm đường đi ngắn nhất (ví dụ có đường <code>A -&gt; B -&gt; C -&gt; D</code> và <code>A -&gt; D</code>, DFS có thể đi đường dài 3 hop trong khi BFS tìm ra ngay <code>A -&gt; D</code> 1 hop).</p>
-<p>Đổi lại, DFS là công cụ tiêu chuẩn cho bài toán <strong>đồ thị phụ thuộc</strong> (ví dụ 500 microservice phụ thuộc nhau hoặc đồ thị tài nguyên của Terraform):
-- <strong>Phát hiện vòng phụ thuộc (cycle detection)</strong>: trong lúc đi sâu, ta đánh dấu các đỉnh đang nằm trên nhánh hiện tại là <code>visiting</code> (đang thăm) và các đỉnh đã duyệt xong toàn bộ là <code>visited</code>. Nếu gặp lại một đỉnh đang có trạng thái <code>visiting</code>, chắc chắn đồ thị có chu trình (ví dụ <code>web -&gt; api -&gt; auth -&gt; web</code>).
-- <strong>Topological Sort (sắp xếp tô-pô)</strong>: tìm thứ tự khởi động hợp lệ sao cho mọi dịch vụ nền tảng đều chạy trước dịch vụ phụ thuộc nó. Nếu không có cycle, ta chỉ cần đảo ngược thứ tự hoàn tất (<strong>post-order</strong>) của DFS (hoặc dùng thuật toán Kahn bằng BFS đếm bậc vào <code>in-degree</code>) trong <code>O(V + E)</code>.</p>
+<p>Đổi lại, DFS là công cụ tiêu chuẩn cho bài toán <strong>đồ thị phụ thuộc</strong> (ví dụ 500 microservice phụ thuộc nhau hoặc đồ thị tài nguyên của Terraform):</p>
+<ul>
+<li><strong>Phát hiện vòng phụ thuộc (cycle detection)</strong>: trong lúc đi sâu, ta đánh dấu các đỉnh đang nằm trên nhánh hiện tại là <code>visiting</code> (đang thăm) và các đỉnh đã duyệt xong toàn bộ là <code>visited</code>. Nếu gặp lại một đỉnh đang có trạng thái <code>visiting</code>, chắc chắn đồ thị có chu trình (ví dụ <code>web -&gt; api -&gt; auth -&gt; web</code>).</li>
+<li><strong>Topological Sort (sắp xếp tô-pô)</strong>: tìm thứ tự khởi động hợp lệ sao cho mọi dịch vụ nền tảng đều chạy trước dịch vụ phụ thuộc nó. Nếu không có cycle, ta chỉ cần đảo ngược thứ tự hoàn tất (<strong>post-order</strong>) của DFS (hoặc dùng thuật toán Kahn bằng BFS đếm bậc vào <code>in-degree</code>) trong <code>O(V + E)</code>.</li>
+</ul>
 <h3 id="dijkstra-uong-i-ngan-nhat-co-trong-so-khong-am">Dijkstra: Đường đi ngắn nhất có trọng số không âm</h3>
 <p>Khi các cạnh có trọng số khác nhau (ví dụ độ trễ mạng <code>A -&gt; B</code> mất 10 ms, <code>A -&gt; C</code> mất 2 ms, <code>C -&gt; B</code> mất 3 ms), đường nhiều hop hơn có thể nhanh hơn nên BFS không còn đúng. <strong>Thuật toán Dijkstra</strong> giải quyết bài toán này theo hướng tham lam (<strong>greedy</strong>): dùng một <strong>min-heap</strong> để luôn rút ra đỉnh chưa chốt có tổng khoảng cách từ nguồn nhỏ nhất, rồi thư giãn (<strong>relax</strong>) cập nhật khoảng cách tới các hàng xóm của nó.</p>
 <p>Độ phức tạp của Dijkstra với danh sách kề và min-heap là <strong><code>O((V + E) log V)</code></strong> thời gian và <code>O(V)</code> bộ nhớ. <strong>Điều kiện bắt buộc</strong>: mọi trọng số cạnh phải <strong>không âm (<code>&gt;= 0</code>)</strong>. Nếu có cạnh trọng số âm, một đỉnh đã chốt khoảng cách nhỏ nhất có thể bị giảm tiếp về sau làm thuật toán sai; khi có cạnh âm phải dùng <strong>Bellman-Ford</strong>.</p>
@@ -314,9 +328,11 @@ Dijkstra dist: {'A': 0, 'B': 5, 'C': 2}
 <p>Python đặt giới hạn độ sâu đệ quy mặc định là <strong><code>1.000</code></strong> (<code>sys.getrecursionlimit()</code>). Nếu bạn viết hàm đệ quy duyệt một danh sách liên kết 10.000 nút, chương trình sẽ nổ ngay <strong><code>RecursionError: maximum recursion depth exceeded</code></strong>. Vì Python không tối ưu <strong>tail-call recursion</strong>, tăng cứng <code>sys.setrecursionlimit(20000)</code> có thể làm tràn C-stack và gây crash (segmentation fault). Cách sửa sạch và chuẩn nhất là <strong>viết lại bằng vòng lặp <code>while</code> (hoặc dùng một <code>list</code> làm stack trên heap)</strong> để đưa không gian call stack về <strong>O(1)</strong>.</p>
 <h3 id="y-tuong-cot-loi-cua-dynamic-programming-quy-hoach-ong">Ý tưởng cốt lõi của Dynamic Programming (Quy hoạch động)</h3>
 <p>Xét hàm tính số Fibonacci bằng đệ quy ngây thơ: <code>fib(n) = fib(n - 1) + fib(n - 2)</code>. Để tính <code>fib(5)</code>, nó gọi <code>fib(4)</code> và <code>fib(3)</code>; rồi bên trong <code>fib(4)</code> nó <strong>lại tính lại <code>fib(3)</code> từ đầu</strong>. Những bài toán con giống hệt nhau lặp đi lặp lại gọi là <strong>overlapping subproblems (bài toán con gối nhau)</strong>, khiến tổng số bước bùng lên <strong><code>O(2^n)</code></strong> (<code>fib(50)</code> sẽ treo máy).</p>
-<p><strong>Dynamic Programming (DP)</strong> loại bỏ việc tính trùng bằng một nguyên tắc rất đơn giản: <strong>mỗi bài toán con chỉ giải đúng một lần rồi lưu kết quả lại</strong>. Có hai cách triển khai:
-- <strong>Top-down Memoization</strong>: giữ nguyên hàm đệ quy nhưng gắn cache (<code>dict</code> hoặc <code>@functools.lru_cache</code>). Lần đầu gặp <code>fib(k)</code> thì tính và lưu vào cache; mọi lần sau trả về ngay trong <strong>O(1)</strong>. Thời gian rơi từ <code>O(2^n)</code> xuống <strong><code>O(n)</code></strong>, bộ nhớ <strong><code>O(n)</code></strong>.
-- <strong>Bottom-up Tabulation</strong>: tính từ dưới lên bằng vòng lặp (<code>0, 1, 2, ..., n</code>). Với Fibonacci, chỉ cần giữ hai biến <code>a, b</code> nên thời gian <strong><code>O(n)</code></strong> và bộ nhớ giảm xuống còn <strong><code>O(1)</code></strong>!</p>
+<p><strong>Dynamic Programming (DP)</strong> loại bỏ việc tính trùng bằng một nguyên tắc rất đơn giản: <strong>mỗi bài toán con chỉ giải đúng một lần rồi lưu kết quả lại</strong>. Có hai cách triển khai:</p>
+<ul>
+<li><strong>Top-down Memoization</strong>: giữ nguyên hàm đệ quy nhưng gắn cache (<code>dict</code> hoặc <code>@functools.lru_cache</code>). Lần đầu gặp <code>fib(k)</code> thì tính và lưu vào cache; mọi lần sau trả về ngay trong <strong>O(1)</strong>. Thời gian rơi từ <code>O(2^n)</code> xuống <strong><code>O(n)</code></strong>, bộ nhớ <strong><code>O(n)</code></strong>.</li>
+<li><strong>Bottom-up Tabulation</strong>: tính từ dưới lên bằng vòng lặp (<code>0, 1, 2, ..., n</code>). Với Fibonacci, chỉ cần giữ hai biến <code>a, b</code> nên thời gian <strong><code>O(n)</code></strong> và bộ nhớ giảm xuống còn <strong><code>O(1)</code></strong>!</li>
+</ul>
 <pre><code class="language-bash">$ python3 -c &quot;import sys
 from functools import lru_cache
 
@@ -348,9 +364,11 @@ fib(50) memoized: 12586269025
    - <strong>Đọc streaming từng dòng</strong> (<code>for line in f:</code>, tuyệt đối không dùng <code>f.readlines()</code>) và tăng bộ đếm trong <strong>Hash Map (<code>dict</code> / <code>Counter</code>)</strong>. Thời gian <strong><code>O(n)</code></strong>, RAM chỉ tỷ lệ với số IP duy nhất <strong><code>O(unique IPs)</code></strong> (vài chục MB).</li>
 </ol>
 <h3 id="exact-p99-vs-streaming-p99-cho-o-tre">Exact p99 vs Streaming p99 cho độ trễ</h3>
-<p>Phân vị <strong><code>p99</code></strong> nghĩa là 99% request nhanh hơn ngưỡng đó và 1% chậm hơn. Không thể suy ra <code>p99</code> từ trung bình (<strong>mean</strong>), vì chỉ một vài request siêu chậm cũng kéo lệch mean trong khi 90% đến 99% request khác nhanh hơn nhiều.
-- <strong>Tính <code>p99</code> chính xác 100% (exact)</strong>: bắt buộc lưu toàn bộ <code>n</code> mẫu trong <strong><code>O(n)</code> RAM</strong>, rồi sắp xếp (<code>O(n log n)</code>) hoặc dùng thuật toán <strong>Quickselect</strong> (<code>O(n)</code> trung bình để tìm phần tử thứ <code>k</code>).
-- <strong>Theo dõi <code>p99</code> liên tục trong agent giám sát (như Prometheus) với RAM cố định</strong>: dùng <strong>Histogram buckets</strong> hoặc các cấu trúc tóm tắt xác suất (<strong>sketches</strong> như <strong>HDR Histogram</strong>, <strong>DDSketch</strong>), cập nhật mỗi request trong <strong>O(1)</strong> thời gian và <strong>O(1)</strong> bộ nhớ cố định.</p>
+<p>Phân vị <strong><code>p99</code></strong> nghĩa là 99% request nhanh hơn ngưỡng đó và 1% chậm hơn. Không thể suy ra <code>p99</code> từ trung bình (<strong>mean</strong>), vì chỉ một vài request siêu chậm cũng kéo lệch mean trong khi 90% đến 99% request khác nhanh hơn nhiều.</p>
+<ul>
+<li><strong>Tính <code>p99</code> chính xác 100% (exact)</strong>: bắt buộc lưu toàn bộ <code>n</code> mẫu trong <strong><code>O(n)</code> RAM</strong>, rồi sắp xếp (<code>O(n log n)</code>) hoặc dùng thuật toán <strong>Quickselect</strong> (<code>O(n)</code> trung bình để tìm phần tử thứ <code>k</code>).</li>
+<li><strong>Theo dõi <code>p99</code> liên tục trong agent giám sát (như Prometheus) với RAM cố định</strong>: dùng <strong>Histogram buckets</strong> hoặc các cấu trúc tóm tắt xác suất (<strong>sketches</strong> như <strong>HDR Histogram</strong>, <strong>DDSketch</strong>), cập nhật mỗi request trong <strong>O(1)</strong> thời gian và <strong>O(1)</strong> bộ nhớ cố định.</li>
+</ul>
 <pre><code class="language-bash">$ python3 -c &quot;from collections import Counter
 import heapq
 

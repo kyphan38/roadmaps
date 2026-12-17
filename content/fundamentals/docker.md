@@ -141,6 +141,7 @@ $ docker run myapi --port 9090
 ### Exec Form và Shell Form (Bài toán `PID 1` và `SIGTERM`)
 
 Mọi chỉ thị `CMD` và `ENTRYPOINT` có hai cách viết:
+
 - **Exec form (khuyến nghị)**: `CMD ["app", "--serve"]` (mảng JSON). Ứng dụng chạy **trực tiếp làm `PID 1`**.
 - **Shell form (tránh dùng cho lệnh chính)**: `CMD app --serve`. Docker tự động bọc nó thành `/bin/sh -c "app --serve"`, khiến **`/bin/sh` trở thành `PID 1`** còn ứng dụng chỉ là tiến trình con.
 
@@ -189,6 +190,7 @@ Khi cần dừng một container đang chạy, hãy hiểu rõ khác biệt gi�
 - **`docker kill <container>`**: gửi ngay **`SIGKILL`** mà không có thời gian chờ.
 
 Để mở một shell tương tác bên trong container **đang chạy** phục vụ việc kiểm tra, dùng **`docker exec -it <container> sh`**:
+
 - `-i` (`--interactive`): giữ luồng đầu vào chuẩn (`stdin`) mở.
 - `-t` (`--tty`): cấp một terminal ảo.
 
@@ -271,6 +273,7 @@ Address:   172.18.0.2
 **Docker Compose** cho phép định nghĩa và chạy đồng thời nhiều container trong một tệp `compose.yaml`. Mặc định Compose tự tạo một **user-defined bridge network** cho project nên các service gọi nhau bằng tên service (không phải qua `localhost`).
 
 Một hiểu nhầm cực kỳ phổ biến là viết `depends_on: [db]` rồi tưởng rằng service `api` sẽ chờ database khởi động xong hoàn toàn mới chạy. Thực tế:
+
 - Mặc định `depends_on: [db]` **chỉ đảm bảo thứ tự start container** (`db` được khởi chạy trước `api`), hoàn toàn **không chờ** tiến trình PostgreSQL bên trong sẵn sàng nhận kết nối, và cũng không tự khởi động lại `api` khi `db` restart.
 - Để chờ database thực sự sẵn sàng, cần khai báo **`healthcheck`** cho `db` và dùng **`condition: service_healthy`**. Dù vậy, mã nguồn ứng dụng vẫn luôn nên có cơ chế tự thử lại kết nối (retry).
 

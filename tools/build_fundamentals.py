@@ -19,7 +19,7 @@ OUT = ROOT / "site" / "tracks" / "fundamentals"
 
 # Page order matches the flashcard decks.
 ORDER = {
-    "Start": ["learning-map", "request-journey", "numbers-to-know", "mental-math", "scenario-playbook"],
+    "Start": ["learning-map", "request-journey", "numbers-to-know", "mental-math", "logic-thinking", "scenario-playbook"],
     "DevOps": ["kubernetes", "linux", "networking", "docker", "terraform", "aws", "cicd-git",
                "observability-sre", "security", "scripting", "devops-general", "ai"],
     "CS": ["data-structures", "algorithms", "binary", "computer-architecture", "operating-systems",
@@ -62,7 +62,25 @@ def parse(path):
     return meta, body
 
 
+LIST_ITEM = re.compile(r"^\s{0,3}([-*]|\d+\.)\s")
+
+
+def fix_lists(body):
+    """Python-Markdown needs a blank line before a list that follows a paragraph line."""
+    out, fence = [], False
+    for line in body.split("\n"):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        prev = out[-1] if out else ""
+        if (not fence and LIST_ITEM.match(line) and prev.strip() and not LIST_ITEM.match(prev)
+                and not prev.startswith((" ", "\t", ">", "|", "#", "---")) and not prev.lstrip().startswith("```")):
+            out.append("")
+        out.append(line)
+    return "\n".join(out)
+
+
 def render(body):
+    body = fix_lists(body)
     md = markdown.Markdown(extensions=["fenced_code", "tables", "toc", "sane_lists"],
                            extension_configs={"toc": {"toc_depth": "2"}})
     out = md.convert(body)

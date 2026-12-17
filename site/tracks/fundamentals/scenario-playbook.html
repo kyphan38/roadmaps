@@ -36,14 +36,16 @@
 <h3 id="tu-duy-giai-quyet">Tư duy giải quyết</h3>
 <p>Nếu hệ thống tăng gấp đôi (số service, cluster, traffic) mà đội ngũ vẫn giữ nguyên, cách duy nhất để không sụp đổ là <strong>tách rời công việc vận hành khỏi quy mô hạ tầng</strong> (giảm <strong>toil</strong>, tức công việc thủ công lặp lại tăng tuyến tính theo quy mô). Xem định nghĩa đầy đủ về toil và error budget tại <a href="sre-practice.html">SRE in Practice</a>.</p>
 <p><strong>Toán toil nhanh:</strong> Giả sử đội có 4 kỹ sư, mỗi người làm 40 giờ/tuần (tổng 160 giờ/tuần). Hiện tại toil chiếm 30% = 48 giờ/tuần. Nếu hệ thống tăng gấp đôi mà không tự động hóa, toil tăng gấp đôi lên <strong>96 giờ/tuần = 60%</strong> tổng thời gian, vượt trần 50% của SRE: cả đội chỉ còn lo vá lỗi và hết thời gian cải tiến.</p>
-<p>Các bước ưu tiên:
-1. <strong>Đo toil trước:</strong> Gắn nhãn ticket và cảnh báo trong 2 tuần để tìm top 3 việc tốn giờ nhất (ví dụ: cấp quyền thủ công, restart pod, duyệt deploy).
-2. <strong>Tự động hóa việc lặp lại:</strong> Viết script, chuẩn hóa <strong>IaC</strong> (Infrastructure as Code), xây cổng <strong>self-service</strong> (dev tự tạo môi trường qua PR hoặc template), chuyển runbook thành code chạy tự động.
-3. <strong>Chuẩn hóa (Standardize):</strong> Dùng golden image, Helm chart chuẩn và <strong>một đường deploy duy nhất</strong> (CI/CD + GitOps) thay vì mỗi service một kiểu.
-4. <strong>Giảm nhiễu cảnh báo bằng SLO:</strong> Chỉ gọi on-call khi người dùng bị ảnh hưởng (burn-rate alert), không gọi vì CPU nhích lên 80%.
-5. <strong>Auto-scaling và auto-remediation:</strong> Dùng HPA/KEDA tự co giãn pod, liveness probe tự khởi động lại tiến trình treo, Cluster Autoscaler hoặc Karpenter tự thêm node.
-6. <strong>Bỏ duyệt thủ công bằng policy gate:</strong> Thay bước "nhắn SRE duyệt PR" bằng kiểm tra tự động (OPA/Kyverno, Terraform plan check, security scan trong CI).
-7. <strong>Đo lại kết quả:</strong> Theo dõi giờ toil/tuần, <strong>MTTR</strong> (Mean Time To Recovery, thời gian khôi phục trung bình) và số ticket trên mỗi kỹ sư sau 1 tháng.</p>
+<p>Các bước ưu tiên:</p>
+<ol>
+<li><strong>Đo toil trước:</strong> Gắn nhãn ticket và cảnh báo trong 2 tuần để tìm top 3 việc tốn giờ nhất (ví dụ: cấp quyền thủ công, restart pod, duyệt deploy).</li>
+<li><strong>Tự động hóa việc lặp lại:</strong> Viết script, chuẩn hóa <strong>IaC</strong> (Infrastructure as Code), xây cổng <strong>self-service</strong> (dev tự tạo môi trường qua PR hoặc template), chuyển runbook thành code chạy tự động.</li>
+<li><strong>Chuẩn hóa (Standardize):</strong> Dùng golden image, Helm chart chuẩn và <strong>một đường deploy duy nhất</strong> (CI/CD + GitOps) thay vì mỗi service một kiểu.</li>
+<li><strong>Giảm nhiễu cảnh báo bằng SLO:</strong> Chỉ gọi on-call khi người dùng bị ảnh hưởng (burn-rate alert), không gọi vì CPU nhích lên 80%.</li>
+<li><strong>Auto-scaling và auto-remediation:</strong> Dùng HPA/KEDA tự co giãn pod, liveness probe tự khởi động lại tiến trình treo, Cluster Autoscaler hoặc Karpenter tự thêm node.</li>
+<li><strong>Bỏ duyệt thủ công bằng policy gate:</strong> Thay bước "nhắn SRE duyệt PR" bằng kiểm tra tự động (OPA/Kyverno, Terraform plan check, security scan trong CI).</li>
+<li><strong>Đo lại kết quả:</strong> Theo dõi giờ toil/tuần, <strong>MTTR</strong> (Mean Time To Recovery, thời gian khôi phục trung bình) và số ticket trên mỗi kỹ sư sau 1 tháng.</li>
+</ol>
 <h3 id="vi-du-thuc-te-thong-ke-top-toil-va-at-policy-gate-tu-ong">Ví dụ thực tế: Thống kê top toil và đặt policy gate tự động</h3>
 <pre><code class="language-bash"># Tổng hợp giờ toil theo loại ticket từ file export CSV hàng tuần
 $ awk -F',' 'NR&gt;1 {sum[$2]+=$3} END {for (k in sum) printf &quot;%-22s %4.1f h/week\n&quot;, k, sum[k]}' toil_log.csv | sort -k2 -nr
@@ -56,9 +58,11 @@ cert_renewal            4.5 h/week
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> First, I would measure where the team spends time by tagging tickets and alerts for two weeks to find the top sources of toil. Next, I would eliminate the biggest manual tasks through IaC templates, self-service workflows, and one standard CI/CD path so every new service looks the same. I would also switch to SLO-based alerts, enable autoscaling, and replace manual approvals with automated policy gates. Finally, I would track toil hours per week, MTTR, and tickets per engineer to confirm the workload stays flat as the system grows.</p>
 </blockquote>
-<p><strong>Câu hỏi đào sâu (Dig deeper):</strong>
-- <em>Q: Nếu dev phàn nàn chuẩn hóa làm họ mất linh hoạt?</em> -&gt; A: Cung cấp "paved road" (đường chuẩn có sẵn monitoring, CI/CD, bảo mật); ai đi đường chuẩn được SRE hỗ trợ đầy đủ, ai đi đường riêng phải tự trực vận hành phần đó.
-- <em>Q: Đánh đổi của việc tự động hóa nhanh là gì?</em> -&gt; A: Code tự động hóa cũng cần bảo trì và có thể nhân rộng lỗi rất nhanh nếu thiếu giới hạn blast radius (như canary rollout hoặc dry-run).</p>
+<p><strong>Câu hỏi đào sâu (Dig deeper):</strong></p>
+<ul>
+<li><em>Q: Nếu dev phàn nàn chuẩn hóa làm họ mất linh hoạt?</em> -&gt; A: Cung cấp "paved road" (đường chuẩn có sẵn monitoring, CI/CD, bảo mật); ai đi đường chuẩn được SRE hỗ trợ đầy đủ, ai đi đường riêng phải tự trực vận hành phần đó.</li>
+<li><em>Q: Đánh đổi của việc tự động hóa nhanh là gì?</em> -&gt; A: Code tự động hóa cũng cần bảo trì và có thể nhân rộng lỗi rất nhanh nếu thiếu giới hạn blast radius (như canary rollout hoặc dry-run).</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Tạo một file <code>toil_log.csv</code> mẫu 10 dòng rồi chạy lệnh <code>awk</code> ở trên để quen cách tổng hợp nhanh trên terminal.</p>
 <hr />
 <h2 id="3-how-do-you-automate-x-tu-duy-chon-viec-e-tu-ong-hoa">3. "How do you automate X?" (Tư duy chọn việc để tự động hóa)</h2>
@@ -67,9 +71,11 @@ cert_renewal            4.5 h/week
 <blockquote>
 <p><strong>Giá trị tự động hóa = Tần suất (<code>Frequency</code>) x Thời gian mỗi lần (<code>Time</code>) x Rủi ro sai sót thủ công (<code>Risk</code>)</strong></p>
 </blockquote>
-<p>So sánh giá trị này với <strong>chi phí viết + chi phí bảo trì</strong> công cụ tự động:
-- <strong>Nên tự động hóa:</strong> Làm hàng ngày/hàng tuần, dễ sai nếu gõ tay (xoay vòng chứng chỉ TLS, tạo namespace/IAM, backup &amp; restore test, cập nhật bảo mật).
-- <strong>KHÔNG nên tự động hóa:</strong> Việc chỉ làm 1 lần rồi bỏ; quy trình chưa ổn định còn đổi liên tục mỗi tuần; thao tác có sức công phá quá lớn (xóa dữ liệu production) mà chưa có bước xác nhận hoặc cơ chế <strong>idempotent</strong> (chạy lại nhiều lần vẫn cho đúng một kết quả, không gây hại).</p>
+<p>So sánh giá trị này với <strong>chi phí viết + chi phí bảo trì</strong> công cụ tự động:</p>
+<ul>
+<li><strong>Nên tự động hóa:</strong> Làm hàng ngày/hàng tuần, dễ sai nếu gõ tay (xoay vòng chứng chỉ TLS, tạo namespace/IAM, backup &amp; restore test, cập nhật bảo mật).</li>
+<li><strong>KHÔNG nên tự động hóa:</strong> Việc chỉ làm 1 lần rồi bỏ; quy trình chưa ổn định còn đổi liên tục mỗi tuần; thao tác có sức công phá quá lớn (xóa dữ liệu production) mà chưa có bước xác nhận hoặc cơ chế <strong>idempotent</strong> (chạy lại nhiều lần vẫn cho đúng một kết quả, không gây hại).</li>
+</ul>
 <h3 id="vi-du-thuc-te-mau-script-tu-ong-hoa-an-toan">Ví dụ thực tế: Mẫu script tự động hóa an toàn</h3>
 <pre><code class="language-bash">#!/usr/bin/env bash
 set -euo pipefail
@@ -87,8 +93,10 @@ done
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> Before automating any task, I weigh frequency, time spent, and error risk against the cost of building and maintaining the automation. I automate repetitive or error-prone work, and skip one-off or unstable processes. When I build automation, I make it idempotent, support a dry-run mode, log every action, and add guardrails so a bug cannot break production at scale.</p>
 </blockquote>
-<p><strong>Câu hỏi đào sâu:</strong>
-- <em>Q: Làm sao tránh script tự động gây sự cố diện rộng?</em> -&gt; A: Chạy dry-run trước, giới hạn phạm vi (một namespace hoặc 10% node), bật audit log và kiểm tra điều kiện tiên quyết trước khi sửa.</p>
+<p><strong>Câu hỏi đào sâu:</strong></p>
+<ul>
+<li><em>Q: Làm sao tránh script tự động gây sự cố diện rộng?</em> -&gt; A: Chạy dry-run trước, giới hạn phạm vi (một namespace hoặc 10% node), bật audit log và kiểm tra điều kiện tiên quyết trước khi sửa.</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Chạy thử một script nhỏ với biến <code>DRY_RUN=true</code> trước rồi mới đặt <code>DRY_RUN=false</code> trên thư mục <code>/tmp/test-auto</code> để tạo thói quen kiểm tra an toàn.</p>
 <hr />
 <h2 id="4-how-do-you-monitor-a-kubernetes-cluster-give-the-concrete-steps">4. "How do you monitor a Kubernetes cluster? Give the concrete steps."</h2>
@@ -146,9 +154,11 @@ sum by (namespace, pod) (rate(container_cpu_cfs_throttled_periods_total[5m]))
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> I structure Kubernetes monitoring across five layers: nodes, control plane, workloads, application metrics, and cost. Concretely, I deploy <code>kube-prometheus-stack</code> via Helm, which gives me Prometheus, Alertmanager, Grafana, <code>node-exporter</code>, and <code>kube-state-metrics</code>, while cAdvisor in kubelet exposes container metrics. I pair that with centralized logs like Loki. I configure alerts for high-signal issues like CrashLoopBackOff, apiserver 5xx, and disk filling up, set 15-day local retention on SSD, and use Thanos or Mimir if we need long-term storage.</p>
 </blockquote>
-<p><strong>Câu hỏi đào sâu:</strong>
-- <em>Q: Nếu Kubernetes là managed (EKS/GKE), bạn có scrape được <code>etcd</code> không?</em> -&gt; A: Không truy cập trực tiếp node control plane; ta lấy metric control plane qua endpoint cloud provider cung cấp (CloudWatch/Cloud Monitoring) hoặc <code>/metrics</code> của API server.
-- <em>Q: Làm sao tránh Prometheus bị OOM khi cụm lớn?</em> -&gt; A: Kiểm soát <strong>cardinality</strong> (tránh label giá trị vô hạn như <code>user_id</code>, <code>request_id</code>), giới hạn <code>sample_limit</code> trong <code>ServiceMonitor</code>, và tách Prometheus theo cluster hoặc sharding.</p>
+<p><strong>Câu hỏi đào sâu:</strong></p>
+<ul>
+<li><em>Q: Nếu Kubernetes là managed (EKS/GKE), bạn có scrape được <code>etcd</code> không?</em> -&gt; A: Không truy cập trực tiếp node control plane; ta lấy metric control plane qua endpoint cloud provider cung cấp (CloudWatch/Cloud Monitoring) hoặc <code>/metrics</code> của API server.</li>
+<li><em>Q: Làm sao tránh Prometheus bị OOM khi cụm lớn?</em> -&gt; A: Kiểm soát <strong>cardinality</strong> (tránh label giá trị vô hạn như <code>user_id</code>, <code>request_id</code>), giới hạn <code>sample_limit</code> trong <code>ServiceMonitor</code>, và tách Prometheus theo cluster hoặc sharding.</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Cài <code>kube-prometheus-stack</code> trên cụm <code>kind</code> cục bộ với bản values rút gọn, port-forward Grafana (<code>kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80</code>) và mở dashboard <code>Kubernetes / Compute Resources / Cluster</code>.</p>
 <hr />
 <h2 id="5-what-data-does-monitoring-collect-va-where-does-grafana-store-the-data">5. "What data does monitoring collect?" và "Where does Grafana store the data?"</h2>
@@ -217,8 +227,10 @@ drwxr-xr-x 3 nobody nobody 4.0K Dec 17 07:15 wal             # Write-Ahead Log
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> That is a common misconception: Grafana does not store metric data. It queries data sources like Prometheus, Loki, or CloudWatch on demand when you load a dashboard. Grafana only stores its own configuration, such as dashboards, users, and data source settings, in SQLite by default or PostgreSQL/MySQL in production. The actual time-series data lives in Prometheus's local TSDB on disk with WAL and blocks for 15 days by default, or in remote storage like Thanos or Mimir for long-term retention.</p>
 </blockquote>
-<p><strong>Câu hỏi đào sâu:</strong>
-- <em>Q: Nếu mất pod Prometheus đang chạy thì dữ liệu 2 giờ gần nhất trong RAM có mất không?</em> -&gt; A: Không mất, vì Prometheus ghi mọi mẫu mới vào WAL trên đĩa trước; khi khởi động lại, nó đọc lại WAL để khôi phục head block.</p>
+<p><strong>Câu hỏi đào sâu:</strong></p>
+<ul>
+<li><em>Q: Nếu mất pod Prometheus đang chạy thì dữ liệu 2 giờ gần nhất trong RAM có mất không?</em> -&gt; A: Không mất, vì Prometheus ghi mọi mẫu mới vào WAL trên đĩa trước; khi khởi động lại, nó đọc lại WAL để khôi phục head block.</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Chạy lệnh <code>ls -lh</code> bên trong thư mục dữ liệu của Prometheus (Docker hoặc kind) để quan sát tận mắt thư mục <code>wal/</code> và các thư mục block ULID.</p>
 <hr />
 <h2 id="6-how-do-you-know-your-monitoring-works">6. "How do you know your monitoring works?"</h2>
@@ -263,8 +275,10 @@ TestAlert  2026-12-17 09:00:00 UTC
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> I verify monitoring in layers. First, meta-monitoring: I watch Prometheus itself, track <code>up</code> metrics and scrape errors, and run an always-firing Watchdog alert sent to an external dead man's switch so we get paged if the whole alerting pipeline dies. Second, I run end-to-end test alerts to confirm pages actually reach on-call. Third, I use external synthetic probes to catch DNS or TLS issues. Finally, we validate alert coverage during game days and after every incident postmortem by asking whether monitoring caught the issue before users did.</p>
 </blockquote>
-<p><strong>Câu hỏi đào sâu:</strong>
-- <em>Q: Nếu cụm Kubernetes chứa cả ứng dụng lẫn Prometheus bị mất điện hoàn toàn thì sao?</em> -&gt; A: Chính vì thế dead man's switch và blackbox probe phải đặt <strong>bên ngoài</strong> cụm đó (một region khác hoặc dịch vụ SaaS bên thứ ba).</p>
+<p><strong>Câu hỏi đào sâu:</strong></p>
+<ul>
+<li><em>Q: Nếu cụm Kubernetes chứa cả ứng dụng lẫn Prometheus bị mất điện hoàn toàn thì sao?</em> -&gt; A: Chính vì thế dead man's switch và blackbox probe phải đặt <strong>bên ngoài</strong> cụm đó (một region khác hoặc dịch vụ SaaS bên thứ ba).</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Dùng <code>amtool</code> (hoặc <code>curl -XPOST</code> vào <code>/api/v2/alerts</code> của Alertmanager trên môi trường lab) gửi một <code>TestAlert</code> và kiểm tra xem webhook/Slack test có nhận được thông báo không.</p>
 <hr />
 <h2 id="7-migrate-an-application-from-aws-to-gcp-what-is-the-first-thing-you-do-how-do-you-prepare-what-are-the-steps">7. "Migrate an application from AWS to GCP. What is the first thing you do, how do you prepare, what are the steps?"</h2>
@@ -347,9 +361,11 @@ Created transfer job: transferJobs/8472910384729103847
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> First, I would clarify why we are migrating, the success criteria, and the allowed downtime window. Second, I would inventory all services, databases, IAM, DNS, and third-party dependencies, map AWS services to GCP equivalents, and pick a strategy per component such as replatforming EKS to GKE and RDS to Cloud SQL. Third, I would build the GCP landing zone with Terraform, set up private connectivity like Cloud VPN, and deploy monitoring on GCP before any traffic moves. Fourth, for data, I would run continuous replication with Database Migration Service and incremental sync with Storage Transfer Service well before cutover. Finally, I would rehearse in staging, lower DNS TTL early, freeze writes briefly for the final sync, cut over with a tested rollback plan, and decommission AWS only after a stability window.</p>
 </blockquote>
-<p><strong>Câu hỏi đào sâu:</strong>
-- <em>Q: Nếu sau cutover 2 tiếng phát hiện lỗi nghiêm trọng, bạn rollback dữ liệu thế nào?</em> -&gt; A: Nếu cần khả năng rollback không mất dữ liệu (zero data loss), phải cấu hình sẵn <strong>reverse replication</strong> từ GCP ngược về AWS trước khi mở ghi trên GCP; nếu không thì chỉ rollback tức thì khi chưa có ghi quan trọng hoặc phải chạy script reconcile sau.
-- <em>Q: Tại sao dải CIDR của VPC trên GCP không được trùng với AWS?</em> -&gt; A: Vì trong giai đoạn đồng bộ dữ liệu hai cloud nối với nhau qua VPN/Interconnect; trùng CIDR sẽ gây xung đột bảng định tuyến (routing conflict).</p>
+<p><strong>Câu hỏi đào sâu:</strong></p>
+<ul>
+<li><em>Q: Nếu sau cutover 2 tiếng phát hiện lỗi nghiêm trọng, bạn rollback dữ liệu thế nào?</em> -&gt; A: Nếu cần khả năng rollback không mất dữ liệu (zero data loss), phải cấu hình sẵn <strong>reverse replication</strong> từ GCP ngược về AWS trước khi mở ghi trên GCP; nếu không thì chỉ rollback tức thì khi chưa có ghi quan trọng hoặc phải chạy script reconcile sau.</li>
+<li><em>Q: Tại sao dải CIDR của VPC trên GCP không được trùng với AWS?</em> -&gt; A: Vì trong giai đoạn đồng bộ dữ liệu hai cloud nối với nhau qua VPN/Interconnect; trùng CIDR sẽ gây xung đột bảng định tuyến (routing conflict).</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Dùng <code>dig +noall +answer &lt;domain&gt;</code> trên một tên miền công khai để xem giá trị TTL thực tế (cột thứ 2).</p>
 <hr />
 <h2 id="8-how-do-you-confirm-the-migration-succeeded">8. "How do you confirm the migration succeeded?"</h2>
@@ -382,17 +398,21 @@ $ psql &quot;$GCP_DB_URL&quot; -c &quot;SELECT count(*), max(updated_at) FROM or
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> Success must be measured against criteria agreed upon before the migration starts. Right after cutover, I run automated smoke and functional tests, and validate data integrity using row counts, checksums, and sample comparisons. Next, I compare latency, error rates, and throughput on our GCP dashboards directly against the AWS baseline SLOs, ideally ramping traffic gradually with weighted DNS. Finally, I confirm no rollback is needed across a full stability window including peak traffic, review cost and security posture, and get business sign-off before decommissioning AWS.</p>
 </blockquote>
-<p><strong>Câu hỏi đào sâu:</strong>
-- <em>Q: Nếu latency trên GCP cao hơn AWS 40 ms thì kiểm tra gì đầu tiên?</em> -&gt; A: Kiểm tra xem có dịch vụ phụ thuộc nào (database, Redis, API đối tác) vẫn đang nằm bên AWS khiến mỗi request phải đi xuyên qua VPN giữa hai cloud hay không.</p>
+<p><strong>Câu hỏi đào sâu:</strong></p>
+<ul>
+<li><em>Q: Nếu latency trên GCP cao hơn AWS 40 ms thì kiểm tra gì đầu tiên?</em> -&gt; A: Kiểm tra xem có dịch vụ phụ thuộc nào (database, Redis, API đối tác) vẫn đang nằm bên AWS khiến mỗi request phải đi xuyên qua VPN giữa hai cloud hay không.</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Dùng <code>sha256sum</code> so sánh một thư mục gốc và bản sao của nó trong <code>/tmp</code> để thực hành kiểm tra tính toàn vẹn dữ liệu.</p>
 <hr />
 <h2 id="9-hai-tinh-huong-phu-hay-gap">9. Hai tình huống phụ hay gặp</h2>
 <h3 id="tinh-huong-a-a-deploy-is-slow-how-do-you-make-it-faster">Tình huống A: "A deploy is slow, how do you make it faster?"</h3>
 <p><strong>Tư duy:</strong> Đừng đoán mò, hãy <strong>đo thời gian từng giai đoạn (stage)</strong> trong pipeline CI/CD trước (checkout -&gt; build -&gt; test -&gt; push image -&gt; rollout K8s) để tìm đúng nút cổ chai. Xem thêm về chiến lược triển khai tại <a href="devops-general.html">DevOps General</a>.</p>
-<p>Các cách tối ưu hiệu quả nhất theo từng nút cổ chai:
-- <strong>Build chậm:</strong> Tận dụng <strong>Docker layer caching</strong> (đặt bước <code>COPY package.json</code> / <code>go.mod</code> và cài dependency trước <code>COPY .</code>), dùng BuildKit cache mount, chuyển sang multi-stage build để ảnh nhẹ hơn.
-- <strong>Test chậm:</strong> Chạy unit test song song (parallel sharding), tách integration test nặng sang pipeline riêng hoặc chỉ chạy phần test liên quan đến module thay đổi.
-- <strong>Rollout K8s chậm:</strong> Rà soát <code>readinessProbe</code> (<code>initialDelaySeconds</code> đặt quá cao), cấu hình <code>maxSurge</code> hợp lý và bật pre-pull/cache image ở registry gần cụm (cùng region).</p>
+<p>Các cách tối ưu hiệu quả nhất theo từng nút cổ chai:</p>
+<ul>
+<li><strong>Build chậm:</strong> Tận dụng <strong>Docker layer caching</strong> (đặt bước <code>COPY package.json</code> / <code>go.mod</code> và cài dependency trước <code>COPY .</code>), dùng BuildKit cache mount, chuyển sang multi-stage build để ảnh nhẹ hơn.</li>
+<li><strong>Test chậm:</strong> Chạy unit test song song (parallel sharding), tách integration test nặng sang pipeline riêng hoặc chỉ chạy phần test liên quan đến module thay đổi.</li>
+<li><strong>Rollout K8s chậm:</strong> Rà soát <code>readinessProbe</code> (<code>initialDelaySeconds</code> đặt quá cao), cấu hình <code>maxSurge</code> hợp lý và bật pre-pull/cache image ở registry gần cụm (cùng region).</li>
+</ul>
 <pre><code class="language-bash"># Ví dụ sắp xếp Dockerfile tận dụng layer cache (chỉ cài lại thư viện khi requirements.txt đổi)
 FROM python:3.12-slim
 WORKDIR /app
@@ -404,16 +424,20 @@ CMD [&quot;gunicorn&quot;, &quot;app:app&quot;]
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> First, I measure each stage of the pipeline to find the real bottleneck instead of guessing. If builds are slow, I optimize Docker layer caching, use multi-stage builds, and cache dependencies. If tests are slow, I parallelize them and split heavy integration suites out of the fast path. If Kubernetes rollout is slow, I tune readiness probe delays, use regional registries, and adjust <code>maxSurge</code>, then verify the new deploy time against our baseline.</p>
 </blockquote>
-<p><strong>Câu hỏi đào sâu:</strong>
-- <em>Q: Tăng tốc deploy có đánh đổi rủi ro gì?</em> -&gt; A: Bỏ bớt test hoặc tăng <code>maxSurge</code> quá mạnh có thể đẩy bug lên production nhanh hơn; cần giữ nguyên các chốt kiểm tra an toàn cốt lõi và dùng canary rollout.</p>
+<p><strong>Câu hỏi đào sâu:</strong></p>
+<ul>
+<li><em>Q: Tăng tốc deploy có đánh đổi rủi ro gì?</em> -&gt; A: Bỏ bớt test hoặc tăng <code>maxSurge</code> quá mạnh có thể đẩy bug lên production nhanh hơn; cần giữ nguyên các chốt kiểm tra an toàn cốt lõi và dùng canary rollout.</li>
+</ul>
 <h3 id="tinh-huong-b-how-do-you-reduce-on-call-alert-noise">Tình huống B: "How do you reduce on-call alert noise?"</h3>
 <p><strong>Tư duy:</strong> Nhiễu cảnh báo gây <strong>alert fatigue</strong> (mệt mỏi cảnh báo), khiến kỹ sư bỏ sót sự cố thật. Mục tiêu là mọi tiếng chuông đánh thức người trực phải <strong>có thể hành động ngay (actionable)</strong> và <strong>gắn với tác động người dùng</strong>. Xem thêm tại <a href="sre-practice.html">SRE in Practice</a>.</p>
-<p>Các bước cụ thể:
-1. <strong>Kiểm toán 30 ngày qua:</strong> Liệt kê top 10 alert nổ nhiều nhất và tỷ lệ báo động giả (false positive).
-2. <strong>Xóa hoặc hạ cấp alert không cần hành động:</strong> Chuyển alert mang tính thông tin sang ticket hoặc Slack không gắn chuông; xóa alert trùng lặp.
-3. <strong>Chuyển từ cảnh báo nguyên nhân sang triệu chứng (SLO/Burn-rate):</strong> Không gọi lúc 3 giờ sáng vì <code>CPU &gt; 80%</code>; chỉ gọi khi error rate hoặc latency đang đốt error budget.
-4. <strong>Gom nhóm và ức chế (Group &amp; Inhibit) trong Alertmanager:</strong> Nếu cả một node chết, chỉ bắn 1 alert <code>NodeDown</code> thay vì 50 alert <code>PodDown</code> cho từng pod trên node đó.
-5. <strong>Bắt buộc gắn Runbook và tự động sửa (Auto-remediation):</strong> Mọi alert gọi on-call phải kèm link runbook rõ ràng; lỗi lặp lại đơn giản thì tự xử lý bằng automation.</p>
+<p>Các bước cụ thể:</p>
+<ol>
+<li><strong>Kiểm toán 30 ngày qua:</strong> Liệt kê top 10 alert nổ nhiều nhất và tỷ lệ báo động giả (false positive).</li>
+<li><strong>Xóa hoặc hạ cấp alert không cần hành động:</strong> Chuyển alert mang tính thông tin sang ticket hoặc Slack không gắn chuông; xóa alert trùng lặp.</li>
+<li><strong>Chuyển từ cảnh báo nguyên nhân sang triệu chứng (SLO/Burn-rate):</strong> Không gọi lúc 3 giờ sáng vì <code>CPU &gt; 80%</code>; chỉ gọi khi error rate hoặc latency đang đốt error budget.</li>
+<li><strong>Gom nhóm và ức chế (Group &amp; Inhibit) trong Alertmanager:</strong> Nếu cả một node chết, chỉ bắn 1 alert <code>NodeDown</code> thay vì 50 alert <code>PodDown</code> cho từng pod trên node đó.</li>
+<li><strong>Bắt buộc gắn Runbook và tự động sửa (Auto-remediation):</strong> Mọi alert gọi on-call phải kèm link runbook rõ ràng; lỗi lặp lại đơn giản thì tự xử lý bằng automation.</li>
+</ol>
 <pre><code class="language-yaml"># Alertmanager: ức chế cảnh báo Pod khi cả Node đã Down
 inhibit_rules:
   - source_matchers: [alertname=&quot;NodeDown&quot;]
@@ -441,7 +465,7 @@ inhibit_rules:
 <li>Trang liên quan trong track này: <a href="mental-math.html">Mental Math &amp; Searching</a>, <a href="observability-sre.html">Observability &amp; SRE</a>, <a href="sre-practice.html">SRE in Practice</a>, <a href="cloud-architecture.html">Cloud Architecture</a>, <a href="devops-general.html">DevOps General</a>.</li>
 </ul>
     </article>
-    <nav class="fx-nav"><a class="fx-nav-prev" href="mental-math.html">&larr; Mental Math &amp; Searching</a><a class="fx-nav-next" href="kubernetes.html">Kubernetes &rarr;</a></nav>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="logic-thinking.html">&larr; Logic Thinking</a><a class="fx-nav-next" href="kubernetes.html">Kubernetes &rarr;</a></nav>
   </div>
 </body>
 </html>

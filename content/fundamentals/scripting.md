@@ -208,6 +208,7 @@ $ sed -n '10,20p' app.log
 ```
 
 Đọc output:
+
 - `grep -q` rất sạch khi dùng trong `if` vì không làm rác stdout (khác với `-v` đảo kết quả, `-n` hiện số dòng, `-c` in số đếm).
 - Trong `awk`, `$1` là cột đầu, `$0` là **toàn bộ dòng**, `$NF` là cột cuối cùng, `-F:` đổi dấu phân cách sang `:` (mặc định là khoảng trắng), và `-v` dùng để truyền biến từ ngoài vào `awk`.
 - Trong `sed`, không có `-n` thì `sed` mặc định in mọi dòng; thêm `-n '10,20p'` chỉ in đúng đoạn 10 đến 20 (khác với `'10,20d'` là xóa đoạn đó và in phần còn lại, hay `-i` là sửa trực tiếp vào file).

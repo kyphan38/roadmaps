@@ -65,11 +65,13 @@ Total: 2 (HIGH: 1, CRITICAL: 1)
 └──────────┴────────────────┴──────────┴───────────────────┴───────────────┴─────────────────────────────┘
 </code></pre>
 <p><strong>Đọc output:</strong> Cờ <code>--ignore-unfixed</code> giúp lọc bớt tiếng ồn từ những CVE chưa có bản vá để đội ngũ tập trung vào lỗ hổng xử lý được ngay.</p>
-<p>Một lỗi hay gặp là chặn CI ngay khi có bất kỳ CVE nào có điểm <strong>CVSS</strong> (thang 0 đến 10) cao. Trong thực tế, <strong>CVSS không bằng rủi ro thực tế</strong>. Khi <strong>triage</strong> (phân loại ưu tiên) hàng trăm CVE, hãy hỏi 4 câu theo thứ tự:
-1. <strong>Đã có Fixed Version chưa?</strong> Nếu có bản vá, nâng cấp base image hoặc dependency ngay.
-2. <strong>Reachability (Khả năng chạm tới):</strong> Ứng dụng có thực sự gọi hàm bị lỗi đó không? Ví dụ lỗi nằm trong công cụ dòng lệnh <code>curl</code> hoặc <code>libxml</code> nằm thừa trong base image mà ứng dụng không bao giờ đụng tới -&gt; xóa công cụ đó hoặc đổi sang minimal image.
-3. <strong>Exploitability (Khả năng bị khai thác thật):</strong> CVE có nằm trong danh sách bị khai thác ngoài thực tế (<strong>CISA KEV</strong>) hoặc có điểm <strong>EPSS</strong> cao không?
-4. <strong>Exposure (Mức độ lộ diện):</strong> Dịch vụ có tiếp nhận traffic từ Internet công khai hay chỉ chạy batch nội bộ?</p>
+<p>Một lỗi hay gặp là chặn CI ngay khi có bất kỳ CVE nào có điểm <strong>CVSS</strong> (thang 0 đến 10) cao. Trong thực tế, <strong>CVSS không bằng rủi ro thực tế</strong>. Khi <strong>triage</strong> (phân loại ưu tiên) hàng trăm CVE, hãy hỏi 4 câu theo thứ tự:</p>
+<ol>
+<li><strong>Đã có Fixed Version chưa?</strong> Nếu có bản vá, nâng cấp base image hoặc dependency ngay.</li>
+<li><strong>Reachability (Khả năng chạm tới):</strong> Ứng dụng có thực sự gọi hàm bị lỗi đó không? Ví dụ lỗi nằm trong công cụ dòng lệnh <code>curl</code> hoặc <code>libxml</code> nằm thừa trong base image mà ứng dụng không bao giờ đụng tới -&gt; xóa công cụ đó hoặc đổi sang minimal image.</li>
+<li><strong>Exploitability (Khả năng bị khai thác thật):</strong> CVE có nằm trong danh sách bị khai thác ngoài thực tế (<strong>CISA KEV</strong>) hoặc có điểm <strong>EPSS</strong> cao không?</li>
+<li><strong>Exposure (Mức độ lộ diện):</strong> Dịch vụ có tiếp nhận traffic từ Internet công khai hay chỉ chạy batch nội bộ?</li>
+</ol>
 <p><strong>Thử ở nhà:</strong> Nếu đã cài <code>trivy</code> (hoặc chạy qua Docker <code>docker run --rm aquasec/trivy image --severity CRITICAL alpine:3.20</code>), quét thử một image <code>alpine:3.20</code> và so sánh số lượng CVE với <code>ubuntu:22.04</code> hoặc <code>python:3.12</code>. Kết quả mong đợi: <code>alpine</code> có ít CVE hơn rất nhiều vì chứa ít gói cài sẵn.</p>
 <hr />
 <h2 id="3-ky-image-provenance-slsa-va-pinning-by-digest">3. Ký Image, Provenance, SLSA và Pinning by Digest</h2>
@@ -78,10 +80,12 @@ Total: 2 (HIGH: 1, CRITICAL: 1)
 <pre><code class="language-yaml">image: ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...
 </code></pre>
 <h3 id="ky-image-khong-can-quan-ly-khoa-dai-han-voi-cosign-sigstore">Ký Image không cần quản lý khóa dài hạn với Cosign (Sigstore)</h3>
-<p>Trước đây, ký phần mềm rất khó vì phải tạo cặp khóa GPG/RSA và lo bảo vệ private key khỏi bị lộ. <strong>Cosign</strong> (thuộc dự án <strong>Sigstore</strong>) giải quyết bằng cơ chế <strong>keyless signing</strong>:
-1. Pipeline CI/CD (ví dụ GitHub Actions) lấy một <strong>OIDC token</strong> chứng minh danh tính ("tôi là workflow build repo X ở nhánh <code>main</code>").
-2. Cosign tạo cặp khóa tạm trong RAM, gửi OIDC token lên <strong>Fulcio</strong> (CA của Sigstore) để nhận chứng chỉ ngắn hạn (chỉ sống vài phút).
-3. Cosign ký digest của image, ghi bằng chứng chữ ký cùng mốc thời gian lên sổ cái công khai chỉ-thêm (<strong>Rekor transparency log</strong>), rồi <strong>hủy ngay private key</strong>.</p>
+<p>Trước đây, ký phần mềm rất khó vì phải tạo cặp khóa GPG/RSA và lo bảo vệ private key khỏi bị lộ. <strong>Cosign</strong> (thuộc dự án <strong>Sigstore</strong>) giải quyết bằng cơ chế <strong>keyless signing</strong>:</p>
+<ol>
+<li>Pipeline CI/CD (ví dụ GitHub Actions) lấy một <strong>OIDC token</strong> chứng minh danh tính ("tôi là workflow build repo X ở nhánh <code>main</code>").</li>
+<li>Cosign tạo cặp khóa tạm trong RAM, gửi OIDC token lên <strong>Fulcio</strong> (CA của Sigstore) để nhận chứng chỉ ngắn hạn (chỉ sống vài phút).</li>
+<li>Cosign ký digest của image, ghi bằng chứng chữ ký cùng mốc thời gian lên sổ cái công khai chỉ-thêm (<strong>Rekor transparency log</strong>), rồi <strong>hủy ngay private key</strong>.</li>
+</ol>
 <pre><code class="language-bash"># Ký image theo digest (trong CI/CD có hỗ trợ OIDC)
 cosign sign --yes ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...
 
@@ -100,10 +104,12 @@ The following checks were performed on each of these signatures:
 </code></pre>
 <p><strong>Đọc output:</strong> <code>cosign verify</code> không chỉ xác nhận image chưa bị sửa đổi, mà còn chứng minh nó được build bởi <strong>đúng workflow <code>release.yml</code> tại tag <code>v1.2.0</code></strong>, không phải do ai đó build trên laptop cá nhân rồi push lên.</p>
 <h3 id="slsa-levels-va-provenance">SLSA Levels và Provenance</h3>
-<p><strong>SLSA</strong> (Supply-chain Levels for Software Artifacts, phát âm là "salsa") là khung chuẩn do OpenSSF phát triển nhằm chống giả mạo trong quá trình build thông qua <strong>Provenance</strong> (tài liệu chứng thực nguồn gốc ghi rõ: mã nguồn commit nào, chạy trên hệ thống build nào, với tham số nào).
-- <strong>SLSA Build L1:</strong> Quá trình build có sinh ra file provenance mô tả cách tạo artifact.
-- <strong>SLSA Build L2:</strong> Build chạy trên nền tảng dịch vụ (hosted CI, không build tay trên máy cá nhân) và provenance được ký số bởi chính nền tảng đó.
-- <strong>SLSA Build L3:</strong> Nền tảng build cô lập từng job (ephemeral, isolated runner) và bản thân người viết pipeline cũng không thể giả mạo hay chỉnh sửa chữ ký provenance.</p>
+<p><strong>SLSA</strong> (Supply-chain Levels for Software Artifacts, phát âm là "salsa") là khung chuẩn do OpenSSF phát triển nhằm chống giả mạo trong quá trình build thông qua <strong>Provenance</strong> (tài liệu chứng thực nguồn gốc ghi rõ: mã nguồn commit nào, chạy trên hệ thống build nào, với tham số nào).</p>
+<ul>
+<li><strong>SLSA Build L1:</strong> Quá trình build có sinh ra file provenance mô tả cách tạo artifact.</li>
+<li><strong>SLSA Build L2:</strong> Build chạy trên nền tảng dịch vụ (hosted CI, không build tay trên máy cá nhân) và provenance được ký số bởi chính nền tảng đó.</li>
+<li><strong>SLSA Build L3:</strong> Nền tảng build cô lập từng job (ephemeral, isolated runner) và bản thân người viết pipeline cũng không thể giả mạo hay chỉnh sửa chữ ký provenance.</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Chạy <code>docker inspect --format='{{index .RepoDigests 0}}' alpine:3.20</code> (sau khi <code>docker pull alpine:3.20</code>) để lấy chuỗi digest bất biến của image. Kết quả mong đợi: in ra dạng <code>alpine@sha256:...</code>.</p>
 <hr />
 <h2 id="4-minimal-base-images-va-bao-mat-secret-trong-cicd">4. Minimal Base Images và Bảo mật Secret trong CI/CD</h2>
@@ -228,10 +234,12 @@ spec:
 <hr />
 <h2 id="6-pod-security-standards-va-zero-trust-cho-workload">6. Pod Security Standards và Zero Trust cho Workload</h2>
 <h3 id="pod-security-standards-pss">Pod Security Standards (PSS)</h3>
-<p>Từ Kubernetes 1.25+, PodSecurityPolicy cũ đã bị gỡ bỏ và thay bằng <strong>Pod Security Admission (PSA)</strong> tích hợp sẵn trong API Server, áp dụng theo 3 mức chuẩn (profile) ở cấp Namespace:
-- <strong><code>privileged</code>:</strong> Không giới hạn (chỉ dành cho namespace hạ tầng như <code>kube-system</code> hoặc CNI).
-- <strong><code>baseline</code>:</strong> Chặn các leo thang đặc quyền rõ ràng (cấm <code>privileged</code>, cấm <code>hostNetwork</code>, <code>hostPID</code>, <code>hostPath</code>). Phù hợp làm mức tối thiểu cho hầu hết ứng dụng.
-- <strong><code>restricted</code>:</strong> Mức bảo mật chặt nhất: bắt buộc <code>runAsNonRoot: true</code>, <code>allowPrivilegeEscalation: false</code>, drop toàn bộ Linux capabilities (<code>ALL</code>), bật <code>seccompProfile: RuntimeDefault</code>.</p>
+<p>Từ Kubernetes 1.25+, PodSecurityPolicy cũ đã bị gỡ bỏ và thay bằng <strong>Pod Security Admission (PSA)</strong> tích hợp sẵn trong API Server, áp dụng theo 3 mức chuẩn (profile) ở cấp Namespace:</p>
+<ul>
+<li><strong><code>privileged</code>:</strong> Không giới hạn (chỉ dành cho namespace hạ tầng như <code>kube-system</code> hoặc CNI).</li>
+<li><strong><code>baseline</code>:</strong> Chặn các leo thang đặc quyền rõ ràng (cấm <code>privileged</code>, cấm <code>hostNetwork</code>, <code>hostPID</code>, <code>hostPath</code>). Phù hợp làm mức tối thiểu cho hầu hết ứng dụng.</li>
+<li><strong><code>restricted</code>:</strong> Mức bảo mật chặt nhất: bắt buộc <code>runAsNonRoot: true</code>, <code>allowPrivilegeEscalation: false</code>, drop toàn bộ Linux capabilities (<code>ALL</code>), bật <code>seccompProfile: RuntimeDefault</code>.</li>
+</ul>
 <p>Bật PSS cho một namespace cực kỳ đơn giản bằng 3 nhãn (<code>enforce</code> để chặn, <code>audit</code> để ghi log, <code>warn</code> để cảnh báo người dùng):</p>
 <pre><code class="language-bash">kubectl label namespace payments \
   pod-security.kubernetes.io/enforce=restricted \
@@ -244,10 +252,12 @@ spec:
 <p><strong>Đọc output:</strong> Từ thời điểm này, mọi Pod mới tạo trong namespace <code>payments</code> không thỏa chuẩn <code>restricted</code> sẽ bị API Server từ chối ngay lập tức.</p>
 <h3 id="zero-trust-cho-he-thong-hien-ai">Zero Trust cho hệ thống hiện đại</h3>
 <p>Mô hình bảo mật cũ kiểu "lâu đài và hào nước" (castle-and-moat) tin tưởng mọi lưu lượng đã đi vào bên trong mạng nội bộ VPC. Nếu kẻ tấn công chiếm được 1 pod ít quan trọng, chúng có thể di chuyển ngang (lateral movement) sang database hoặc dịch vụ thanh toán.</p>
-<p><strong>Zero Trust</strong> đảo ngược giả định đó với nguyên tắc <strong>"Never trust, always verify"</strong> dựa trên 3 trụ cột thực hành:
-1. <strong>Identity per Workload (Định danh riêng cho từng dịch vụ):</strong> Không dựa vào địa chỉ IP (vì IP pod thay đổi liên tục). Mỗi workload có định danh mật mã riêng, ví dụ <strong>SPIFFE/SPIRE</strong> (chứng chỉ X.509 SVID ngắn hạn) hoặc AWS IAM Roles for Service Accounts (IRSA).
-2. <strong>mTLS everywhere (Mã hóa và xác thực hai chiều):</strong> Cả client và server đều trình chứng chỉ để chứng minh danh tính (thường triển khai tự động qua Service Mesh như Istio, Linkerd hoặc Cilium) và mã hóa toàn bộ lưu lượng nội bộ.
-3. <strong>Least Privilege (Quyền tối thiểu ở mọi tầng):</strong> Mặc định chặn toàn bộ (default-deny) bằng Kubernetes <code>NetworkPolicy</code> và RBAC, chỉ mở đúng port và đúng API mà dịch vụ đó thực sự cần.</p>
+<p><strong>Zero Trust</strong> đảo ngược giả định đó với nguyên tắc <strong>"Never trust, always verify"</strong> dựa trên 3 trụ cột thực hành:</p>
+<ol>
+<li><strong>Identity per Workload (Định danh riêng cho từng dịch vụ):</strong> Không dựa vào địa chỉ IP (vì IP pod thay đổi liên tục). Mỗi workload có định danh mật mã riêng, ví dụ <strong>SPIFFE/SPIRE</strong> (chứng chỉ X.509 SVID ngắn hạn) hoặc AWS IAM Roles for Service Accounts (IRSA).</li>
+<li><strong>mTLS everywhere (Mã hóa và xác thực hai chiều):</strong> Cả client và server đều trình chứng chỉ để chứng minh danh tính (thường triển khai tự động qua Service Mesh như Istio, Linkerd hoặc Cilium) và mã hóa toàn bộ lưu lượng nội bộ.</li>
+<li><strong>Least Privilege (Quyền tối thiểu ở mọi tầng):</strong> Mặc định chặn toàn bộ (default-deny) bằng Kubernetes <code>NetworkPolicy</code> và RBAC, chỉ mở đúng port và đúng API mà dịch vụ đó thực sự cần.</li>
+</ol>
 <p><strong>Thử ở nhà:</strong> Trên cụm <code>kind</code>, tạo namespace <code>test-pss</code>, gắn nhãn <code>enforce=restricted</code> như lệnh trên, rồi chạy <code>kubectl run bad --image=nginx -n test-pss</code>. Kết quả mong đợi: lệnh bị API Server từ chối kèm thông báo chi tiết các trường <code>securityContext</code> còn thiếu.</p>
 <hr />
 <h2 id="7-chuan-muc-va-con-so-can-nho">7. Chuẩn mực và Con số cần nhớ</h2>

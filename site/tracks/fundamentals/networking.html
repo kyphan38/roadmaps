@@ -564,10 +564,12 @@ $ getent hosts api.internal
 </tr>
 </tbody>
 </table></div>
-<p>Các thông số mạng cơ bản khác:
-- <strong>MTU Ethernet mặc định</strong>: <code>1500</code> byte.
-- <strong>Port đặc quyền Linux</strong>: <code>0</code> đến <code>1023</code>. <strong>Ephemeral ports</strong>: thường <code>1024-65535</code> (trên Linux hiện đại mặc định <code>32768-60999</code>).
-- <strong>Idle timeout mặc định AWS ALB</strong>: <code>60</code> giây. <strong>TIME_WAIT trên Linux</strong>: ~<code>60</code> giây.</p>
+<p>Các thông số mạng cơ bản khác:</p>
+<ul>
+<li><strong>MTU Ethernet mặc định</strong>: <code>1500</code> byte.</li>
+<li><strong>Port đặc quyền Linux</strong>: <code>0</code> đến <code>1023</code>. <strong>Ephemeral ports</strong>: thường <code>1024-65535</code> (trên Linux hiện đại mặc định <code>32768-60999</code>).</li>
+<li><strong>Idle timeout mặc định AWS ALB</strong>: <code>60</code> giây. <strong>TIME_WAIT trên Linux</strong>: ~<code>60</code> giây.</li>
+</ul>
 <h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
 <h3 id="bo-3-cong-cu-debug-mang-can-thuoc-curl-traceroute-tcpdump">Bộ 3 công cụ debug mạng cần thuộc: <code>curl</code>, <code>traceroute</code>, <code>tcpdump</code></h3>
 <pre><code class="language-bash"># 1. curl -I: gửi request HEAD, chỉ xem response header (-v chi tiết TLS, -L theo redirect, -k bỏ kiểm tra cert khi debug, -o lưu file)
@@ -587,9 +589,11 @@ $ sudo tcpdump -ni any host 10.0.1.5 and port 5432
 09:41:10.102 IP 10.0.1.10.51234 &gt; 10.0.1.5.5432: Flags [S], seq 192837
 09:41:11.105 IP 10.0.1.10.51234 &gt; 10.0.1.5.5432: Flags [S], seq 192837
 </code></pre>
-<p>Đọc output:
-- Với <code>traceroute</code>, mỗi hop giảm IP TTL đi 1; khi TTL về 0, router trả về <strong>ICMP Time Exceeded</strong> để lộ IP của nó. Dòng <code>* * *</code> ở hop 2 chỉ nghĩa là router đó không trả lời ICMP, đường truyền vẫn thông tới hop 3.
-- Với <code>tcpdump</code>, thấy máy mình gửi <code>Flags [S]</code> (SYN) lặp lại nhiều lần mà không hề có <code>[S.]</code> (SYN-ACK) trả về là bằng chứng chắc chắn gói bị drop trên đường đi hoặc bị firewall/Security Group của đích chặn.</p>
+<p>Đọc output:</p>
+<ul>
+<li>Với <code>traceroute</code>, mỗi hop giảm IP TTL đi 1; khi TTL về 0, router trả về <strong>ICMP Time Exceeded</strong> để lộ IP của nó. Dòng <code>* * *</code> ở hop 2 chỉ nghĩa là router đó không trả lời ICMP, đường truyền vẫn thông tới hop 3.</li>
+<li>Với <code>tcpdump</code>, thấy máy mình gửi <code>Flags [S]</code> (SYN) lặp lại nhiều lần mà không hề có <code>[S.]</code> (SYN-ACK) trả về là bằng chứng chắc chắn gói bị drop trên đường đi hoặc bị firewall/Security Group của đích chặn.</li>
+</ul>
 <h3 id="cac-tinh-huong-su-co-thuong-gap">Các tình huống sự cố thường gặp</h3>
 <ol>
 <li><strong>Web trả <code>502</code> vs <code>504</code> vs <code>503</code></strong>: kiểm tra access log của reverse proxy/ALB và log backend. <code>502</code> kiểm tra app crash hoặc sai port; <code>504</code> kiểm tra query DB chậm hoặc timeout proxy quá ngắn; <code>503</code> kiểm tra trạng thái Target Group health check.</li>

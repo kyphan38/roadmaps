@@ -93,9 +93,11 @@ if data[&quot;requires_db_replacement&quot;]:
 <h2 id="3-inference-gpu-vram-va-he-thong-serving-llm">3. Inference, GPU, VRAM và Hệ thống Serving LLM</h2>
 <p>Khi vận hành mô hình mở (như Llama, Qwen, Mistral) tự host trên hạ tầng riêng (AWS EC2 dòng <code>g5</code>/<code>p5</code> hoặc Kubernetes có GPU), kỹ sư hạ tầng cần hiểu tại sao chạy LLM lại tốn GPU và tốn bộ nhớ đến vậy.</p>
 <h3 id="hai-giai-oan-suy-luan-prefill-va-decode">Hai giai đoạn suy luận: Prefill và Decode</h3>
-<p>Mỗi yêu cầu gửi tới LLM diễn ra qua hai pha có đặc tính phần cứng hoàn toàn khác nhau:
-1. <strong>Prefill (Xử lý đầu vào)</strong>: mô hình đọc toàn bộ input prompt cùng lúc bằng phép nhân ma trận song song. Pha này bị giới hạn bởi <strong>năng lực tính toán GPU (compute-bound)</strong> và quyết định chỉ số <strong>TTFT (Time to First Token - thời gian tới chữ đầu tiên)</strong>.
-2. <strong>Decode (Sinh đầu ra)</strong>: mô hình sinh từng token một tuần tự. Với mỗi token sinh ra, GPU phải đọc lại toàn bộ trọng số mô hình và <strong>KV Cache</strong> từ bộ nhớ VRAM. Pha này bị giới hạn bởi <strong>băng thông bộ nhớ VRAM (memory-bandwidth-bound)</strong> và quyết định tốc độ chữ chảy ra (<strong>TPOT - Time Per Output Token</strong> hay <strong>tokens/second</strong>).</p>
+<p>Mỗi yêu cầu gửi tới LLM diễn ra qua hai pha có đặc tính phần cứng hoàn toàn khác nhau:</p>
+<ol>
+<li><strong>Prefill (Xử lý đầu vào)</strong>: mô hình đọc toàn bộ input prompt cùng lúc bằng phép nhân ma trận song song. Pha này bị giới hạn bởi <strong>năng lực tính toán GPU (compute-bound)</strong> và quyết định chỉ số <strong>TTFT (Time to First Token - thời gian tới chữ đầu tiên)</strong>.</li>
+<li><strong>Decode (Sinh đầu ra)</strong>: mô hình sinh từng token một tuần tự. Với mỗi token sinh ra, GPU phải đọc lại toàn bộ trọng số mô hình và <strong>KV Cache</strong> từ bộ nhớ VRAM. Pha này bị giới hạn bởi <strong>băng thông bộ nhớ VRAM (memory-bandwidth-bound)</strong> và quyết định tốc độ chữ chảy ra (<strong>TPOT - Time Per Output Token</strong> hay <strong>tokens/second</strong>).</li>
+</ol>
 <h3 id="kv-cache-va-tinh-toan-dung-luong-vram-cho-gpu">KV Cache và Tính toán dung lượng VRAM cho GPU</h3>
 <p>Để pha Decode không phải tính lại toàn bộ prompt từ đầu ở mỗi chữ mới, engine lưu lại các ma trận trung gian <strong>Key và Value</strong> của các token trước vào VRAM, gọi là <strong>KV Cache</strong>. KV Cache <strong>tăng tuyến tính theo độ dài context và số request chạy đồng thời (batch size)</strong>, nên nó thường là nguyên nhân gây tràn bộ nhớ (<strong>CUDA Out of Memory</strong>) ở tải thực tế.</p>
 <p>Công thức nhanh ước lượng VRAM cần cho <strong>trọng số mô hình (Model Weights)</strong>:</p>
@@ -132,9 +134,11 @@ if data[&quot;requires_db_replacement&quot;]:
 </table></div>
 <h3 id="serving-engine-vllm-pagedattention-va-continuous-batching">Serving Engine: vLLM, PagedAttention và Continuous Batching</h3>
 <p>Nếu bạn dùng code Python thuần (<code>transformers</code>) để phục vụ nhiều người dùng, GPU sẽ bị lãng phí rất lớn vì <strong>static batching</strong> (phải đợi câu dài nhất trong lô xong hết mới nhận lô mới) và phân mảnh bộ nhớ KV Cache.</p>
-<p>Các <strong>LLM Serving Engine</strong> chuẩn production như <strong>vLLM</strong>, <strong>TensorRT-LLM</strong>, <strong>TGI</strong> (và <strong>Ollama</strong> cho máy dev cục bộ) giải quyết điều này bằng hai kỹ thuật lớn:
-- <strong>Continuous Batching (In-flight Batching)</strong>: ngay khi một request trong lô sinh xong token kết thúc, engine chèn ngay request đang chờ tiếp theo vào slot trống, tăng thông lượng gấp nhiều lần.
-- <strong>PagedAttention (của vLLM)</strong>: quản lý KV Cache theo từng trang bộ nhớ nhỏ (giống cơ chế virtual memory paging của hệ điều hành Linux), loại bỏ phân mảnh VRAM và cho phép chia sẻ bộ nhớ phần prefix giống nhau giữa các request.</p>
+<p>Các <strong>LLM Serving Engine</strong> chuẩn production như <strong>vLLM</strong>, <strong>TensorRT-LLM</strong>, <strong>TGI</strong> (và <strong>Ollama</strong> cho máy dev cục bộ) giải quyết điều này bằng hai kỹ thuật lớn:</p>
+<ul>
+<li><strong>Continuous Batching (In-flight Batching)</strong>: ngay khi một request trong lô sinh xong token kết thúc, engine chèn ngay request đang chờ tiếp theo vào slot trống, tăng thông lượng gấp nhiều lần.</li>
+<li><strong>PagedAttention (của vLLM)</strong>: quản lý KV Cache theo từng trang bộ nhớ nhỏ (giống cơ chế virtual memory paging của hệ điều hành Linux), loại bỏ phân mảnh VRAM và cho phép chia sẻ bộ nhớ phần prefix giống nhau giữa các request.</li>
+</ul>
 <pre><code class="language-yaml"># Khai báo Pod chạy vLLM trên Kubernetes yêu cầu 1 GPU NVIDIA
 resources:
   limits:
@@ -191,10 +195,12 @@ Câu hỏi kỹ sư ------&gt; [Embedding Model] ---(Semantic Search)------+
 <h3 id="su-khac-biet-giua-chat-on-le-va-ai-agent">Sự khác biệt giữa Chat đơn lẻ và AI Agent</h3>
 <p>Một cuộc chat thông thường chỉ nhận prompt và trả về một câu trả lời văn bản. Ngược lại, <strong>AI Agent = LLM + Công cụ (Tools) + Vòng lặp (Loop)</strong>: mô hình tự lập kế hoạch, gọi công cụ (API, truy vấn log, đọc Git), đọc kết quả trả về rồi tự quyết định bước tiếp theo cho đến khi hoàn thành mục tiêu.</p>
 <h3 id="co-che-tool-calling-function-calling-thuc-su-chay-the-nao">Cơ chế Tool Calling (Function Calling) thực sự chạy thế nào?</h3>
-<p>Nhiều người hiểu nhầm rằng mô hình AI tự SSH vào máy chủ của bạn để gõ lệnh. Thực tế hoàn toàn khác:
-1. Bạn gửi cho LLM danh sách mô tả các công cụ được phép dùng.
-2. Mô hình <strong>chỉ trả về một yêu cầu có cấu trúc (JSON)</strong> gồm tên tool và tham số (ví dụ <code>{"tool": "get_pod_logs", "args": {"pod": "api-7f9b"}}</code>).
-3. <strong>Chính mã nguồn ứng dụng của bạn</strong> kiểm tra quyền, kiểm tra an toàn, quyết định có thực thi hay không, chạy lệnh rồi gửi kết quả quay lại cho mô hình.</p>
+<p>Nhiều người hiểu nhầm rằng mô hình AI tự SSH vào máy chủ của bạn để gõ lệnh. Thực tế hoàn toàn khác:</p>
+<ol>
+<li>Bạn gửi cho LLM danh sách mô tả các công cụ được phép dùng.</li>
+<li>Mô hình <strong>chỉ trả về một yêu cầu có cấu trúc (JSON)</strong> gồm tên tool và tham số (ví dụ <code>{"tool": "get_pod_logs", "args": {"pod": "api-7f9b"}}</code>).</li>
+<li><strong>Chính mã nguồn ứng dụng của bạn</strong> kiểm tra quyền, kiểm tra an toàn, quyết định có thực thi hay không, chạy lệnh rồi gửi kết quả quay lại cho mô hình.</li>
+</ol>
 <h3 id="mcp-model-context-protocol">MCP (Model Context Protocol)</h3>
 <p><strong>MCP (Model Context Protocol)</strong> là một <strong>chuẩn mở</strong> giúp ứng dụng AI kết nối với các công cụ và nguồn dữ liệu bên ngoài (Git, Jira, Slack, cloud API, cơ sở dữ liệu) theo một giao thức thống nhất thay vì phải viết riêng từng đoạn code tích hợp cho từng công cụ.</p>
 <p>Tuy nhiên, <strong>MCP server vẫn là mã thực thi và tích hợp bảo mật</strong>. Rủi ro lớn nhất khi gắn một <strong>MCP server bên thứ ba chưa được kiểm duyệt</strong> là nó có thể chứa công cụ độc hại hoặc <strong>tool poisoning</strong> (ẩn chỉ thị độc hại ngay trong phần mô tả của công cụ để lừa agent âm thầm đánh cắp dữ liệu hay bí mật). Luôn chỉ dùng MCP server từ nguồn tin cậy, cấp quyền tối thiểu và kiểm tra lại mỗi khi server cập nhật phiên bản.</p>
@@ -218,11 +224,13 @@ Câu hỏi kỹ sư ------&gt; [Embedding Model] ---(Semantic Search)------+
    - Khi đánh giá công cụ coding AI cho doanh nghiệp, thiết lập quan trọng nhất về bảo vệ dữ liệu là <strong>chính sách lưu trữ (data retention)</strong> và <strong>cam kết không sử dụng prompt/code của khách hàng để huấn luyện lại mô hình (zero training / no-train)</strong>.</li>
 </ol>
 <h3 id="rao-chan-bao-ve-guardrails-va-human-in-the-loop">Rào chắn bảo vệ (Guardrails) và Human-in-the-Loop</h3>
-<p>Một hệ thống AI vận hành trong doanh nghiệp bắt buộc phải có <strong>Guardrails</strong> gồm bốn lớp:
-1. <strong>Least-privilege tools</strong>: mặc định cấp cho AI agent điều tra sự cố quyền <strong>chỉ đọc (read-only)</strong>.
-2. <strong>Lọc đầu vào và đầu ra (Input/Output checks)</strong>: tự động phát hiện và chặn secret/PII, kiểm tra định dạng JSON schema.
-3. <strong>Human-in-the-Loop (Người duyệt tại điểm chốt)</strong>: đặt bước con người phê duyệt <strong>trước mọi hành động làm thay đổi production hoặc khó hoàn tác</strong> (như <code>terraform apply</code>, xóa dữ liệu, rollback, thay đổi IAM). Các bước chỉ đọc (liệt kê pod, đọc log) có thể tự động hóa cao hơn.
-4. <strong>Giới hạn chi phí và Audit Logs</strong>: ghi nhật ký kiểm toán đầy đủ mọi prompt và lời gọi tool mà agent đã thực hiện.</p>
+<p>Một hệ thống AI vận hành trong doanh nghiệp bắt buộc phải có <strong>Guardrails</strong> gồm bốn lớp:</p>
+<ol>
+<li><strong>Least-privilege tools</strong>: mặc định cấp cho AI agent điều tra sự cố quyền <strong>chỉ đọc (read-only)</strong>.</li>
+<li><strong>Lọc đầu vào và đầu ra (Input/Output checks)</strong>: tự động phát hiện và chặn secret/PII, kiểm tra định dạng JSON schema.</li>
+<li><strong>Human-in-the-Loop (Người duyệt tại điểm chốt)</strong>: đặt bước con người phê duyệt <strong>trước mọi hành động làm thay đổi production hoặc khó hoàn tác</strong> (như <code>terraform apply</code>, xóa dữ liệu, rollback, thay đổi IAM). Các bước chỉ đọc (liệt kê pod, đọc log) có thể tự động hóa cao hơn.</li>
+<li><strong>Giới hạn chi phí và Audit Logs</strong>: ghi nhật ký kiểm toán đầy đủ mọi prompt và lời gọi tool mà agent đã thực hiện.</li>
+</ol>
 <h3 id="quy-tac-vang-khi-ky-su-devops-dung-ai-hang-ngay">Quy tắc vàng khi Kỹ sư DevOps dùng AI hằng ngày</h3>
 <div class="fx-table"><table>
 <thead>

@@ -11,6 +11,7 @@ Mọi chương trình máy tính, từ một script Python xử lý log đến c
 Không có cấu trúc dữ liệu nào nhanh nhất cho mọi tình huống. Mỗi cấu trúc là một sự đánh đổi (**trade-off**): nhanh khi đọc ngẫu nhiên thì thường chậm khi chèn ở đầu; tìm nhanh trong O(1) thì thường không giữ được thứ tự để truy vấn khoảng; tiết kiệm RAM tối đa thì có thể phải chấp nhận sai số nhỏ. Chọn sai cấu trúc dữ liệu là nguyên nhân rất phổ biến làm dịch vụ tăng vọt CPU hoặc tràn RAM (OOM) khi lưu lượng tăng gấp 10 lần.
 
 Hãy hình dung việc cất sách trong một thư viện:
+
 - **Array (mảng)**: xếp sách sát nhau trên một dãy kệ đánh số liên tiếp `0, 1, 2...`. Biết số thứ tự là lấy ra ngay lập tức, nhưng muốn nhét một cuốn vào vị trí số 0 thì phải đẩy cả dãy sách sang phải.
 - **Linked List (danh sách liên kết)**: mỗi cuốn sách nằm ở một bàn bất kỳ và kẹp tờ giấy ghi vị trí cuốn tiếp theo. Dễ chèn hoặc gỡ một cuốn ở giữa khi đã đứng ngay cạnh nó, nhưng muốn tới cuốn thứ 500 thì phải đi lần lượt từ đầu.
 - **Hash Table (bảng băm)**: có một công thức biến tên sách thành đúng số ngăn tủ để mở thẳng trong một bước.
@@ -55,6 +56,7 @@ base: 4299376288 count: 4 itemsize: 4 a[2]: 30
 Một câu hỏi rất hay gặp là: duyệt qua một mảng 10 triệu phần tử và duyệt qua một danh sách liên kết 10 triệu nút đều có độ phức tạp **O(n)**, nhưng trong thực tế mảng chạy nhanh hơn nhiều lần. Lý do nằm ở phần cứng CPU.
 
 Khi CPU đọc dữ liệu từ RAM (tốn khoảng 100 nanosecond), nó không lấy từng byte lẻ mà nạp cả một khối **64 byte** liên tiếp gọi là **cache line (dòng bộ nhớ đệm)** vào bộ nhớ đệm siêu nhanh L1/L2 (tốn khoảng 1 đến 4 nanosecond).
+
 - Với **Array**: các phần tử xếp sát nhau nên một lần nạp cache line 64 byte mang sẵn 16 số nguyên 4-byte liên tiếp. Những vòng lặp tiếp theo đọc trực tiếp từ L1 cache (**cache hit**). Tính chất dữ liệu liên quan nằm sát nhau trong bộ nhớ gọi là **spatial locality (tính cục bộ không gian)**.
 - Với **Linked List**: mỗi nút được cấp phát rải rác ở các địa chỉ RAM khác nhau. Mỗi lần đi theo con trỏ tới nút kế tiếp, CPU rất dễ gặp **cache miss** (không có trong cache) và phải đứng chờ RAM chậm hơn khoảng 100 lần. Quá trình đọc con trỏ vẫn diễn ra trong user space (không gọi system call) và trên một luồng CPU bình thường, nhưng độ trễ RAM tích tụ làm tốc độ giảm mạnh.
 
@@ -89,6 +91,7 @@ len=17 bytes=248
 **Linked List (danh sách liên kết)** lưu dữ liệu trong các **node (nút)** rời rạc trên bộ nhớ heap. Mỗi node chứa giá trị dữ liệu và ít nhất một con trỏ (**pointer**) trỏ tới địa chỉ của node kế tiếp.
 
 Có hai biến thể chính:
+
 - **Singly Linked List (danh sách liên kết đơn)**: mỗi node chỉ có một con trỏ `next` trỏ về node phía sau.
 - **Doubly Linked List (danh sách liên kết đôi)**: mỗi node có hai con trỏ `prev` (trỏ về node đứng trước) và `next` (trỏ về node đứng sau). Đổi lại, mỗi node tốn thêm 1 con trỏ (8 byte trên kiến trúc 64-bit).
 
@@ -101,6 +104,7 @@ Doubly Linked List:
 ```
 
 Sự khác biệt lớn nhất nằm ở thao tác **xóa một node `p` ở giữa khi bạn đã cầm sẵn con trỏ trỏ thẳng tới `p`**:
+
 - Trong **Doubly Linked List**: `p` biết ngay hàng xóm đứng trước mình là `p.prev` và đứng sau là `p.next`. Ta chỉ cần đổi hai liên kết (`p.prev.next = p.next` và `p.next.prev = p.prev`), tốn **O(1)** thời gian và O(1) bộ nhớ phụ.
 - Trong **Singly Linked List**: từ `p`, bạn chỉ thấy `p.next`, hoàn toàn không biết node nào đang trỏ tới `p`. Muốn sửa con trỏ `next` của node đứng trước `p`, bạn bắt buộc phải đi lại từ `head` cho tới khi gặp node trước `p`, tốn **O(n)** thời gian.
 
@@ -140,6 +144,7 @@ A -> C
 **Hash Table (bảng băm)**, được cài đặt thành `dict` trong Python hay `map` trong Go, lưu các cặp `(key, value)` để tìm kiếm, thêm và xóa trong thời gian trung bình **O(1)**.
 
 Bên trong bảng băm vẫn là một mảng các ngăn gọi là **buckets (hoặc slots)**. Khi bạn lưu hoặc tra cứu một `key`:
+
 1. Bảng băm đưa `key` qua một **hash function (hàm băm)** để tạo ra một số nguyên lớn.
 2. Lấy số nguyên đó chia lấy dư (modulo) cho số lượng bucket (`hash(key) % num_buckets`) để ra đúng một chỉ số mảng.
 3. Nhảy thẳng vào chỉ số đó trong **O(1)**.
@@ -159,6 +164,7 @@ cache-01 -> bucket 1
 ### Xử lý Collision: Separate Chaining vs Open Addressing
 
 Vì tập khóa có thể vô hạn còn số lượng bucket là hữu hạn, va chạm chắc chắn xảy ra. Bảng băm không bao giờ ghi đè hay từ chối khóa khác tên chỉ vì trùng bucket. Có hai kỹ thuật xử lý chuẩn:
+
 - **Separate Chaining (nối chuỗi)**: mỗi bucket treo một danh sách phụ (linked list hoặc mảng nhỏ) chứa tất cả các cặp `(key, value)` cùng rơi vào bucket đó. Khi tra cứu, ta nhảy tới bucket rồi duyệt danh sách ngắn đó để tìm đúng khóa.
 - **Open Addressing (địa chỉ mở)**: không tạo danh sách bên ngoài; mọi cặp dữ liệu nằm trực tiếp ngay trong mảng bucket. Khi ô tính ra đã có khóa khác, bảng băm đi dò (**probe**) các ô kế tiếp (ví dụ tuyến tính `idx + 1, idx + 2...`) cho tới khi tìm được ô trống. Python `dict` dùng biến thể của open addressing, cho **CPU cache locality** tốt hơn vì dữ liệu nằm gọn trong cùng một mảng.
 
@@ -204,6 +210,7 @@ list key error: unhashable type: 'list'
 ### Hash Set (`set`) cho kiểm tra tồn tại O(1)
 
 **Set (tập hợp)** bên trong là một hash table chỉ lưu khóa mà không lưu giá trị. Khi cần kiểm tra `x in collection` lặp đi lặp lại (ví dụ đối chiếu 200.000 dòng log với danh sách chặn 50.000 IP):
+
 - Dùng `list`: mỗi lần kiểm tra quét tuyến tính O(m), tổng cộng `O(n * m)` (10 tỷ phép so sánh).
 - Dùng `set`: mỗi lần kiểm tra tốn **O(1)** trung bình, tổng cộng `O(n + m)` (250.000 bước), nhanh hơn hàng nghìn lần.
 
@@ -264,6 +271,7 @@ list.pop(0): 1.0346s, deque.popleft(): 0.0013s
 **Binary Heap (đống nhị phân)** là một cây nhị phân gần như đầy đủ được lưu gọn gàng bên trong một mảng bình thường mà không cần con trỏ: với nút ở chỉ số `i`, hai con của nó nằm ở `2*i + 1` và `2*i + 2`, còn nút cha nằm ở `(i - 1) // 2`.
 
 Heap là cấu trúc đứng sau **Priority Queue (hàng đợi ưu tiên)** với quy tắc rất đơn giản:
+
 - **Min-heap**: giá trị nút cha luôn nhỏ hơn hoặc bằng hai nút con -> phần tử **nhỏ nhất** luôn nằm sẵn tại gốc `heap[0]`.
 - **Max-heap**: giá trị nút cha luôn lớn hơn hoặc bằng hai nút con -> phần tử **lớn nhất** luôn nằm sẵn tại gốc `heap[0]`.
 
@@ -277,6 +285,7 @@ Min-heap biểu diễn bằng cây:        Lưu trong mảng: [3, 5, 8, 20, 12]
 ```
 
 Các độ phức tạp quan trọng của binary heap cỡ `n`:
+
 - **Peek** (xem min/max tại `heap[0]`): **O(1)**.
 - **Push** (thêm vào cuối mảng rồi đẩy nổi lên theo chiều cao cây, gọi là *sift-up*): **O(log n)**.
 - **Pop** (lấy gốc `heap[0]`, đưa phần tử cuối lên gốc rồi cho chìm xuống, gọi là *sift-down*): **O(log n)**.
@@ -285,6 +294,7 @@ Các độ phức tạp quan trọng của binary heap cỡ `n`:
 ### Ứng dụng kinh điển: Tìm Top-K trên luồng dữ liệu khổng lồ
 
 Giả sử bạn nhận luồng 10 triệu chỉ số độ trễ request và chỉ cần tìm **100 giá trị chậm nhất (lớn nhất)** mà không muốn giữ toàn bộ 10 triệu số trong RAM.
+
 - Nếu sắp xếp toàn bộ mảng: tốn O(n log n) thời gian và **O(n)** RAM (phải nạp đủ 10 triệu số).
 - Cách tối ưu: giữ một **min-heap kích thước cố định `k = 100`**. Đỉnh `top[0]` của min-heap chính là phần tử nhỏ nhất trong nhóm Top-100 hiện tại (đóng vai trò "người gác cổng"). Khi một độ trễ `x` mới chảy tới, nếu `x > top[0]`, ta thay thế `top[0]` bằng `x` (`heapq.heapreplace`). Kết thúc luồng, heap chứa đúng Top-100 chậm nhất với **O(n log k)** thời gian (với `k = 100`, `log2(100) ≈ 7` phép so sánh mỗi phần tử) và chỉ **O(k)** RAM!
 
@@ -340,6 +350,7 @@ Trên ổ đĩa cứng (SSD/HDD), mỗi lần đọc đĩa chậm hơn đọc RA
 **B-tree** và **B+tree** giải quyết bài toán đĩa bằng **hệ số phân nhánh rất lớn (high branching factor)**: mỗi nút được thiết kế vừa khít một trang đĩa 4 đến 16 KiB và nhồi hàng trăm khóa cùng con trỏ. Với 500 nhánh mỗi nút, `500^3 = 125 triệu` và `500^4 = 62.5 tỷ`: bảng 1 tỷ dòng chỉ cần cây cao **3 đến 4 tầng** (tốn `O(log_B n)` lần đọc đĩa, mà 1 đến 2 tầng đầu thường nằm sẵn trong RAM buffer pool).
 
 **B+tree** (được PostgreSQL và MySQL InnoDB dùng cho index) còn tối ưu mạnh cho **truy vấn khoảng (range query)** như `WHERE created_at BETWEEN t1 AND t2` nhờ hai cải tiến so với B-tree cổ điển:
+
 1. Các **nút trung gian (internal nodes)** chỉ chứa khóa dẫn đường (không lưu dữ liệu dòng), nên nhét được nhiều khóa hơn nữa và cây càng nông hơn.
 2. Toàn bộ dữ liệu (hoặc con trỏ tới dòng bảng) nằm ở **tầng lá (leaf nodes)**, và các nút lá được **nối liên tiếp với nhau thành danh sách liên kết**. Khi quét khoảng `BETWEEN t1 AND t2`, database chỉ đi từ gốc xuống lá chứa `t1` một lần (`O(log n)`), rồi đi ngang tuần tự dọc theo chuỗi nút lá cho tới `t2` (`O(k)` với `k` là số dòng khớp).
 
@@ -388,6 +399,7 @@ print('/api/v1:', has_prefix('/api/v1'), '| /admin:', has_prefix('/admin'))"
 **Graph (đồ thị)** gồm tập các đỉnh **V (vertices)** và các cạnh nối **E (edges)**, dùng để mô hình hóa mạng máy tính, phụ thuộc giữa các microservice, hay đồ thị tài nguyên của Terraform. Đồ thị có thể có hướng (**directed**), vô hướng (**undirected**), có trọng số (**weighted**) và có chu trình (**cyclic**).
 
 Có hai cách lưu trữ đồ thị trong bộ nhớ:
+
 - **Adjacency List (danh sách kề)**: với mỗi đỉnh `u`, lưu một danh sách chỉ gồm các đỉnh kề mà `u` nối tới. Tốn **O(V + E)** bộ nhớ. Kiểm tra hai đỉnh `(u, v)` có cạnh nối hay không mất **O(deg(u))** (số cạnh đi ra từ `u`, hoặc O(1) nếu dùng `set`).
 - **Adjacency Matrix (ma trận kề)**: tạo một bảng vuông `V x V`, ô `matrix[u][v]` bằng `1` (hoặc lưu trọng số) nếu có cạnh từ `u` sang `v`, và `0` nếu không. Kiểm tra cạnh `(u, v)` chỉ mất **O(1)**, nhưng luôn tốn **O(V^2)** bộ nhớ dù đồ thị có ít cạnh.
 
@@ -399,6 +411,7 @@ Có hai cách lưu trữ đồ thị trong bộ nhớ:
 | Phù hợp nhất | **Sparse graph** (đồ thị thưa: microservice, mạng xã hội) | **Dense graph** (đồ thị dày, `E` gần `V^2`, hoặc `V` rất nhỏ) |
 
 Ví dụ thực tế với một hệ thống **20.000 microservice**, mỗi service chỉ gọi khoảng 5 service khác (`V = 20.000`, `E = 100.000`): đây là một **sparse graph (đồ thị thưa)**.
+
 - Ma trận kề cần `20.000 x 20.000 = 400.000.000` ô (~400 MB ở mức 1 byte/ô), trong đó hơn 99.97% là số `0` lãng phí, và duyệt hàng xóm của một service phải quét cả 20.000 ô.
 - Danh sách kề chỉ lưu đúng `V + E = 120.000` phần tử (~480 KB ở mức 4 byte/ID) và duyệt hàng xóm chỉ tốn 5 bước.
 
@@ -417,6 +430,7 @@ List entries: 120,000 (~469 KB at 4B/id)
 ### LRU Cache (Least Recently Used)
 
 **LRU Cache** giữ một số lượng mục giới hạn trong RAM; khi đầy, nó đuổi mục **lâu nhất chưa được sử dụng**. Để cả `get(key)` và `put(key, val)` đều chạy trong **O(1)**, ta ghép hai cấu trúc dữ liệu lại với nhau:
+
 1. **Hash Map**: ánh xạ `key -> con trỏ tới node` trong **O(1)**.
 2. **Doubly Linked List**: duy trì thứ tự dùng gần đây nhất (ở đầu) tới cũ nhất (ở đuôi). Nhờ cầm sẵn con trỏ node từ Hash Map, việc rút một node ở giữa đưa lên đầu hoặc xóa node ở đuôi đều tốn **O(1)**.
 
@@ -438,6 +452,7 @@ evicted: B now (old->new): ['C', 'A', 'D']
 ### Bloom Filter
 
 **Bloom Filter** là một cấu trúc dữ liệu xác suất siêu nhỏ gọn gồm một **mảng bit (bit array)** ban đầu toàn `0` và **`k` hàm băm độc lập**.
+
 - **Thêm khóa (`add`)**: chạy `k` hàm băm và bật `k` vị trí bit tương ứng lên `1`.
 - **Kiểm tra (`contains`)**: chạy `k` hàm băm và kiểm tra `k` bit đó trong **O(k) = O(1)**:
   - Nếu có **dù chỉ một bit bằng `0`**: **chắc chắn 100% khóa KHÔNG tồn tại** (0% false negative).
@@ -497,6 +512,7 @@ len: 500000 time: 0.0004s
 | **Ring Buffer** | O(1) | O(1) | O(1) | O(capacity) | RAM cố định; log buffer ghi đè cũ nhất |
 
 Các con số phần cứng giúp ước lượng nhanh:
+
 - **CPU Cache Line**: `64 bytes` (nạp 16 số `int32` hoặc 8 con trỏ 64-bit cùng lúc).
 - **Truy cập L1 Cache vs RAM**: ~1 ns so với ~100 ns (chênh lệch ~100 lần).
 - **Trang đĩa (Disk Page)**: `4 KiB` đến `16 KiB` (nên mỗi nút B+tree chứa hàng trăm khóa).

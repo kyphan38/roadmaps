@@ -15,6 +15,7 @@ Nếu bạn cần ôn lại IP/CIDR, TCP 3-way handshake, DNS hay TLS, hãy đ�
 ## 2. Đường đi của gói tin trong nhân Linux và lệnh `ip`
 
 Khi một gói tin đến card mạng (NIC), nó đi qua các bước chính sau:
+
 1. **NIC và Driver (DMA -> RX Ring Buffer):** Card mạng dùng DMA (Direct Memory Access) chép khung dữ liệu vào vùng đệm vòng **RX Ring Buffer** trong RAM rồi bắn tín hiệu ngắt cứng (hardware interrupt).
 2. **Softirq (`NET_RX_SOFTIRQ` / NAPI):** Để tránh CPU bị ngập ngắt cứng khi lưu lượng cao, driver tắt tạm ngắt cứng và đánh thức **softirq** (chế độ NAPI polling) để gom từng lô gói tin, đóng gói thành cấu trúc `sk_buff` và đẩy lên tầng IP.
 3. **5 điểm móc (hook) Netfilter và Quyết định định tuyến (Routing Decision):**
@@ -79,6 +80,7 @@ docker0          UP             172.17.0.1/16
 ## 3. Netfilter, `iptables`, `nftables` và `conntrack`
 
 **Netfilter** là khung xử lý gói tin nằm trong nhân Linux, còn `iptables` và thế hệ kế nhiệm **`nftables`** (`nft`) là công cụ user-space để nạp luật (rule) vào 5 hook ở trên. Các luật được nhóm vào các bảng (table) theo mục đích:
+
 - **`filter`:** cho phép (`ACCEPT`) hoặc chặn (`DROP`/`REJECT`) gói tin.
 - **`nat`:** dịch địa chỉ/cổng đích (`DNAT` ở `PREROUTING`/`OUTPUT`) và dịch địa chỉ nguồn (`SNAT`/`MASQUERADE` ở `POSTROUTING`).
 - **`mangle`:** sửa tiêu đề gói tin (TTL, TOS, đánh dấu `MARK` để định tuyến chính sách).
@@ -140,6 +142,7 @@ net.netfilter.nf_conntrack_max = 262144
 ## 4. `veth`, Linux Bridge và Network Namespace: Tự nối hai namespace
 
 Mọi mạng container (Docker, Podman, Kubernetes) đều xây từ ba viên gạch có sẵn trong nhân Linux:
+
 - **Network namespace (`netns`):** tạo một ngăn xếp mạng tách biệt (card mạng, IP, bảng định tuyến, iptables riêng).
 - **`veth` pair (Virtual Ethernet pair):** một sợi dây cáp mạng ảo có đúng hai đầu (`veth0 <-> veth1`). Gói tin đẩy vào đầu này lập tức chui ra ở đầu kia. Một đầu cắm vào trong namespace của container, đầu kia cắm ra namespace của host.
 - **Linux Bridge (`br0` / `docker0`):** một bộ chuyển mạch (Layer 2 switch) ảo trong nhân Linux để nối nhiều đầu `veth` với nhau.
@@ -203,6 +206,7 @@ PING 10.10.0.2 (10.10.0.2) 56(84) bytes of data.
 
 ### Docker Bridge và Port Publishing (`-p 8080:80`)
 Mạng mặc định `bridge` của Docker chính là mô hình ở mục 4: Docker tạo bridge `docker0` (`172.17.0.1/16`), mỗi container có một `netns` riêng nối vào `docker0` qua cặp `veth`.
+
 - **Container đi ra Internet (Outbound):** Nhân Linux bật `net.ipv4.ip_forward = 1` và Docker thêm luật `MASQUERADE` (SNAT) ở chuỗi `POSTROUTING` để đổi IP nguồn `172.17.0.2` thành IP thật của host `eth0` trước khi ra ngoài.
 - **Bên ngoài gọi vào container (`-p 8080:80`):** Docker thêm luật **`DNAT`** trong chuỗi `PREROUTING -> DOCKER` để đổi đích `host_ip:8080` thành `172.17.0.2:80` (như đã thấy ở mục 3).
 
@@ -215,6 +219,7 @@ Kubernetes quy định hai nguyên tắc vàng: mọi Pod có IP riêng và mọ
 | **Routed / Native** (BGP / VPC) | Calico BGP, AWS VPC CNI, Cilium Native Routing | Router mạng vật lý hoặc VPC biết trực tiếp dải IP Pod, định tuyến thẳng | Hiệu năng cao nhất, không giảm MTU, nhưng hạ tầng mạng phải hỗ trợ BGP hoặc cấp IP từ VPC |
 
 Với **Kubernetes Service (`ClusterIP`)**: `ClusterIP` là một **IP ảo không gắn vào bất kỳ card mạng nào**. Trên mỗi node, **`kube-proxy`** (chế độ `iptables` hoặc `IPVS`) cài các luật `DNAT` ở `PREROUTING`/`OUTPUT`:
+
 - Chế độ **`iptables`**: dùng xác suất tuần tự (`--mode random --probability`) để chọn một Pod backend và `DNAT` sang IP Pod đó. Khi cluster có hàng nghìn Service, danh sách rule duyệt tuyến tính `O(n)` trở nên chậm.
 - Chế độ **`IPVS`** (hoặc **Cilium eBPF**): dùng bảng băm `O(1)` trong nhân Linux nên mở rộng tốt cho hàng chục nghìn Service và hỗ trợ nhiều thuật toán cân bằng tải (Round Robin, Least Connections).
 
@@ -223,6 +228,7 @@ Với **Kubernetes Service (`ClusterIP`)**: `ClusterIP` là một **IP ảo khô
 ## 6. Trạng thái Socket, Backlog và đọc `ss`
 
 Trước khi ứng dụng nhận được kết nối TCP, nhân Linux quản lý hai hàng đợi (queue) cho mỗi listening socket:
+
 1. **SYN Queue (incomplete connections):** chứa các kết nối mới nhận gói `SYN` và đang chờ `ACK` cuối của 3-way handshake.
 2. **Accept Queue (completed connections):** chứa các kết nối đã hoàn tất 3-way handshake, đang xếp hàng chờ ứng dụng gọi hàm `accept()`. Độ dài tối đa bị giới hạn bởi `min(backlog_của_app, net.core.somaxconn)`.
 
@@ -244,6 +250,7 @@ LISTEN  128     128     127.0.0.1:5432       0.0.0.0:*          users:(("postgre
 ```
 
 **Đọc output:**
+
 - Với socket trạng thái `LISTEN`, ý nghĩa của hai cột `Recv-Q` và `Send-Q` rất dễ nhầm: **`Send-Q` là sức chứa tối đa của Accept Queue** (`511` cho nginx, `128` cho postgres), còn **`Recv-Q` là số kết nối đang xếp hàng chờ `accept()`**. Ở dòng postgres, `Recv-Q` = `128` bằng đúng `Send-Q` = `128`: Accept Queue đã đầy tràn!
 - Với kết nối đã thiết lập (`ESTABLISHED`), `Recv-Q` là số byte đã nhận nhưng app chưa `read()`, `Send-Q` là số byte đã gửi nhưng phía kia chưa `ACK`.
 - Lệnh thứ hai đếm số socket đang ở trạng thái `TIME-WAIT` (`482`). Quá nhiều `TIME-WAIT` (hàng chục nghìn) có thể làm cạn dải port nguồn tạm (`ip_local_port_range`, thường 28,232 port) khi gọi outbound ngắn liên tục.
@@ -270,6 +277,7 @@ Output thực tế:
 ```
 
 **Đọc output (ý nghĩa các cờ TCP trong `Flags [...]`):**
+
 - `-nn`: không phân giải DNS và tên port (nhanh và rõ số IP/port).
 - `[S]` (`SYN`): mở kết nối. `[S.]` (`SYN-ACK`): phía kia đồng ý (dấu `.` đại diện cho `ACK`). `[.]` (`ACK`): hoàn tất 3-way handshake.
 - `[P.]` (`PSH-ACK`): đang đẩy dữ liệu ứng dụng (`length 517`, ví dụ TLS ClientHello).
@@ -306,6 +314,7 @@ Trước đây, muốn thêm tính năng mạng hiệu năng cao hoặc theo dõ
 Trước khi chạy, mọi chương trình eBPF đều phải đi qua **eBPF Verifier** để kiểm chứng: không có vòng lặp vô hạn, không truy cập bộ nhớ ngoài vùng cho phép, không làm treo nhân. Nhờ đó eBPF vừa nhanh như code nhân, vừa an toàn.
 
 Trong DevOps hiện đại, eBPF nổi bật ở hai mảng:
+
 1. **Observability và Debug (bộ công cụ `bcc` và `bpftrace`):** gắn vào các điểm móc của nhân (`kprobe`, `tracepoint`) với chi phí CPU cực thấp:
    ```bash
    # Theo dõi mọi kết nối TCP outbound mới theo thời gian thực (bcc)

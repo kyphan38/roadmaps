@@ -9,6 +9,7 @@ summary: Nền tảng Go 1.22+ cho kỹ sư hạ tầng để đọc hiểu mã 
 Trong [trang Scripting (Bash & Python)](scripting.html), bạn đã thấy cách tự động hóa tác vụ bằng Bash và Python. Tuy nhiên, khi công cụ hạ tầng cần chạy nhanh, xử lý hàng nghìn kết nối mạng đồng thời và đóng gói không phụ thuộc môi trường runtime, **Go (Golang)** là ngôn ngữ thống trị hệ sinh thái Cloud-Native. Phần lớn công cụ bạn dùng hằng ngày như **Kubernetes, Docker, containerd, Terraform, Prometheus, Helm, etcd, Trivy** đều viết bằng Go.
 
 Lý do Go được chọn cho hạ tầng:
+
 - **Static binary (tệp thực thi tĩnh duy nhất):** Biên dịch ra đúng 1 file binary không cần cài Python, pip, JVM hay thư viện OS; bỏ thẳng vào container `scratch` hoặc `distroless` chỉ nặng vài MB.
 - **Khởi động cực nhanh và tốn ít RAM:** Khởi động trong vài mili giây, rất hợp cho CLI và microservice scale nhanh.
 - **Concurrency tích hợp sẵn:** Goroutine nhẹ hơn OS thread rất nhiều, giúp viết công cụ quét mạng hay controller Kubernetes cực gọn.
@@ -75,6 +76,7 @@ Go là ngôn ngữ kiểu tĩnh (**statically typed**). Trong mã nguồn hạ t
 
 ### Khi nào dùng Pointer (`*T`)?
 Trong Go, mọi tham số đều truyền theo giá trị (copy). Bạn dùng con trỏ `*T` trong 3 trường hợp:
+
 1. **Cần thay đổi dữ liệu gốc** bên trong hàm hoặc method (pointer receiver `func (p *Pod) Restart()`).
 2. **Struct lớn** muốn tránh copy tốn bộ nhớ.
 3. **Cần biểu diễn giá trị "không có" (`nil`)**, ví dụ trường `*int32` trong Kubernetes `DeploymentSpec.Replicas` để phân biệt giữa "người dùng đặt bằng `0`" và "người dùng không đặt gì (`nil`, lấy mặc định `1`)".
@@ -442,14 +444,17 @@ ok      example.com/infotool    0.184s
 
 ### 1. Bẫy Loop Variable Capture (trước Go 1.22) và cách Go 1.22 sửa
 Trước Go 1.22, biến lặp `v` trong `for _, v := range items` được dùng chung một ô nhớ cho mọi vòng lặp. Nếu bạn khởi chạy `go func() { fmt.Println(v) }()` bên trong vòng lặp, tất cả goroutine thường in ra **phần tử cuối cùng**.
+
 - **Từ Go 1.22 trở đi:** Go đã chính thức sửa ngôn ngữ để **mỗi vòng lặp tạo một biến mới riêng biệt**, loại bỏ hoàn toàn bẫy kinh điển này (miễn `go.mod` ghi `go 1.22` trở lên). Tuy vậy, khi đọc hoặc bảo trì mã nguồn cũ, bạn vẫn sẽ thấy cách phòng thủ truyền thống là truyền tham số vào closure `go func(val string) { ... }(v)`.
 
 ### 2. Panic khi ghi vào `nil` map
 Đọc từ một `nil` map (`var m map[string]int`) an toàn (trả về zero value), nhưng **ghi vào `nil` map** (`m["a"] = 1`) sẽ làm chương trình crash ngay lập tức với `panic: assignment to entry in nil map`.
+
 - **Cách sửa:** Luôn khởi tạo map bằng `m := make(map[string]int)` hoặc `m := map[string]int{}` trước khi gán giá trị.
 
 ### 3. Goroutine Leak (Rò rỉ Goroutine)
 Nếu một goroutine cố gửi kết quả vào **unbuffered channel** (`ch <- res`), nhưng hàm gọi bên ngoài đã thoát sớm vì hết timeout và không còn ai đọc `ch`, goroutine đó sẽ bị treo vĩnh viễn trong RAM cho đến khi tiến trình bị OOMKilled.
+
 - **Cách sửa:** Dùng **buffered channel** đủ chứa kết quả (`make(chan Result, 1)`) hoặc bọc phép gửi trong `select` cùng `case <-ctx.Done(): return`. Dùng `net/http/pprof` (`/debug/pprof/goroutine?debug=1`) để phát hiện số lượng goroutine tăng mãi không giảm.
 
 ---

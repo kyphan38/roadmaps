@@ -319,10 +319,12 @@ procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
  6  1 1980416 112400  18200 412000  420  680  1840  2120 3100 5400 22 10 18 50  0
  7  2 1991200 108100  18100 408200  510  740  2210  2490 3420 5900 20 12 15 53  0
 </code></pre>
-<p>Đọc output: bỏ dòng đầu tiên (là trung bình từ lúc boot), nhìn các dòng sau:
-- <strong><code>r</code> cao hơn số core</strong>: nhiều process đang xếp hàng chờ CPU.
-- <strong><code>si</code> (swap in) và <code>so</code> (swap out) khác 0 liên tục</strong>, kèm <code>free -h</code> thấy swap gần đầy: máy đang <strong>thiếu RAM nghiêm trọng</strong> và phải tráo trang nhớ liên tục xuống đĩa (thrashing), làm mọi thứ chậm đi hàng trăm lần. Mở <code>top</code> rồi bấm phím <code>M</code> để sắp xếp process theo RAM.
-- <strong><code>wa</code> (<code>%iowait</code>) cao</strong> (ở ví dụ trên là 50-53%): CPU đang rảnh nhưng phải <strong>chờ đĩa đọc/ghi xong</strong>. Khi thấy <code>wa</code> cao, chạy tiếp <code>iostat -x 1</code> và nhìn cột <code>%util</code> (độ bận của đĩa) và <code>await</code> (độ trễ trung bình mỗi thao tác I/O tính bằng mili giây) để biết thiết bị lưu trữ nào đang nghẽn. (Ngược lại, nếu CPU tính toán 100% thì <code>us</code> hoặc <code>sy</code> sẽ cao, còn <code>wa</code> thấp.)</p>
+<p>Đọc output: bỏ dòng đầu tiên (là trung bình từ lúc boot), nhìn các dòng sau:</p>
+<ul>
+<li><strong><code>r</code> cao hơn số core</strong>: nhiều process đang xếp hàng chờ CPU.</li>
+<li><strong><code>si</code> (swap in) và <code>so</code> (swap out) khác 0 liên tục</strong>, kèm <code>free -h</code> thấy swap gần đầy: máy đang <strong>thiếu RAM nghiêm trọng</strong> và phải tráo trang nhớ liên tục xuống đĩa (thrashing), làm mọi thứ chậm đi hàng trăm lần. Mở <code>top</code> rồi bấm phím <code>M</code> để sắp xếp process theo RAM.</li>
+<li><strong><code>wa</code> (<code>%iowait</code>) cao</strong> (ở ví dụ trên là 50-53%): CPU đang rảnh nhưng phải <strong>chờ đĩa đọc/ghi xong</strong>. Khi thấy <code>wa</code> cao, chạy tiếp <code>iostat -x 1</code> và nhìn cột <code>%util</code> (độ bận của đĩa) và <code>await</code> (độ trễ trung bình mỗi thao tác I/O tính bằng mili giây) để biết thiết bị lưu trữ nào đang nghẽn. (Ngược lại, nếu CPU tính toán 100% thì <code>us</code> hoặc <code>sy</code> sẽ cao, còn <code>wa</code> thấp.)</li>
+</ul>
 <h2 id="6-systemd-log-logrotate-cron-va-quan-ly-goi">6. Systemd, Log, Logrotate, Cron và Quản lý gói</h2>
 <h3 id="quan-ly-service-voi-systemd">Quản lý service với <code>systemd</code></h3>
 <p><code>systemd</code> quản lý dịch vụ qua các file cấu hình gọi là <strong>unit file</strong> (nằm ở <code>/usr/lib/systemd/system/</code> cho gói cài sẵn và <code>/etc/systemd/system/</code> cho cấu hình tùy chỉnh).</p>
@@ -373,9 +375,11 @@ Dec 16 09:20:01 web01 nginx[1120]: 2026/12/16 09:20:01 [error] 1120#0: *41 conne
 |  +----------- Giờ (0-23)
 +-------------- Phút (0-59)
 </code></pre>
-<p>Hai biểu thức điển hình cần đọc vanh vách:
-- <code>0 2 * * 1-5</code>: chạy lúc <strong>02:00 sáng</strong> từ Thứ Hai đến Thứ Sáu.
-- <code>*/15 * * * *</code>: chạy <strong>mỗi 15 phút</strong>, 24/7 (các phút 0, 15, 30, 45 của mọi giờ). (Lưu ý <code>15 * * * *</code> chỉ chạy mỗi giờ một lần ở phút thứ 15, còn <code>0 */15 * * *</code> chạy ở giờ 0 và giờ 15.)</p>
+<p>Hai biểu thức điển hình cần đọc vanh vách:</p>
+<ul>
+<li><code>0 2 * * 1-5</code>: chạy lúc <strong>02:00 sáng</strong> từ Thứ Hai đến Thứ Sáu.</li>
+<li><code>*/15 * * * *</code>: chạy <strong>mỗi 15 phút</strong>, 24/7 (các phút 0, 15, 30, 45 của mọi giờ). (Lưu ý <code>15 * * * *</code> chỉ chạy mỗi giờ một lần ở phút thứ 15, còn <code>0 */15 * * *</code> chạy ở giờ 0 và giờ 15.)</li>
+</ul>
 <p>Lỗi kinh điển của cron: <strong>script chạy tay thì ngon, đưa vào cron lại lỗi</strong>. Nguyên nhân phổ biến nhất là cron chạy với <strong>môi trường tối giản</strong>: <code>PATH</code> rất ngắn (thường chỉ <code>/usr/bin:/bin</code>), không nạp <code>~/.bashrc</code> hay <code>~/.bash_profile</code>, và thư mục làm việc khác lúc chạy tay. Cron chạy bằng user sở hữu crontab và có hiệu lực ngay sau khi lưu <code>crontab -e</code>. Cách viết an toàn:</p>
 <pre><code class="language-cron">PATH=/usr/local/bin:/usr/bin:/bin
 */15 * * * * /opt/scripts/sync.sh &gt;&gt; /var/log/sync.log 2&gt;&amp;1

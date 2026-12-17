@@ -191,11 +191,13 @@
 <hr />
 <h2 id="3-quy-tac-so-mu-oi-2n-sang-thap-phan-va-log2-trong-au">3. Quy tắc số mũ, đổi <code>2^n</code> sang thập phân và <code>log2</code> trong đầu</h2>
 <p>Chỉ cần hai quy tắc: <strong>nhân thì cộng mũ</strong> (<code>2^a x 2^b = 2^(a+b)</code>) và <strong>chia thì trừ mũ</strong> (<code>2^a / 2^b = 2^(a-b)</code>). Luôn rút gọn số mũ trước, rồi mới đổi kết quả sang thập phân.</p>
-<p>Bốn ví dụ nói từng bước:
-- <strong><code>2^64 / 2^32</code>:</strong> <code>64 - 32 = 32</code> -&gt; <code>2^32 = 4 x 2^30 ≈ 4.3 billion</code> (chính xác <code>4,294,967,296</code>).
-- <strong><code>2^40 / 2^12</code> (số page 4 KiB trong 1 TiB):</strong> <code>40 - 12 = 28</code> -&gt; <code>2^28 = 256 x 2^20 ≈ 268 million</code> (chính xác <code>268,435,456</code>).
-- <strong><code>2^128 / 2^32</code> (IPv6 so với IPv4):</strong> <code>128 - 32 = 96</code> -&gt; <code>2^96 = 2^6 x 2^90 ≈ 64 x 10^27</code> (chính xác <code>~7.92 x 10^28</code>).
-- <strong><code>2^20 x 2^10</code>:</strong> <code>20 + 10 = 30</code> -&gt; <code>2^30 ≈ 1.07 billion</code> (1 GiB).</p>
+<p>Bốn ví dụ nói từng bước:</p>
+<ul>
+<li><strong><code>2^64 / 2^32</code>:</strong> <code>64 - 32 = 32</code> -&gt; <code>2^32 = 4 x 2^30 ≈ 4.3 billion</code> (chính xác <code>4,294,967,296</code>).</li>
+<li><strong><code>2^40 / 2^12</code> (số page 4 KiB trong 1 TiB):</strong> <code>40 - 12 = 28</code> -&gt; <code>2^28 = 256 x 2^20 ≈ 268 million</code> (chính xác <code>268,435,456</code>).</li>
+<li><strong><code>2^128 / 2^32</code> (IPv6 so với IPv4):</strong> <code>128 - 32 = 96</code> -&gt; <code>2^96 = 2^6 x 2^90 ≈ 64 x 10^27</code> (chính xác <code>~7.92 x 10^28</code>).</li>
+<li><strong><code>2^20 x 2^10</code>:</strong> <code>20 + 10 = 30</code> -&gt; <code>2^30 ≈ 1.07 billion</code> (1 GiB).</li>
+</ul>
 <h3 id="meo-oi-moi-2n-sang-thap-phan-tach-n-10k-r">Mẹo đổi mọi <code>2^n</code> sang thập phân: tách <code>n = 10k + r</code></h3>
 <p><code>2^n = 2^r x 2^(10k) ≈ 2^r x 10^(3k)</code> (với <code>r</code> từ 0 đến 9).
 Ví dụ <strong><code>2^35</code></strong>: tách <code>35 = 30 + 5</code> -&gt; <code>2^5 x 2^30 = 32 x ~1 billion ≈ 32 billion</code>. Cộng thêm ~7% sai số của <code>2^30</code> được <strong>~34 billion</strong> (chính xác <code>34,359,738,368</code>).</p>
@@ -599,7 +601,7 @@ git bisect run grep -q &quot;^ok$&quot; app.txt &amp;&amp; git bisect reset
 <li>Trang liên quan: <a href="numbers-to-know.html">Numbers to Know</a>, <a href="binary.html">Binary &amp; Data Representation</a>, <a href="algorithms.html">Algorithms &amp; Complexity</a>, <a href="debugging-performance.html">Debugging &amp; Performance</a>.</li>
 </ul>
     </article>
-    <nav class="fx-nav"><a class="fx-nav-prev" href="numbers-to-know.html">&larr; Numbers to Know</a><a class="fx-nav-next" href="scenario-playbook.html">Scenario Playbook &rarr;</a></nav>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="numbers-to-know.html">&larr; Numbers to Know</a><a class="fx-nav-next" href="logic-thinking.html">Logic Thinking &rarr;</a></nav>
   </div>
 </body>
 </html>

@@ -111,10 +111,12 @@
 <h2 id="3-thiet-ke-vpc-o-quy-mo-lon-va-ket-noi-lien-mang">3. Thiết kế VPC ở quy mô lớn và Kết nối liên mạng</h2>
 <h3 id="quy-hoach-cidr-subnet-va-route-table">Quy hoạch CIDR, Subnet và Route Table</h3>
 <p>Quy tắc vàng khi chia IP cho tổ chức nhiều VPC là <strong>không bao giờ để trùng dải CIDR</strong> (non-overlapping CIDR) giữa các VPC hoặc với mạng văn phòng (on-premises), nếu không sau này bạn không thể nối chúng lại bằng Peering hay Transit Gateway. Ví dụ: <code>10.10.0.0/16</code> cho Prod, <code>10.20.0.0/16</code> cho Staging, <code>10.30.0.0/16</code> cho Shared Services.</p>
-<p>Trong mỗi VPC, chia 3 lớp subnet trên ít nhất 2 hoặc 3 AZ:
-- <strong>Public Subnet:</strong> Có route <code>0.0.0.0/0 -&gt; Internet Gateway (IGW)</code>. Chỉ đặt Load Balancer (ALB/NLB) và NAT Gateway.
-- <strong>Private App Subnet:</strong> Có route <code>0.0.0.0/0 -&gt; NAT Gateway</code> (để gọi API bên ngoài hoặc kéo bản vá bảo mật) nhưng không có Public IP. Đặt EC2, EKS worker node.
-- <strong>Isolated Data Subnet:</strong> Không có route ra Internet. Đặt RDS, ElastiCache.</p>
+<p>Trong mỗi VPC, chia 3 lớp subnet trên ít nhất 2 hoặc 3 AZ:</p>
+<ul>
+<li><strong>Public Subnet:</strong> Có route <code>0.0.0.0/0 -&gt; Internet Gateway (IGW)</code>. Chỉ đặt Load Balancer (ALB/NLB) và NAT Gateway.</li>
+<li><strong>Private App Subnet:</strong> Có route <code>0.0.0.0/0 -&gt; NAT Gateway</code> (để gọi API bên ngoài hoặc kéo bản vá bảo mật) nhưng không có Public IP. Đặt EC2, EKS worker node.</li>
+<li><strong>Isolated Data Subnet:</strong> Không có route ra Internet. Đặt RDS, ElastiCache.</li>
+</ul>
 <blockquote>
 <p><strong>Bẫy NAT Gateway:</strong> Mỗi NAT Gateway tốn khoảng ~$32/tháng tiền giờ chạy cộng $0.045/GB dữ liệu đi qua. Nếu vì tiết kiệm bạn chỉ đặt <strong>1 NAT Gateway ở AZ-a</strong> cho cả 3 AZ, bạn sẽ dính hai hậu quả: (1) AZ-a sập thì toàn bộ ứng dụng ở AZ-b và AZ-c mất đường ra Internet, và (2) mọi traffic từ AZ-b/c đi qua NAT ở AZ-a đều bị tính thêm phí <strong>cross-AZ data transfer</strong> ($0.01/GB mỗi chiều). Ở môi trường production, luôn đặt <strong>1 NAT Gateway trong mỗi AZ</strong> (và trỏ route table riêng của từng AZ tới NAT của chính AZ đó).</p>
 </blockquote>
@@ -179,10 +181,12 @@
 <p>Kết quả mong đợi: in ra 4 dải <code>/20</code> liên tiếp (<code>10.20.0.0/20</code>, <code>10.20.16.0/20</code>, <code>10.20.32.0/20</code>, <code>10.20.48.0/20</code>).</p>
 <hr />
 <h2 id="4-chien-luoc-multi-account-organizations-ous-scps-va-landing-zone">4. Chiến lược Multi-Account: Organizations, OUs, SCPs và Landing Zone</h2>
-<p>Một sai lầm phổ biến ở công ty giai đoạn đầu là nhét cả Dev, Staging và Production vào chung một AWS Account rồi cố phân tách bằng IAM tags. Kiến trúc chuẩn luôn tách <strong>nhiều AWS Account</strong> vì 4 lý do:
-1. <strong>Cô lập bán kính ảnh hưởng (Blast Radius):</strong> Nếu một credential ở môi trường Dev bị lộ hoặc một script Terraform ở Dev chạy lỗi, tài khoản Production hoàn toàn an toàn.
-2. <strong>Tách biệt hóa đơn và hạn mức (Quotas):</strong> Dễ thấy rõ chi phí từng môi trường; một bài load test ở Staging không thể làm cạn API rate limit của EC2/S3 trên Production.
-3. <strong>Tuân thủ kiểm toán (Compliance):</strong> Tách riêng <strong>Log Archive Account</strong> (chỉ cho phép ghi log CloudTrail/Config, không ai được xóa) và <strong>Security Audit Account</strong>.</p>
+<p>Một sai lầm phổ biến ở công ty giai đoạn đầu là nhét cả Dev, Staging và Production vào chung một AWS Account rồi cố phân tách bằng IAM tags. Kiến trúc chuẩn luôn tách <strong>nhiều AWS Account</strong> vì 4 lý do:</p>
+<ol>
+<li><strong>Cô lập bán kính ảnh hưởng (Blast Radius):</strong> Nếu một credential ở môi trường Dev bị lộ hoặc một script Terraform ở Dev chạy lỗi, tài khoản Production hoàn toàn an toàn.</li>
+<li><strong>Tách biệt hóa đơn và hạn mức (Quotas):</strong> Dễ thấy rõ chi phí từng môi trường; một bài load test ở Staging không thể làm cạn API rate limit của EC2/S3 trên Production.</li>
+<li><strong>Tuân thủ kiểm toán (Compliance):</strong> Tách riêng <strong>Log Archive Account</strong> (chỉ cho phép ghi log CloudTrail/Config, không ai được xóa) và <strong>Security Audit Account</strong>.</li>
+</ol>
 <h3 id="aws-organizations-ous-scps-va-control-tower">AWS Organizations, OUs, SCPs và Control Tower</h3>
 <ul>
 <li><strong>AWS Organizations:</strong> Quản lý tập trung nhiều tài khoản dưới một <strong>Management Account</strong> (không chạy workload ứng dụng ở tài khoản này) và thanh toán gộp (Consolidated Billing).</li>
@@ -294,17 +298,19 @@
 <p><strong>Thử ở nhà:</strong> Vẽ lại kiến trúc 3 tầng (ALB -&gt; Stateless App -&gt; RDS Multi-AZ + S3) của một ứng dụng web lên giấy và đánh dấu mũi tên những nơi dữ liệu đi qua để chắc chắn không có trạng thái nào bị lưu nhầm trên ổ đĩa cục bộ của App.</p>
 <hr />
 <h2 id="7-kinh-te-hoc-cloud-cost-basics">7. Kinh tế học Cloud (Cost Basics)</h2>
-<p>Hóa đơn cloud thường đội lên không phải vì EC2 mà vì <strong>chi phí ẩn của Data Transfer và tài nguyên quên tắt</strong>:
-- <strong>Data Transfer Costs:</strong>
-  - Dữ liệu <strong>đi vào</strong> AWS (Ingress từ Internet) thường <strong>miễn phí ($0)</strong>.
-  - Dữ liệu <strong>đi ra Internet</strong> (Egress) đắt nhất (~$0.09/GB ở các bậc đầu). Đặt CloudFront (CDN) phía trước S3/ALB vừa tăng tốc vừa giảm cước egress.
-  - Dữ liệu <strong>chạy chéo AZ (Cross-AZ)</strong> tốn $0.01/GB mỗi chiều ($0.02/GB tổng cộng). Với hệ thống Kafka, Elasticsearch hoặc microservice chat nhiều, cross-AZ có thể chiếm 30% hóa đơn; hãy bật topology-aware routing khi phù hợp.
-  - <strong>NAT Gateway processing:</strong> $0.045/GB cho mọi dữ liệu đi qua. Nếu các node đọc/ghi 50 TB/tháng lên S3 mà quên tạo <strong>S3 Gateway Endpoint</strong>, riêng tiền NAT đã mất <code>50,000 * $0.045 = $2,250/tháng</code> hoàn toàn lãng phí!
-- <strong>Right-Sizing:</strong> Dùng AWS Compute Optimizer hoặc CloudWatch kiểm tra máy chủ có CPU/RAM trung bình dưới 20% để hạ kích thước hoặc chuyển sang dòng chip ARM (<strong>Graviton</strong>) thường rẻ hơn ~20% với hiệu năng tốt hơn.
-- <strong>Pricing Models:</strong>
-  - <strong>On-Demand:</strong> Linh hoạt, đắt nhất, dùng cho tải biến động khó đoán.
-  - <strong>Savings Plans / Reserved Instances:</strong> Cam kết dùng 1 năm hoặc 3 năm, tiết kiệm 30% đến 72%, dùng cho tải nền ổn định (baseline).
-  - <strong>Spot Instances:</strong> Rẻ hơn tới 70% đến 90% nhưng có thể bị thu hồi với cảnh báo 2 phút; dùng cho batch job, CI runner, hoặc worker stateless chịu ngắt quãng.</p>
+<p>Hóa đơn cloud thường đội lên không phải vì EC2 mà vì <strong>chi phí ẩn của Data Transfer và tài nguyên quên tắt</strong>:</p>
+<ul>
+<li><strong>Data Transfer Costs:</strong></li>
+<li>Dữ liệu <strong>đi vào</strong> AWS (Ingress từ Internet) thường <strong>miễn phí ($0)</strong>.</li>
+<li>Dữ liệu <strong>đi ra Internet</strong> (Egress) đắt nhất (~$0.09/GB ở các bậc đầu). Đặt CloudFront (CDN) phía trước S3/ALB vừa tăng tốc vừa giảm cước egress.</li>
+<li>Dữ liệu <strong>chạy chéo AZ (Cross-AZ)</strong> tốn $0.01/GB mỗi chiều ($0.02/GB tổng cộng). Với hệ thống Kafka, Elasticsearch hoặc microservice chat nhiều, cross-AZ có thể chiếm 30% hóa đơn; hãy bật topology-aware routing khi phù hợp.</li>
+<li><strong>NAT Gateway processing:</strong> $0.045/GB cho mọi dữ liệu đi qua. Nếu các node đọc/ghi 50 TB/tháng lên S3 mà quên tạo <strong>S3 Gateway Endpoint</strong>, riêng tiền NAT đã mất <code>50,000 * $0.045 = $2,250/tháng</code> hoàn toàn lãng phí!</li>
+<li><strong>Right-Sizing:</strong> Dùng AWS Compute Optimizer hoặc CloudWatch kiểm tra máy chủ có CPU/RAM trung bình dưới 20% để hạ kích thước hoặc chuyển sang dòng chip ARM (<strong>Graviton</strong>) thường rẻ hơn ~20% với hiệu năng tốt hơn.</li>
+<li><strong>Pricing Models:</strong></li>
+<li><strong>On-Demand:</strong> Linh hoạt, đắt nhất, dùng cho tải biến động khó đoán.</li>
+<li><strong>Savings Plans / Reserved Instances:</strong> Cam kết dùng 1 năm hoặc 3 năm, tiết kiệm 30% đến 72%, dùng cho tải nền ổn định (baseline).</li>
+<li><strong>Spot Instances:</strong> Rẻ hơn tới 70% đến 90% nhưng có thể bị thu hồi với cảnh báo 2 phút; dùng cho batch job, CI runner, hoặc worker stateless chịu ngắt quãng.</li>
+</ul>
 <p>Tính nhanh tiền tiết kiệm khi bật S3 Gateway Endpoint bằng Python:</p>
 <pre><code class="language-python">python3 - &lt;&lt;'EOF'
 tb_per_month = 50

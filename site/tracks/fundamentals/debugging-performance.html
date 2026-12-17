@@ -139,12 +139,14 @@ sar -n TCP,ETCP 1 1
 # 10. Ảnh tổng quan tiến trình và tài nguyên
 top -bn1 | head -n 12
 </code></pre>
-<p><strong>Đọc output:</strong>
-- Ở lệnh 1 (<code>uptime</code>), load tăng dần từ <code>3.25</code> (15m) lên <code>8.42</code> (1m) cho thấy vấn đề đang <strong>nặng lên</strong>.
-- Ở lệnh 3 (<code>vmstat</code>), cột <code>r = 6</code> (tiến trình chờ CPU) và <code>b = 2</code> (tiến trình bị chặn chờ I/O ở trạng thái <code>D</code>); cột <code>st</code> (steal time) bằng <code>0</code> chứng tỏ hypervisor không cướp CPU.
-- Ở lệnh 4 (<code>mpstat</code>), CPU 0 đạt <code>100%</code> trong khi CPU 1 rảnh <code>82%</code>: dấu hiệu điển hình của một tiến trình đơn luồng (single-threaded) bị nghẽn.
-- Ở lệnh 6 (<code>iostat -xz</code>), <code>w_await = 28.50ms</code> và <code>aqu-sz = 9.12</code> cho thấy ổ đĩa đang ghi nặng và hàng đợi I/O dài.
-- Ở lệnh 9 (<code>sar -n TCP,ETCP</code>), <code>retrans/s = 18.50</code> báo hiệu mạng có mất gói hoặc nghẽn kết nối.</p>
+<p><strong>Đọc output:</strong></p>
+<ul>
+<li>Ở lệnh 1 (<code>uptime</code>), load tăng dần từ <code>3.25</code> (15m) lên <code>8.42</code> (1m) cho thấy vấn đề đang <strong>nặng lên</strong>.</li>
+<li>Ở lệnh 3 (<code>vmstat</code>), cột <code>r = 6</code> (tiến trình chờ CPU) và <code>b = 2</code> (tiến trình bị chặn chờ I/O ở trạng thái <code>D</code>); cột <code>st</code> (steal time) bằng <code>0</code> chứng tỏ hypervisor không cướp CPU.</li>
+<li>Ở lệnh 4 (<code>mpstat</code>), CPU 0 đạt <code>100%</code> trong khi CPU 1 rảnh <code>82%</code>: dấu hiệu điển hình của một tiến trình đơn luồng (single-threaded) bị nghẽn.</li>
+<li>Ở lệnh 6 (<code>iostat -xz</code>), <code>w_await = 28.50ms</code> và <code>aqu-sz = 9.12</code> cho thấy ổ đĩa đang ghi nặng và hàng đợi I/O dài.</li>
+<li>Ở lệnh 9 (<code>sar -n TCP,ETCP</code>), <code>retrans/s = 18.50</code> báo hiệu mạng có mất gói hoặc nghẽn kết nối.</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Chạy lần lượt 5 lệnh có sẵn trên hầu hết máy Linux (<code>uptime</code>, <code>dmesg -T | tail -n 10</code>, <code>vmstat 1 3</code>, <code>free -m</code>, <code>top -bn1 | head -n 12</code>) và ghi lại các chỉ số bình thường (baseline) của máy bạn.</p>
 <hr />
 <h2 id="4-truy-vet-system-call-va-tai-nguyen-tien-trinh-strace-ltrace-lsof-proc">4. Truy vết System Call và Tài nguyên tiến trình: <code>strace</code>, <code>ltrace</code>, <code>lsof</code>, <code>/proc</code></h2>
@@ -233,10 +235,12 @@ sudo perf report --stdio --no-children | head -n 12
   |  [      parsePayload       ] | [   validateInput   ] | [  handle  ] |
   |  [                     http.HandlerFunc (100%)                    ] |  &lt;-- Gốc (hàm gọi ban đầu)
 </code></pre>
-<p>Ba quy tắc đọc Flame Graph bạn phải nhớ:
-1. <strong>Trục dọc (Y-axis)</strong> là <strong>độ sâu của call stack</strong>: hàm ở dưới gọi hàm ở trên. Các thanh nằm ở <strong>đỉnh (top edge)</strong> là hàm thực sự đang chiếm CPU tại thời điểm lấy mẫu.
-2. <strong>Chiều rộng của mỗi ô (width)</strong> tỷ lệ thuận với <strong>phần trăm tổng thời gian CPU</strong> mà hàm đó (và các hàm con của nó) tiêu tốn. Hãy tìm các <strong>mặt phẳng rộng ở đỉnh (wide plateaus)</strong>.
-3. <strong>Trục ngang (X-axis) KHÔNG phải là thời gian!</strong> Các khung được sắp xếp theo <strong>thứ tự bảng chữ cái</strong> để gộp các stack giống nhau lại cho dễ nhìn.</p>
+<p>Ba quy tắc đọc Flame Graph bạn phải nhớ:</p>
+<ol>
+<li><strong>Trục dọc (Y-axis)</strong> là <strong>độ sâu của call stack</strong>: hàm ở dưới gọi hàm ở trên. Các thanh nằm ở <strong>đỉnh (top edge)</strong> là hàm thực sự đang chiếm CPU tại thời điểm lấy mẫu.</li>
+<li><strong>Chiều rộng của mỗi ô (width)</strong> tỷ lệ thuận với <strong>phần trăm tổng thời gian CPU</strong> mà hàm đó (và các hàm con của nó) tiêu tốn. Hãy tìm các <strong>mặt phẳng rộng ở đỉnh (wide plateaus)</strong>.</li>
+<li><strong>Trục ngang (X-axis) KHÔNG phải là thời gian!</strong> Các khung được sắp xếp theo <strong>thứ tự bảng chữ cái</strong> để gộp các stack giống nhau lại cho dễ nhìn.</li>
+</ol>
 <p><strong>Thử ở nhà:</strong> Trên một máy Linux có gói <code>linux-tools-common</code> (hoặc <code>perf</code>), chạy một vòng lặp Python nhỏ tốn CPU (<code>python3 -c 'sum(i*i for i in range(50_000_000))' &amp;</code>) rồi đo bằng <code>sudo perf stat -p $!</code> để xem số chu kỳ CPU (<code>cycles</code>), số lệnh thực thi (<code>instructions</code>) và chỉ số <code>IPC</code> (instructions per cycle).</p>
 <hr />
 <h2 id="6-phan-vi-o-tre-memory-leak-vs-cache-growth-va-cpu-throttling">6. Phân vị độ trễ, Memory Leak vs Cache Growth và CPU Throttling</h2>

@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Logic Thinking | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / Logic Thinking" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Bắt đầu ở đây</div>
+    <h1 class="ed-h1">Logic Thinking</h1>
+    <p class="ed-lead">Tư duy giải bài toán logic theo nguyên lý gốc (first principles), cách nói thành tiếng trong phỏng vấn SRE/DevOps, 17 bài toán mẫu và 15 câu luyện tập.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon-cau-hoi-logic-kiem-tra-ieu-gi">1. Bức tranh lớn: Câu hỏi logic kiểm tra điều gì?</a></li><li><a href="#2-bo-cong-cu-tu-duy-thinking-toolkit">2. Bộ công cụ tư duy (Thinking Toolkit)</a></li><li><a href="#3-cach-noi-trong-phong-van-how-to-speak">3. Cách nói trong phỏng vấn (How to Speak)</a></li><li><a href="#4-17-bai-toan-mau-worked-problems">4. 17 bài toán mẫu (Worked Problems)</a></li><li><a href="#5-15-cau-hoi-luyen-tap-practice-questions">5. 15 câu hỏi luyện tập (Practice Questions)</a></li><li><a href="#6-oc-them">6. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-buc-tranh-lon-cau-hoi-logic-kiem-tra-ieu-gi">1. Bức tranh lớn: Câu hỏi logic kiểm tra điều gì?</h2>
+<p>Trong phỏng vấn SRE/DevOps kiểu nguyên lý gốc (first principles: suy luận từ nền tảng thay vì nhớ mẹo), người phỏng vấn thường hỏi một bài toán ngắn rồi đào sâu liên tục. Họ không chấm bạn đoán mẹo nhanh tới đâu. Họ chấm <strong>cách bạn suy nghĩ thành tiếng</strong> khi thiếu dữ kiện, giống hệt lúc xử lý sự cố production.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Tiêu chí chấm</th>
+<th style="text-align: left;">Làm tốt</th>
+<th style="text-align: left;">Dễ mất điểm</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Cấu trúc (Structure)</strong></td>
+<td style="text-align: left;">Chia bước rõ ràng, nói hướng đi trước khi tính.</td>
+<td style="text-align: left;">Nhảy thẳng ra số, nói lan man.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Giả định (Assumptions)</strong></td>
+<td style="text-align: left;">Nêu rõ điều còn thiếu, chọn số tròn và hỏi xác nhận.</td>
+<td style="text-align: left;">Tự mặc định trong đầu không báo.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Kiểm chứng (Checking)</strong></td>
+<td style="text-align: left;">Thử trường hợp nhỏ, kiểm tra đơn vị và độ hợp lý.</td>
+<td style="text-align: left;">Tính xong bỏ qua dù sai bậc độ lớn.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Trung thực (Honesty)</strong></td>
+<td style="text-align: left;">Sai thì sửa ngay; không biết thì nêu cách tìm.</td>
+<td style="text-align: left;">Đoán bừa bằng giọng chắc chắn.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Trang này bổ trợ cho <a href="mental-math.html">Mental Math &amp; Searching</a>, <a href="numbers-to-know.html">Numbers to Know</a>, <a href="scenario-playbook.html">Scenario Playbook</a> và <a href="debugging-performance.html">Debugging &amp; Performance</a>.</p>
+<p><strong>Thử ở nhà:</strong> Đặt đồng hồ 2 phút và nói thành tiếng cách ước lượng dung lượng log/ngày của dịch vụ bạn đang vận hành. Nghe lại xem bạn có nêu rõ giả định trước khi nhân không.</p>
+<h2 id="2-bo-cong-cu-tu-duy-thinking-toolkit">2. Bộ công cụ tư duy (Thinking Toolkit)</h2>
+<p>Gặp bài toán lạ, dùng 10 công cụ dưới đây thay vì cố tìm đáp án tối ưu ngay.</p>
+<h3 id="21-nhac-lai-va-lam-ro-restate-and-clarify">2.1. Nhắc lại và làm rõ (Restate and clarify)</h3>
+<p>Nhắc lại đề bằng lời của mình để tránh giải nhầm và hỏi điều kiện biên.</p>
+<ul>
+<li><strong>Ví dụ:</strong> Đề hỏi "Tìm IP chung giữa hai file log." Bạn hỏi: "Mỗi file bao nhiêu dòng? Đã sort chưa? Có cần bỏ trùng không?" Câu trả lời quyết định dùng RAM hay sort ngoài đĩa.</li>
+</ul>
+<h3 id="22-at-gia-inh-voi-so-tron-state-assumptions-with-round-numbers">2.2. Đặt giả định với số tròn (State assumptions with round numbers)</h3>
+<p>Khi thiếu số liệu, chọn số tròn (10, 100, 1,000) và nói to giả định để người nghe theo kịp.</p>
+<ul>
+<li><strong>Ví dụ:</strong> Giả sử 1,000 người dùng, mỗi người gọi 100 request/ngày, mỗi response 10 KB -&gt; 100,000 request/ngày, khoảng 1 GB/ngày.</li>
+</ul>
+<h3 id="23-thu-truong-hop-nho-va-bien-try-small-cases-and-extremes">2.3. Thử trường hợp nhỏ và biên (Try small cases and extremes)</h3>
+<p>Thay <code>n = 1, 2, 3</code> để thấy quy luật, rồi kiểm tra biên <code>n = 0</code> hoặc <code>n = 1</code>.</p>
+<ul>
+<li><strong>Ví dụ:</strong> Số kết nối trong cluster full mesh <code>n</code> node: <code>n = 1 -&gt; 0</code>, <code>n = 2 -&gt; 1</code>, <code>n = 3 -&gt; 3</code>, <code>n = 4 -&gt; 6</code> -&gt; công thức <code>n(n - 1) / 2</code>.</li>
+</ul>
+<h3 id="24-vet-can-truoc-toi-uu-sau-brute-force-first-then-improve">2.4. Vét cạn trước, tối ưu sau (Brute force first, then improve)</h3>
+<p>Nêu cách thẳng thắn nhất làm mốc chuẩn, rồi chỉ ra nút thắt cần tối ưu. Xem thêm <a href="algorithms.html">Algorithms &amp; Complexity</a>.</p>
+<ul>
+<li><strong>Ví dụ:</strong> Tìm hai số có tổng bằng <code>target</code>: thử mọi cặp tốn <code>O(n^2)</code>. Nút thắt là vòng lặp tra cứu; dùng hash set giảm xuống <code>O(n)</code>.</li>
+</ul>
+<h3 id="25-chia-e-tri-va-chat-oi-divide-and-conquer-halve-the-space">2.5. Chia để trị và chặt đôi (Divide and conquer / halve the space)</h3>
+<p>Mỗi bước bỏ đi một nửa không gian tìm kiếm sẽ thu nhỏ bài toán theo <code>log2</code>.</p>
+<ul>
+<li><strong>Ví dụ:</strong> Trong 1,024 commit có 1 commit gây lỗi build. Dùng <code>git bisect</code> chặt đôi chỉ tốn đúng <code>log2(1024) = 10</code> lần build.</li>
+</ul>
+<h3 id="26-ma-hoa-bang-bit-encode-with-bits">2.6. Mã hóa bằng bit (Encode with bits)</h3>
+<p>Mỗi phép thử đúng/sai mang tối đa <strong>1 bit</strong> thông tin (<code>2^k</code> trạng thái với <code>k</code> phép thử). Cân đĩa 3 kết quả cho <code>3^k</code> trạng thái. Xem thêm <a href="binary.html">Binary &amp; Data Representation</a>.</p>
+<ul>
+<li><strong>Ví dụ:</strong> 8 máy chủ có 1 máy lỗi; chỉ được hỏi có/không -&gt; cần ít nhất <code>log2(8) = 3</code> câu hỏi.</li>
+</ul>
+<h3 id="27-bat-bien-va-phep-em-invariants-and-counting">2.7. Bất biến và phép đếm (Invariants and counting)</h3>
+<p>Invariant (bất biến) là tính chất luôn giữ nguyên sau mỗi bước. Phép đếm giúp chứng minh giới hạn (như nguyên lý chuồng bồ câu).</p>
+<ul>
+<li><strong>Ví dụ:</strong> Với hàng đợi, <code>in - out &gt;= 0</code> là bất biến biểu thị số việc đang chạy. Nếu <code>in - out</code> tăng mãi khi traffic dừng, chắc chắn có request bị treo.</li>
+</ul>
+<h3 id="28-suy-nguoc-tu-ket-qua-work-backwards">2.8. Suy ngược từ kết quả (Work backwards)</h3>
+<p>Bắt đầu từ đích hoặc trường hợp xấu nhất rồi lùi về đầu.</p>
+<ul>
+<li><strong>Ví dụ:</strong> SLO <code>99.9%</code>/tháng cho tối đa ~43 phút downtime. Nếu mỗi lần rollback mất 10 phút và có 2 đợt phát hành rủi ro, bạn chỉ còn ~23 phút error budget. Xem <a href="sre-practice.html">SRE in Practice</a>.</li>
+</ul>
+<h3 id="29-gia-thuyet-va-kiem-chung-hypothesis-and-test-loop">2.9. Giả thuyết và kiểm chứng (Hypothesis and test loop)</h3>
+<p>Vòng lặp debug: Quan sát -&gt; Đặt 1 giả thuyết -&gt; Chạy phép thử rẻ nhất -&gt; Bác bỏ hoặc xác nhận. Chỉ đổi 1 thứ mỗi lần.</p>
+<ul>
+<li><strong>Ví dụ:</strong> Gặp <code>502 Bad Gateway</code>, giả thuyết 1 là backend chết. Kiểm tra <code>ss -tlnp</code>; nếu vẫn listen, bác bỏ giả thuyết 1 và kiểm tra proxy/firewall.</li>
+</ul>
+<h3 id="210-kiem-tra-cheo-on-vi-va-uong-thu-hai-sanity-check">2.10. Kiểm tra chéo đơn vị và đường thứ hai (Sanity check)</h3>
+<p>Luôn kiểm tra lại đơn vị (<code>Mbps</code> vs <code>MB/s</code>, <code>GB</code> vs <code>TB</code>) và ước lượng thô theo cách khác.</p>
+<ul>
+<li><strong>Ví dụ:</strong> Ghi 1 TB ở tốc độ 100 MB/s: <code>1 TB = 1,000,000 MB</code>, chia <code>100 MB/s</code> ra <code>10,000</code> giây (~2.8 giờ), không thể là 10 giây.</li>
+</ul>
+<p><strong>Thử ở nhà:</strong> Chạy Python kiểm chứng số phép thử theo bit và trit:</p>
+<pre><code class="language-bash">$ python3 -c &quot;import math; print(math.ceil(math.log2(1000)), math.ceil(math.log(27, 3)))&quot;
+10 3
+</code></pre>
+<p>Đọc output: <code>10</code> que thử cho 1,000 chai (hệ cơ số 2) và <code>3</code> lần cân cho 27 đồng xu (hệ cơ số 3).</p>
+<h2 id="3-cach-noi-trong-phong-van-how-to-speak">3. Cách nói trong phỏng vấn (How to Speak)</h2>
+<h3 id="31-kich-ban-5-buoc-5-step-script">3.1. Kịch bản 5 bước (5-Step Script)</h3>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th style="text-align: left;">Bước</th>
+<th style="text-align: left;">Mục đích</th>
+<th style="text-align: left;">Câu tiếng Anh mẫu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>1. Repeat</strong></td>
+<td style="text-align: left;">Xác nhận đúng đề.</td>
+<td style="text-align: left;">"Let me repeat the problem: 1,000 bottles, one is poisoned, and we have 24 hours."</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>2. Clarify</strong></td>
+<td style="text-align: left;">Hỏi điều kiện biên.</td>
+<td style="text-align: left;">"Can one test strip take drops from many bottles at the same time?"</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>3. Think aloud</strong></td>
+<td style="text-align: left;">Nói hướng đi trước.</td>
+<td style="text-align: left;">"A brute force way needs 1,000 strips. Since each strip gives 1 bit, I can use binary."</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>4. Answer short first</strong></td>
+<td style="text-align: left;">Chốt đáp án gọn trước.</td>
+<td style="text-align: left;">"So we need 10 strips. Let me explain how we assign the bottles."</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>5. Verify</strong></td>
+<td style="text-align: left;">Kiểm tra lại biên.</td>
+<td style="text-align: left;">"To double check: 2 to the power of 10 is 1,024, which covers 1,000, while 2^9 is 512."</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="32-xu-ly-chuoi-hoi-sau-why-and-then">3.2. Xử lý chuỗi hỏi sâu "Why? And then?"</h3>
+<p>Khi người phỏng vấn hỏi tiếp liên tục ("Tại sao? Tăng 10 lần thì sao? Gì hỏng tiếp?"), đó là dấu hiệu tốt. Trả lời từng lớp 2 đến 3 câu ngắn và chỉ ra nút thắt tài nguyên (CPU, RAM, disk, network, lock).</p>
+<blockquote>
+<p>"If traffic grows 10x, database connections will hit the limit first. After that, disk IOPS on the primary will saturate. I would verify this by checking pool wait time and disk queue metrics."</p>
+</blockquote>
+<h3 id="33-sua-sai-binh-tinh">3.3. Sửa sai bình tĩnh</h3>
+<p>Tự phát hiện và sửa sai luôn được đánh giá cao hơn cố bảo vệ lỗi.</p>
+<blockquote>
+<p>"Wait, let me correct that. I used 1,000 MB instead of 1,000 GB for 1 TB. With the right unit, 1 TB at 100 MB/s takes 10,000 seconds, or about 2.8 hours."</p>
+</blockquote>
+<h3 id="34-noi-toi-khong-biet-cong-cach-tim">3.4. Nói "Tôi không biết" cộng cách tìm</h3>
+<p>Không đoán bừa; nói thẳng không nhớ rồi nêu công cụ kiểm tra.</p>
+<blockquote>
+<p>"I do not know the exact default TCP backlog on this kernel. I would check it with <code>sysctl net.core.somaxconn</code> and compare it with the application listen backlog."</p>
+</blockquote>
+<p><strong>Thử ở nhà:</strong> Tập nói to 4 đoạn tiếng Anh trên trong 3 phút để quen nhịp trả lời mạch lạc.</p>
+<h2 id="4-17-bai-toan-mau-worked-problems">4. 17 bài toán mẫu (Worked Problems)</h2>
+<h3 id="41-1000-chai-nuoc-1-chai-co-oc">4.1. 1,000 chai nước, 1 chai có độc</h3>
+<p><strong>Question:</strong> 1,000 bottles, one is poisoned. Test strips show results after 24 hours, and you only have one day. Minimum strips needed?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Chỉ có 24 giờ nên phải thử đồng thời 1 đợt. Mỗi que thử cho 2 kết quả (đổi màu / không), tức 1 bit thông tin.</li>
+<li>Với <code>k</code> que, ta phân biệt được <code>2^k</code> chai. Cần <code>2^k &gt;= 1,000</code> -&gt; <code>2^9 = 512</code> (thiếu), <code>2^10 = 1,024</code> (đủ).</li>
+<li>Đánh số chai <code>0..999</code> dạng nhị phân 10 bit. Que <code>i</code> nhỏ giọt từ mọi chai có bit <code>i</code> bằng 1. Sau 24 giờ, tổ hợp que đổi màu chính là số nhị phân của chai độc.</li>
+</ol>
+<p><strong>Đáp án:</strong> <code>10</code> que thử (<code>2^10 = 1,024 &gt;= 1,000</code>).
+<strong>Họ có thể hỏi tiếp:</strong> <em>Nếu có thể không có chai độc nào?</em> -&gt; Vẫn 10 que, đánh số chai <code>1..1000</code>; toàn bit 0 nghĩa là sạch.
+<strong>Liên hệ SRE:</strong> Mỗi phép thử nhị phân (pass/fail) mang 1 bit; thiết kế kiểm tra song song giúp thu hẹp nguyên nhân theo hàm mũ.</p>
+<h3 id="42-9-ong-xu-1-ong-nang-hon">4.2. 9 đồng xu, 1 đồng nặng hơn</h3>
+<p><strong>Question:</strong> 9 coins, one is heavier, using a balance scale. Minimum weighings? What about 27 coins?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Cân đĩa cho 3 kết quả (trái nặng, phải nặng, bằng nhau), nên mỗi lần cân chia không gian làm 3 phần (<code>3^k</code>).</li>
+<li>Chia 9 đồng thành 3 nhóm 3 (A, B, C). Lần 1 cân A với B để xác định nhóm 3 đồng chứa đồng nặng. Lần 2 cân 1 với 1 trong nhóm đó để tìm ra đồng nặng.</li>
+<li>Với 9 đồng: <code>3^2 = 9</code> -&gt; 2 lần. Với 27 đồng: <code>3^3 = 27</code> -&gt; 3 lần.</li>
+</ol>
+<p><strong>Đáp án:</strong> <code>2</code> lần cân cho 9 đồng xu (<code>3^2 = 9</code>); <code>3</code> lần cân cho 27 đồng xu (<code>3^3 = 27</code>).
+<strong>Họ có thể hỏi tiếp:</strong> <em>10 đồng xu cần mấy lần?</em> -&gt; <code>3</code> lần vì <code>3^2 = 9 &lt; 10 &lt;= 27</code>.
+<strong>Liên hệ SRE:</strong> Ưu tiên tín hiệu chẩn đoán chia nhiều nhánh (như HTTP status 2xx/4xx/5xx/timeout) hơn là kiểm tra đúng/sai đơn lẻ.</p>
+<h3 id="43-2-qua-trung-toa-nha-100-tang">4.3. 2 quả trứng, tòa nhà 100 tầng</h3>
+<p><strong>Question:</strong> 2 eggs, 100 floors. Find the highest safe floor with the fewest drops in the worst case.</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Dùng quả 1 nhảy bước lớn, quả 2 dò từng tầng nếu quả 1 vỡ.</li>
+<li>Để tổng số lần thả xấu nhất luôn bằng <code>x</code>, sau mỗi lần quả 1 không vỡ, bước nhảy tiếp theo phải giảm đi 1 tầng.</li>
+<li>Cần <code>x + (x - 1) + ... + 1 = x(x + 1)/2 &gt;= 100</code>. Với <code>x = 13</code> chỉ được 91; với <code>x = 14</code> được <code>105 &gt;= 100</code>.</li>
+<li>Thả quả 1 tại các tầng: <code>14, 27, 39, 50, 60, 69, 77, 84, 90, 95, 99, 100</code>.</li>
+</ol>
+<p><strong>Đáp án:</strong> <code>14</code> lần thả trong trường hợp xấu nhất (<code>14 + 13 + ... + 1 = 105 &gt;= 100</code>).
+<strong>Họ có thể hỏi tiếp:</strong> <em>Vì sao không thả tầng 50 trước?</em> -&gt; Nếu vỡ ở tầng 50, chỉ còn 1 trứng phải dò từ tầng 1 đến 49, xấu nhất tới 50 lần.
+<strong>Liên hệ SRE:</strong> Đánh đổi khi phép thử đắt đỏ hoặc phá hủy (load test, failover): tăng bước có tính toán để chặn trần rủi ro xấu nhất.</p>
+<h3 id="44-tim-1-so-bi-thieu-trong-1n">4.4. Tìm 1 số bị thiếu trong 1..n</h3>
+<p><strong>Question:</strong> Find the one missing number in an array of <code>1..n</code> in <code>O(n)</code> time and <code>O(1)</code> memory.</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Cách 1: Tính tổng lý thuyết <code>n(n + 1) / 2</code> trừ tổng thực tế các phần tử trong mảng.</li>
+<li>Cách 2: XOR mọi số <code>1..n</code> với mọi phần tử trong mảng; các số có mặt 2 lần tự triệt tiêu (<code>a ^ a = 0</code>), chỉ còn lại số thiếu.</li>
+</ol>
+<p><strong>Đáp án:</strong> Công thức tổng <code>n(n + 1) / 2</code> trừ tổng thực tế, hoặc dùng <code>XOR</code>; <code>O(n)</code> thời gian, <code>O(1)</code> bộ nhớ.
+<strong>Họ có thể hỏi tiếp:</strong> <em>Nếu <code>n</code> rất lớn gây tràn số (overflow) khi tính tổng?</em> -&gt; Dùng <code>XOR</code> (không bao giờ tràn) hoặc dùng kiểu số nguyên 64-bit.
+<strong>Liên hệ SRE:</strong> Thuật toán <code>O(1)</code> bộ nhớ giúp xử lý stream log/metric lớn mà không bị OOMKilled.</p>
+<h3 id="45-tim-loi-au-tien-trong-file-log-1-tb-a-sap-theo-thoi-gian">4.5. Tìm lỗi đầu tiên trong file log 1 TB đã sắp theo thời gian</h3>
+<p><strong>Question:</strong> Find the first error line in a 1 TB log file sorted by time.</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Đọc tuần tự 1 TB mất hàng chục phút. Vì file đã sắp xếp theo thời gian, dùng tìm kiếm nhị phân theo <strong>byte offset</strong>.</li>
+<li><code>seek</code> tới giữa khoảng <code>[low, high]</code>, đọc bỏ đến <code>\n</code> tiếp theo để lấy trọn một dòng log, kiểm tra xem đã lỗi chưa rồi chặt đôi tiếp.</li>
+<li>Vì <code>1 TiB = 2^40</code> byte, chỉ cần khoảng 40 lần seek.</li>
+</ol>
+<p><strong>Đáp án:</strong> Binary search theo byte offset, khoảng <code>40</code> lần seek (<code>2^40 = 1 TiB</code>) thay vì đọc hết 1 TB.
+<strong>Họ có thể hỏi tiếp:</strong> <em>File nén <code>.gz</code> có seek được không?</em> -&gt; Không, gzip là luồng tuần tự; phải dùng định dạng có chỉ mục block.
+<strong>Liên hệ SRE:</strong> Cơ chế cốt lõi của log index và time-series database. Xem thêm <a href="mental-math.html">Mental Math &amp; Searching</a>.</p>
+<h3 id="46-o-san-sang-noi-tiep-va-song-song">4.6. Độ sẵn sàng nối tiếp và song song</h3>
+<p><strong>Question:</strong> Three services in a chain, each 99.9% available. Total availability? What about two independent 99% replicas behind a load balancer?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Nối tiếp: cả 3 phải cùng sống -&gt; <code>0.999^3 = 0.997003</code>, xấp xỉ <code>99.7%</code> (mẹo: cộng 3 lần tỷ lệ lỗi <code>0.1%</code> ra <code>0.3%</code> lỗi).</li>
+<li>Song song: chỉ chết khi cả 2 cùng chết -&gt; xác suất cùng chết <code>0.01^2 = 0.0001</code> -&gt; độ sẵn sàng <code>1 - 0.0001 = 99.99%</code>.</li>
+</ol>
+<p><strong>Đáp án:</strong> Ba dịch vụ nối tiếp 99.9% cho khoảng <code>99.7%</code> (<code>0.999^3 = 0.997</code>); hai replica 99% song song cho <code>99.99%</code> (<code>1 - 0.01^2</code>).
+<strong>Họ có thể hỏi tiếp:</strong> <em>Hai replica có luôn độc lập không?</em> -&gt; Không, chúng có thể chết chung do bad deploy, cùng DB, hoặc cùng AZ.
+<strong>Liên hệ SRE:</strong> Chuỗi phụ thuộc đồng bộ dài làm tụt SLO nhanh; cần chạy dự phòng ở các failure domain độc lập. Xem <a href="numbers-to-know.html">Numbers to Know</a>.</p>
+<h3 id="47-100-o-ia-cung-moi-o-1-hongnam">4.7. 100 ổ đĩa cứng, mỗi ổ 1% hỏng/năm</h3>
+<p><strong>Question:</strong> 100 independent disks, each has a 1% chance to fail in a year. Chance that at least one fails?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Tính phần bù: "ít nhất 1 ổ hỏng" = <code>1 - P(không ổ nào hỏng)</code>.</li>
+<li>Xác suất 1 ổ sống cả năm là <code>0.99</code>. Cả 100 ổ sống là <code>0.99^100 ≈ 0.366</code> (gần <code>1/e</code>).</li>
+<li>Vậy xác suất ít nhất 1 ổ hỏng là <code>1 - 0.366 = 0.634</code>, khoảng <code>63%</code>.</li>
+</ol>
+<p><strong>Đáp án:</strong> Khoảng <code>63%</code> (<code>1 - 0.99^100 = 0.634</code>).
+<strong>Họ có thể hỏi tiếp:</strong> <em>Với 1,000 ổ thì sao?</em> -&gt; Kỳ vọng hỏng 10 ổ/năm và xác suất có ít nhất 1 ổ hỏng lên tới ~99.996%.
+<strong>Liên hệ SRE:</strong> Ở quy mô lớn, hỏng hóc là trạng thái bình thường; phải thiết kế sẵn replication và tự phục hồi.</p>
+<h3 id="48-3-tang-retry-moi-tang-3-lan-retry-amplification">4.8. 3 tầng retry, mỗi tầng 3 lần (Retry Amplification)</h3>
+<p><strong>Question:</strong> Three layers each retry up to 3 attempts. How many calls can the bottom service get per user request?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Mỗi tầng nhân số lần gọi xuống tầng dưới lên 3 lần khi gặp lỗi hoặc timeout.</li>
+<li>Qua 3 tầng nối tiếp: <code>3 x 3 x 3 = 3^3 = 27</code> lần gọi dồn xuống dịch vụ dưới cùng chỉ từ 1 user request.</li>
+</ol>
+<p><strong>Đáp án:</strong> Tối đa <code>27</code> lần gọi (<code>3^3</code>) cho mỗi request của người dùng.
+<strong>Họ có thể hỏi tiếp:</strong> <em>Cách chống bão retry?</em> -&gt; Chỉ retry ở 1 tầng, dùng exponential backoff kèm jitter, retry budget và circuit breaker.
+<strong>Liên hệ SRE:</strong> Retry không kiểm soát biến một sự cố nhỏ thành cascading failure khiến dịch vụ không thể hồi phục.</p>
+<h3 id="49-ty-le-cache-hit-va-o-tre-trung-binh">4.9. Tỷ lệ Cache Hit và độ trễ trung bình</h3>
+<p><strong>Question:</strong> Cache with 90% hit ratio, hit 1 ms, miss 100 ms. Average latency? What at 99% hits?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Ở 90% hit (10% miss): <code>(0.90 x 1) + (0.10 x 100) = 0.9 + 10 = 10.9 ms</code>.</li>
+<li>Ở 99% hit (1% miss): <code>(0.99 x 1) + (0.01 x 100) = 0.99 + 1.00 = 1.99 ms</code>.</li>
+</ol>
+<p><strong>Đáp án:</strong> <code>10.9 ms</code> ở 90% hit; <code>1.99 ms</code> ở 99% hit.
+<strong>Họ có thể hỏi tiếp:</strong> <em>Điều gì xảy ra khi cache bị xóa sạch (cold cache)?</em> -&gt; Miss vọt lên 100%, toàn bộ traffic đập thẳng vào DB gây thundering herd.
+<strong>Liên hệ SRE:</strong> Giảm miss từ 10% xuống 1% giảm 10 lần tải DB và giảm hơn 5 lần độ trễ trung bình. Xem <a href="data-structures.html">Data Structures</a>.</p>
+<h3 id="410-inh-luat-little-littles-law">4.10. Định luật Little (Little's Law)</h3>
+<p><strong>Question:</strong> 1,000 requests per second, each takes 0.2 s on average. How many requests are in flight?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Áp dụng định luật Little: <code>L = lambda x W</code> (lưu lượng đến nhân thời gian xử lý trung bình).</li>
+<li><code>L = 1,000 req/s x 0.2 s = 200</code> requests. Đơn vị giây triệt tiêu đúng.</li>
+</ol>
+<p><strong>Đáp án:</strong> Khoảng <code>200</code> requests đang chạy đồng thời (<code>L = lambda x W</code>).
+<strong>Họ có thể hỏi tiếp:</strong> <em>Nếu latency tăng lên 2 giây mà QPS giữ nguyên?</em> -&gt; Số request in-flight tăng lên 2,000, làm cạn thread pool hoặc connection pool.
+<strong>Liên hệ SRE:</strong> Dùng Little's Law để tính kích thước worker pool, kết nối DB và capacity planning. Xem <a href="sre-practice.html">SRE in Practice</a>.</p>
+<h3 id="411-thoi-gian-rolling-update">4.11. Thời gian Rolling Update</h3>
+<p><strong>Question:</strong> Rolling update of 100 servers, 10 at a time, 5 minutes per batch. Total time and what to check between batches?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Số batch: <code>100 / 10 = 10</code> batch. Tổng thời gian: <code>10 x 5 = 50</code> phút.</li>
+<li>Giữa mỗi batch kiểm tra: error rate (5xx), độ trễ (p95/p99), CPU/RAM, và health check/log lỗi mới.</li>
+</ol>
+<p><strong>Đáp án:</strong> <code>50</code> phút; giữa các batch kiểm tra error rate, latency, CPU/RAM và health check.
+<strong>Họ có thể hỏi tiếp:</strong> <em>Nếu tải hệ thống đang ở 92% công suất thì sao?</em> -&gt; Cập nhật 10% cùng lúc sẽ làm 90 máy còn lại quá tải; cần giảm batch size hoặc tăng thêm máy (<code>maxSurge</code>).
+<strong>Liên hệ SRE:</strong> Trực tiếp tương ứng <code>maxUnavailable</code> và <code>maxSurge</code> trong Kubernetes Deployment.</p>
+<h3 id="412-nghich-ly-sinh-nhat-va-va-cham-id-32-bit">4.12. Nghịch lý sinh nhật và va chạm ID 32-bit</h3>
+<p><strong>Question:</strong> How many people for &gt;50% chance of a shared birthday? How many random 32-bit IDs for a 50% collision chance?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Với <code>k</code> người có <code>k(k - 1)/2</code> cặp so sánh. Tại <code>k = 23</code> có 253 cặp, xác suất ít nhất 1 cặp trùng là <code>1 - (365/365)...(343/365) ≈ 50.7% &gt; 50%</code>.</li>
+<li>Công thức xấp xỉ 50% va chạm với không gian <code>N</code>: <code>sqrt(2 x N x ln 2)</code>.</li>
+<li>Với 32-bit (<code>N = 2^32</code>): <code>sqrt(2 x 2^32 x 0.693) ≈ 77,000</code> phần tử.</li>
+</ol>
+<p><strong>Đáp án:</strong> <code>23</code> người (&gt;50% trùng sinh nhật); khoảng <code>77,000</code> phần tử cho 50% va chạm ID 32-bit (<code>sqrt(2 x 2^32 x ln 2)</code>).
+<strong>Họ có thể hỏi tiếp:</strong> <em>Vậy nên dùng ID gì trong hệ phân tán?</em> -&gt; Dùng UUID 128-bit (hoặc ULID/Snowflake) để xác suất va chạm coi như bằng 0.
+<strong>Liên hệ SRE:</strong> Tránh lỗi trùng khóa ngoài production khi chọn ID ngẫu nhiên quá ngắn.</p>
+<h3 id="413-kiem-tra-luy-thua-cua-2">4.13. Kiểm tra lũy thừa của 2</h3>
+<p><strong>Question:</strong> How do you check if an integer <code>n</code> is a power of two in <code>O(1)</code>?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Lũy thừa của 2 có đúng một bit <code>1</code> trong hệ nhị phân. Trừ đi 1 sẽ đảo bit <code>1</code> đó thành <code>0</code> và mọi bit bên phải thành <code>1</code>.</li>
+<li>Phép AND <code>n &amp; (n - 1)</code> bằng <code>0</code>. Phải kèm <code>n &gt; 0</code> để loại số <code>0</code> và số âm.</li>
+</ol>
+<pre><code class="language-text">n = 8: 1000 &amp; 0111 = 0000 -&gt; True (8 &gt; 0)
+n = 6: 0110 &amp; 0101 = 0100 -&gt; False
+</code></pre>
+<p><strong>Đáp án:</strong> <code>n &gt; 0 and (n &amp; (n - 1)) == 0</code>.
+<strong>Họ có thể hỏi tiếp:</strong> <em><code>n &amp; (n - 1)</code> có tác dụng gì tổng quát?</em> -&gt; Xóa bit <code>1</code> ngoài cùng bên phải, dùng để đếm số bit <code>1</code>.
+<strong>Liên hệ SRE:</strong> Ứng dụng trong CIDR subnet mask và căn chỉnh kích thước page/buffer bộ nhớ. Xem <a href="binary.html">Binary &amp; Data Representation</a>.</p>
+<h3 id="414-tim-ip-chung-cua-hai-file-log-10-trieu-dong">4.14. Tìm IP chung của hai file log 10 triệu dòng</h3>
+<p><strong>Question:</strong> Two log files of 10 million IPs each. How do you find IPs in both?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Nếu đủ RAM: nạp file nhỏ hơn vào Hash Set, duyệt file kia để tra cứu -&gt; thời gian <code>O(n + m)</code>.</li>
+<li>Nếu ít RAM hoặc làm nhanh trên Linux: sắp xếp, lọc trùng cả hai rồi trộn bằng <code>comm</code>.</li>
+</ol>
+<pre><code class="language-bash">$ comm -12 &lt;(sort -u a) &lt;(sort -u b)
+10.0.0.2
+10.0.0.3
+</code></pre>
+<p>Đọc output: <code>-12</code> ẩn các dòng chỉ có ở file 1 và chỉ có ở file 2, chỉ in các IP xuất hiện ở cả hai file.</p>
+<p><strong>Đáp án:</strong> Hash set của file nhỏ hơn (<code>O(n + m)</code>), hoặc sort và merge bằng <code>comm -12 &lt;(sort -u a) &lt;(sort -u b)</code>.
+<strong>Họ có thể hỏi tiếp:</strong> <em>Nếu file 500 GB vượt RAM một máy?</em> -&gt; Hash partition theo <code>hash(ip) % K</code> ra <code>K</code> bucket rồi tìm giao từng cặp bucket độc lập.
+<strong>Liên hệ SRE:</strong> Pipeline cực nhanh khi đối chiếu access log với danh sách IP tấn công.</p>
+<h3 id="415-cron-job-chay-moi-15-phut">4.15. Cron job chạy mỗi 15 phút</h3>
+<p><strong>Question:</strong> A job runs every 15 minutes. How many runs per day, and what is the cron expression?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>1 giờ có <code>60 / 15 = 4</code> lần chạy. 1 ngày 24 giờ có <code>24 x 4 = 96</code> lần.</li>
+<li>Biểu thức cron 5 trường: <code>*/15 * * * *</code>.</li>
+</ol>
+<p><strong>Đáp án:</strong> <code>96</code> lần mỗi ngày; cron <code>*/15 * * * *</code>.
+<strong>Họ có thể hỏi tiếp:</strong> <em>Nếu job chạy lâu hơn 15 phút?</em> -&gt; Bị chạy chồng chéo; cần <code>flock</code> trên Linux hoặc <code>concurrencyPolicy: Forbid</code> trong Kubernetes CronJob, và luôn chạy server theo giờ UTC để tránh lỗi DST.
+<strong>Liên hệ SRE:</strong> Ngăn chồng chéo batch job làm khóa DB hoặc nghẽn tài nguyên.</p>
+<h3 id="416-bang-thong-video-cho-1-trieu-nguoi-xem">4.16. Băng thông video cho 1 triệu người xem</h3>
+<p><strong>Question:</strong> Video for 1 million concurrent viewers at 5 Mbps each. Total bandwidth and why CDNs exist?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li><code>1,000,000 x 5 Mbps = 5,000,000 Mbps = 5,000 Gbps = 5 Tbps</code> (mạng dùng hệ 1,000).</li>
+<li>Origin server không thể tự gánh 5 Tbps và khoảng cách địa lý làm tăng độ trễ. CDN cache video tại các máy chủ edge gần người xem nên origin chỉ phát một lượng nhỏ về CDN.</li>
+</ol>
+<p><strong>Đáp án:</strong> <code>5 Tbps</code> tổng băng thông; CDN cache nội dung gần người dùng để giảm tải origin và độ trễ.
+<strong>Họ có thể hỏi tiếp:</strong> <em>5 Tbps là bao nhiêu GB/s?</em> -&gt; Chia 8 (8 bit = 1 byte): <code>625 GB/s</code>.
+<strong>Liên hệ SRE:</strong> Luôn phân biệt <code>Mbps</code> (bit) và <code>MB/s</code> (byte) khi tính băng thông và chi phí egress cloud.</p>
+<h3 id="417-chay-tren-server-a-nhung-loi-tren-server-b">4.17. "Chạy trên server A nhưng lỗi trên server B"</h3>
+<p><strong>Question:</strong> It works on server A, but fails on server B. How do you find the cause logically?</p>
+<p><strong>Cách nghĩ:</strong></p>
+<ol>
+<li>Nếu A và B giống hệt nhau thì kết quả phải giống nhau -&gt; chắc chắn có ít nhất 1 khác biệt.</li>
+<li>Liệt kê 5 nhóm khác biệt: <strong>config</strong> (file cấu hình, env, quyền, ulimit), <strong>version</strong> (app, thư viện, kernel), <strong>network</strong> (DNS, firewall, TLS, proxy), <strong>data</strong> (đầy đĩa, inode, cache, DB đích), <strong>time</strong> (lệch đồng hồ NTP).</li>
+<li>Kiểm tra từng khác biệt một (hoặc chặt đôi nhóm khác biệt), chỉ đổi 1 thứ mỗi lần.</li>
+<li>Xác nhận bản sửa giải thích được toàn bộ triệu chứng trong log (không chỉ restart cho hết tạm).</li>
+</ol>
+<p><strong>Đáp án:</strong> Liệt kê các nhóm khác biệt (config, version, network, data, time), thử từng khác biệt một hoặc chặt đôi, rồi xác nhận bản sửa giải thích mọi triệu chứng.
+<strong>Họ có thể hỏi tiếp:</strong> <em>Làm sao tránh lỗi này lặp lại?</em> -&gt; Dùng IaC (Terraform/Ansible) và immutable container image với tag cố định.
+<strong>Liên hệ SRE:</strong> Quy trình nền tảng khi xử lý sự cố lệch môi trường (configuration drift).</p>
+<p><strong>Thử ở nhà:</strong> Dùng <code>diff -u</code> so sánh 2 file config và chạy thử <code>comm -12 &lt;(sort -u a) &lt;(sort -u b)</code> trên hai file IP mẫu ở máy bạn.</p>
+<h2 id="5-15-cau-hoi-luyen-tap-practice-questions">5. 15 câu hỏi luyện tập (Practice Questions)</h2>
+<ol>
+<li>64 máy chủ có đúng 1 máy gửi sai dữ liệu. Mỗi lần kiểm tra một nhóm mất 1 phút (trả về lỗi/sạch). Cần ít nhất mấy phút?</li>
+</ol>
+<details><summary>Đáp án</summary>6 phút. Mỗi phép thử cho 1 bit (chặt đôi số máy), và 2^6 = 64.</details>
+
+<ol start="2">
+<li>12 đồng xu, 1 đồng nặng hơn, dùng cân đĩa hai bên. Cần ít nhất mấy lần cân?</li>
+</ol>
+<details><summary>Đáp án</summary>3 lần cân. 3^2 = 9 chưa đủ cho 12, 3^3 = 27 đủ (lần 1 chia 4-4-4).</details>
+
+<ol start="3">
+<li>Hai dịch vụ nối tiếp đạt độ sẵn sàng 99.9% và 99.5%. Độ sẵn sàng tổng xấp xỉ bao nhiêu?</li>
+</ol>
+<details><summary>Đáp án</summary>Khoảng 99.4% (0.999 x 0.995 = 0.994005; cộng tỷ lệ lỗi 0.1% + 0.5% = 0.6%).</details>
+
+<ol start="4">
+<li>3 replica độc lập sau load balancer, mỗi replica 90% sẵn sàng. Độ sẵn sàng của cụm là bao nhiêu?</li>
+</ol>
+<details><summary>Đáp án</summary>99.9%. Xác suất cả 3 cùng chết là 0.1^3 = 0.001, suy ra 1 - 0.001 = 99.9%.</details>
+
+<ol start="5">
+<li>50 máy chủ độc lập, mỗi máy có 2% xác suất reboot ngoài ý muốn trong tháng. Xác suất có ít nhất 1 máy reboot là bao nhiêu?</li>
+</ol>
+<details><summary>Đáp án</summary>Khoảng 63.6% (1 - 0.98^50 = 0.6358, gần bằng 1 - 1/e).</details>
+
+<ol start="6">
+<li>Cache đạt 95% hit. Hit mất 2 ms, miss mất 102 ms. Độ trễ trung bình?</li>
+</ol>
+<details><summary>Đáp án</summary>7 ms. Tính: (0.95 x 2) + (0.05 x 102) = 1.9 + 5.1 = 7.0 ms.</details>
+
+<ol start="7">
+<li>Dịch vụ xử lý 500 req/s, mỗi request mất 0.4 giây. Có bao nhiêu request in-flight?</li>
+</ol>
+<details><summary>Đáp án</summary>200 requests (Little's Law: L = 500 x 0.4 = 200).</details>
+
+<ol start="8">
+<li>Rolling update 60 node, mỗi batch 6 node, mỗi batch 4 phút. Tổng thời gian?</li>
+</ol>
+<details><summary>Đáp án</summary>40 phút (60 / 6 = 10 batch; 10 x 4 = 40 phút).</details>
+
+<ol start="9">
+<li>Ứng dụng ghi 200 log/giây, mỗi dòng 500 byte. Một ngày (86,400 giây) sinh bao nhiêu GB log?</li>
+</ol>
+<details><summary>Đáp án</summary>Khoảng 8.64 GB/ngày (100 KB/s x 86,400 s = 8,640,000 KB; ước lượng tròn ~10 GB).</details>
+
+<ol start="10">
+<li>Hai tầng gọi nối tiếp (A -&gt; B -&gt; C), mỗi tầng retry tối đa 4 lần. 1 request vào A tạo tối đa bao nhiêu lệnh gọi tới C?</li>
+</ol>
+<details><summary>Đáp án</summary>16 lần gọi (4 x 4 = 16).</details>
+
+<ol start="11">
+<li>Biểu thức <code>n &gt; 0 and (n &amp; (n - 1)) == 0</code> trả về gì với <code>n = 16</code> và <code>n = 12</code>?</li>
+</ol>
+<details><summary>Đáp án</summary>n = 16 trả về True (10000 & 01111 = 0); n = 12 trả về False (1100 & 1011 = 1000 khác 0).</details>
+
+<ol start="12">
+<li>Một job chạy mỗi 5 phút. Một ngày chạy bao nhiêu lần và cron là gì?</li>
+</ol>
+<details><summary>Đáp án</summary>288 lần/ngày (12 x 24). Cron: <code>*/5 * * * *</code>.</details>
+
+<ol start="13">
+<li>Truyền 100 GB backup qua mạng 1 Gbps (hiệu suất tối đa). Mất tối thiểu khoảng bao nhiêu giây?</li>
+</ol>
+<details><summary>Đáp án</summary>Khoảng 800 giây (~13.3 phút). 1 Gbps = 125 MB/s; 100,000 MB / 125 MB/s = 800 giây.</details>
+
+<ol start="14">
+<li>Mảng chứa số từ 1 đến 100 bị thiếu 1 số. Tổng hiện tại là 5,008. Số bị thiếu là gì?</li>
+</ol>
+<details><summary>Đáp án</summary>42. Tổng 1..100 là 100 x 101 / 2 = 5,050; lấy 5,050 - 5,008 = 42.</details>
+
+<ol start="15">
+<li>Người phỏng vấn hỏi một thông số kernel Linux mà bạn không nhớ. Bạn trả lời thế nào?</li>
+</ol>
+<details><summary>Đáp án</summary>Nói thẳng không nhớ con số chính xác, nêu lệnh kiểm tra (như <code>sysctl -a</code> hoặc đọc <code>/proc/sys/</code>) và cách đo tác động của nó.</details>
+
+<h2 id="6-oc-them">6. Đọc thêm</h2>
+<ul>
+<li><a href="https://sre.google/sre-book/addressing-cascading-failures/" target="_blank" rel="noopener">Google SRE Book - Addressing Cascading Failures</a>: Phân tích retry storm, hàng đợi quá tải và cách phòng ngừa lỗi dây chuyền.</li>
+<li><a href="https://sre.google/sre-book/effective-troubleshooting/" target="_blank" rel="noopener">Google SRE Book - Effective Troubleshooting</a>: Quy trình quan sát, đặt giả thuyết và kiểm chứng khi debug sự cố thực tế.</li>
+<li><a href="https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/" target="_blank" rel="noopener">MIT OpenCourseWare 6.042J - Mathematics for Computer Science</a>: Nền tảng miễn phí về bất biến (invariants), phép đếm và xác suất rời rạc.</li>
+<li><a href="https://www.gnu.org/software/coreutils/manual/html_node/comm-invocation.html" target="_blank" rel="noopener">GNU Coreutils Manual - comm invocation</a>: Tài liệu chính thức về lệnh <code>comm</code> để tìm phần giao giữa hai file đã sắp xếp.</li>
+<li><a href="https://en.wikipedia.org/wiki/Little%27s_law" target="_blank" rel="noopener">Wikipedia - Little's Law</a>: Giải thích ngắn gọn công thức <code>L = lambda x W</code> và điều kiện áp dụng trong lý thuyết hàng đợi.</li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="mental-math.html">&larr; Mental Math &amp; Searching</a><a class="fx-nav-next" href="scenario-playbook.html">Scenario Playbook &rarr;</a></nav>
+  </div>
+</body>
+</html>

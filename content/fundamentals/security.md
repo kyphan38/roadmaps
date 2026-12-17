@@ -251,6 +251,7 @@ spec:
 ```
 
 Đọc manifest:
+
 - `runAsNonRoot: true`: kubelet từ chối chạy container nếu image chạy bằng root (UID 0).
 - `allowPrivilegeEscalation: false`: chặn tiến trình con nhận thêm quyền (chẳng hạn qua binary có bit setuid).
 - `readOnlyRootFilesystem: true`: khóa hệ thống file gốc ở chế độ chỉ đọc để kẻ tấn công không ghi được mã độc hay sửa binary (nếu app cần ghi file tạm, mount một `emptyDir` riêng cho `/tmp`).

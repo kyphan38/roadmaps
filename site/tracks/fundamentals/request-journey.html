@@ -46,10 +46,12 @@
 <hr />
 <h2 id="2-tram-1-ban-phim-shell-phan-tich-lenh-va-forkexec">2. Trạm 1: Bàn phím, Shell phân tích lệnh và <code>fork</code>/<code>exec</code></h2>
 <p>Khi nhấn Enter, bộ điều khiển bàn phím phát tín hiệu ngắt phần cứng (<strong>hardware interrupt</strong>) lên CPU. Driver trong kernel chuyển mã phím thành <code>\n</code> rồi đẩy vào thiết bị đầu cuối giả lập (<strong>PTY</strong>) mà <code>bash</code> đang chờ đọc.</p>
-<p>Tiến trình <code>bash</code> thức dậy và làm ba bước:
-1. <strong>Tách chuỗi (parse):</strong> Cắt <code>curl https://example.com</code> thành tên lệnh và tham số, mở rộng biến môi trường (<code>$VAR</code>) hoặc bí danh (<strong>alias</strong>) nếu có.
-2. <strong>Tìm file thực thi trong <code>$PATH</code>:</strong> Quét lần lượt các thư mục trong <code>$PATH</code> tới khi thấy <code>/usr/bin/curl</code>.
-3. <strong>Nhân bản và thay thế (<code>fork</code> và <code>execve</code>):</strong> Shell không tự chạy <code>curl</code> trong thân xác mình vì khi <code>curl</code> thoát, terminal sẽ đóng theo. Nó gọi <code>clone()</code> (bản hiện đại của <code>fork()</code> trên Linux) tạo tiến trình con bằng kỹ thuật <strong>Copy-on-Write</strong>, rồi con gọi <code>execve("/usr/bin/curl", ...)</code> để nạp mã máy của <code>curl</code>. Cha (<code>bash</code>) gọi <code>wait4()</code> ngủ chờ con xong.</p>
+<p>Tiến trình <code>bash</code> thức dậy và làm ba bước:</p>
+<ol>
+<li><strong>Tách chuỗi (parse):</strong> Cắt <code>curl https://example.com</code> thành tên lệnh và tham số, mở rộng biến môi trường (<code>$VAR</code>) hoặc bí danh (<strong>alias</strong>) nếu có.</li>
+<li><strong>Tìm file thực thi trong <code>$PATH</code>:</strong> Quét lần lượt các thư mục trong <code>$PATH</code> tới khi thấy <code>/usr/bin/curl</code>.</li>
+<li><strong>Nhân bản và thay thế (<code>fork</code> và <code>execve</code>):</strong> Shell không tự chạy <code>curl</code> trong thân xác mình vì khi <code>curl</code> thoát, terminal sẽ đóng theo. Nó gọi <code>clone()</code> (bản hiện đại của <code>fork()</code> trên Linux) tạo tiến trình con bằng kỹ thuật <strong>Copy-on-Write</strong>, rồi con gọi <code>execve("/usr/bin/curl", ...)</code> để nạp mã máy của <code>curl</code>. Cha (<code>bash</code>) gọi <code>wait4()</code> ngủ chờ con xong.</li>
+</ol>
 <pre><code class="language-text">bash (PID 4120)
   |-- clone() / fork() ---&gt; child (PID 4891, Copy-on-Write)
   | wait4(4891)               |-- execve(&quot;/usr/bin/curl&quot;, ...)
@@ -368,14 +370,18 @@ tls_handshake: 0.068350s
 ttfb_start:    0.095120s
 total_time:    0.096400s
 </code></pre>
-<p><strong>Đọc output:</strong> Các mốc đều cộng dồn từ <code>t = 0</code>:
-- DNS: <code>18.4 ms</code>.
-- TCP handshake: <code>41.9 - 18.4 = 23.5 ms</code> (1 RTT).
-- TLS 1.3: <code>68.3 - 41.9 = 26.4 ms</code> (1 RTT + vài ms CPU).
-- Backend + mạng chiều về (TTFB): <code>95.1 - 68.3 = 26.8 ms</code>.
-- Tải nốt body: <code>1.3 ms</code>. Tổng cộng <code>96.4 ms</code>.</p>
+<p><strong>Đọc output:</strong> Các mốc đều cộng dồn từ <code>t = 0</code>:</p>
 <ul>
-<li><strong>Nếu chỗ này hỏng:</strong> <code>dns_lookup</code> cao -&gt; lỗi DNS. <code>tcp_connect - dns_lookup</code> cao -&gt; RTT lớn hoặc mất gói. <code>ttfb_start - tls_handshake</code> cao -&gt; ứng dụng hoặc database phía sau chậm.</li>
+<li>DNS: <code>18.4 ms</code>.</li>
+<li>TCP handshake: <code>41.9 - 18.4 = 23.5 ms</code> (1 RTT).</li>
+<li>TLS 1.3: <code>68.3 - 41.9 = 26.4 ms</code> (1 RTT + vài ms CPU).</li>
+<li>Backend + mạng chiều về (TTFB): <code>95.1 - 68.3 = 26.8 ms</code>.</li>
+<li>
+<p>Tải nốt body: <code>1.3 ms</code>. Tổng cộng <code>96.4 ms</code>.</p>
+</li>
+<li>
+<p><strong>Nếu chỗ này hỏng:</strong> <code>dns_lookup</code> cao -&gt; lỗi DNS. <code>tcp_connect - dns_lookup</code> cao -&gt; RTT lớn hoặc mất gói. <code>ttfb_start - tls_handshake</code> cao -&gt; ứng dụng hoặc database phía sau chậm.</p>
+</li>
 <li><strong>Thử ở nhà:</strong> Chạy lệnh <code>curl -w</code> trên với 1 trang trong nước và 1 trang đặt ở châu Âu/Mỹ để thấy chênh lệch RTT cáp quang.</li>
 </ul>
 <hr />

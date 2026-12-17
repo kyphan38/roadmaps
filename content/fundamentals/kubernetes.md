@@ -180,6 +180,7 @@ Cả **Job** và **CronJob** đều chạy Pod trên Worker Node như mọi work
 - **Secret**: lưu dữ liệu **nhạy cảm** (mật khẩu DB, API token, chứng chỉ TLS). Việc tách riêng cho phép bạn siết chặt quyền RBAC với Secret (chỉ một số ít người hoặc Pod được đọc) và bật thêm các lớp bảo vệ riêng.
 
 Cả hai đều có thể đưa vào Pod bằng biến môi trường (`env`, `envFrom`) hoặc gắn thành tệp trong thư mục (`volumes` / `volumeMounts`). Lưu ý hành vi khi cập nhật:
+
 - Nếu mount dưới dạng **volume (tệp tin)**, kubelet sẽ tự đồng bộ nội dung mới vào trong Pod sau một khoảng ngắn (trừ khi dùng `subPath`).
 - Nếu truyền qua **biến môi trường (`env`)**, Pod đang chạy sẽ **không thấy giá trị mới** cho tới khi bị khởi động lại. Không có đối tượng nào tự động restart Pod khi giá trị bị sửa.
 
@@ -191,6 +192,7 @@ s3cr3t-pass
 ```
 
 Đọc output: `base64` chỉ là cách biểu diễn dữ liệu sang chuỗi ký tự an toàn cho JSON/YAML. Secret vẫn được lưu trong `etcd` (và kubelet mount vào Pod bằng RAM `tmpfs`). Để bảo vệ Secret thực sự trong môi trường production, bạn phải:
+
 1. Bật **Encryption at Rest** trên API server (dùng khóa từ cloud KMS như AWS KMS).
 2. Hạn chế quyền `get`/`list` trên tài nguyên `secrets` bằng RBAC.
 3. Hoặc quản lý bí mật ở kho ngoài như HashiCorp Vault, AWS Secrets Manager và đồng bộ vào cluster bằng External Secrets Operator.
@@ -287,6 +289,7 @@ spec:
 **NetworkPolicy** là tường lửa ảo kiểm soát lưu lượng ra/vào (ingress và egress) giữa các Pod (lưu lượng east-west ở tầng L3/L4).
 
 Hai quy tắc cực kỳ quan trọng về NetworkPolicy:
+
 1. **Mặc định cho phép tất cả**: nếu **không có NetworkPolicy nào chọn một Pod**, Kubernetes cho phép **mọi lưu lượng đi vào và đi ra** từ Pod đó, kể cả giữa các namespace khác nhau. Ngay khi có ít nhất một NetworkPolicy chọn Pod cho chiều `Ingress` (hoặc `Egress`), chiều đó chuyển sang chỉ cho phép những gì khớp luật. Thực hành tốt là tạo luật **default deny-all** trước, sau đó mở riêng từng luồng cần thiết (đừng quên mở cổng UDP/TCP `53` cho CoreDNS nếu chặn egress).
 2. **Phụ thuộc vào CNI plugin**: API server chỉ lưu file NetworkPolicy. **CNI** (Container Network Interface, thành phần cấp IP và nối mạng cho Pod) mới là bên thực thi luật. Nếu cluster dùng CNI không hỗ trợ (như Flannel cơ bản), tạo NetworkPolicy sẽ không chặn được gói tin nào. Cần dùng CNI có hỗ trợ như **Calico**, **Cilium**, hoặc AWS VPC CNI đã bật tính năng network policy.
 
@@ -360,10 +363,12 @@ parameters:
 ### `requests`, `limits` và QoS Classes
 
 Mỗi container nên khai báo hai mức tài nguyên:
+
 - **`requests`**: mức tối thiểu đảm bảo cho container. **`kube-scheduler` dùng `requests`** để tìm node còn đủ chỗ trống; **HPA** cũng dựa vào `requests` để tính phần trăm sử dụng.
 - **`limits`**: mức trần cứng khi container đang chạy.
 
 Kubernetes xử lý vượt trần CPU và vượt trần RAM hoàn toàn khác nhau:
+
 - **CPU là tài nguyên nén được (compressible)**: vượt CPU limit, container chỉ bị nhân Linux **bóp chậm lại (CPU throttling)** chứ **không bị giết**.
 - **Memory là tài nguyên không nén được (incompressible)**: vượt memory limit, nhân Linux kích hoạt **OOM Killer** và **giết ngay container** bằng tín hiệu `SIGKILL`, hiện lý do **`OOMKilled`** với **Exit Code `137`** (`128 + 9`, trong đó `9` là số hiệu của `SIGKILL`).
 
@@ -395,6 +400,7 @@ Trong thực tế, **HPA** thường đi cặp với **Cluster Autoscaler** ho�
 ### Bảo trì Node an toàn: PDB, `cordon` và `drain`
 
 Khi cần nâng cấp hệ điều hành hoặc thay node, ta di chuyển Pod khỏi node cũ bằng hai lệnh:
+
 - **`kubectl cordon <node>`**: đánh dấu node ở trạng thái `SchedulingDisabled` ("không nhận Pod mới"), các Pod đang chạy vẫn ở nguyên đó.
 - **`kubectl drain <node>`**: thực hiện `cordon` **và đuổi (evict) êm ái** toàn bộ Pod đang chạy sang các node khác (tôn trọng grace period và PDB). Sau khi bảo trì xong, chạy **`kubectl uncordon <node>`** để node nhận lại Pod mới.
 
@@ -510,6 +516,7 @@ $ kubectl get events -n prod --sort-by=.lastTimestamp
 ```
 
 Đọc output:
+
 - `--dry-run=server` chính xác hơn nhiều so với `--dry-run=client` (chỉ kiểm tra cú pháp cục bộ) vì nó chạy qua đầy đủ bộ lọc của API server nhưng không lưu dữ liệu.
 - `kubectl port-forward` tạo đường hầm tạm qua API server để kiểm tra Service nội bộ từ máy cá nhân mà không phải mở port ra internet (khác `kubectl proxy` trỏ tới API server, `kubectl attach` gắn vào stdout của container, hay `kubectl expose` tạo Service mới).
 - Với một số loại event đời mới có trường `.lastTimestamp` rỗng, bạn có thể sắp xếp bằng `--sort-by=.metadata.creationTimestamp`. Còn để xem mức tiêu thụ CPU/RAM hiện tại của Pod và node, dùng `kubectl top pods` và `kubectl top nodes` (cần `metrics-server`).

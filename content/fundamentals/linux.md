@@ -338,6 +338,7 @@ procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
 ```
 
 Đọc output: bỏ dòng đầu tiên (là trung bình từ lúc boot), nhìn các dòng sau:
+
 - **`r` cao hơn số core**: nhiều process đang xếp hàng chờ CPU.
 - **`si` (swap in) và `so` (swap out) khác 0 liên tục**, kèm `free -h` thấy swap gần đầy: máy đang **thiếu RAM nghiêm trọng** và phải tráo trang nhớ liên tục xuống đĩa (thrashing), làm mọi thứ chậm đi hàng trăm lần. Mở `top` rồi bấm phím `M` để sắp xếp process theo RAM.
 - **`wa` (`%iowait`) cao** (ở ví dụ trên là 50-53%): CPU đang rảnh nhưng phải **chờ đĩa đọc/ghi xong**. Khi thấy `wa` cao, chạy tiếp `iostat -x 1` và nhìn cột `%util` (độ bận của đĩa) và `await` (độ trễ trung bình mỗi thao tác I/O tính bằng mili giây) để biết thiết bị lưu trữ nào đang nghẽn. (Ngược lại, nếu CPU tính toán 100% thì `us` hoặc `sy` sẽ cao, còn `wa` thấp.)
@@ -410,6 +411,7 @@ Chính vì cơ chế xoay log này, khi theo dõi trực tiếp file log, hãy d
 ```
 
 Hai biểu thức điển hình cần đọc vanh vách:
+
 - `0 2 * * 1-5`: chạy lúc **02:00 sáng** từ Thứ Hai đến Thứ Sáu.
 - `*/15 * * * *`: chạy **mỗi 15 phút**, 24/7 (các phút 0, 15, 30, 45 của mọi giờ). (Lưu ý `15 * * * *` chỉ chạy mỗi giờ một lần ở phút thứ 15, còn `0 */15 * * *` chạy ở giờ 0 và giờ 15.)
 

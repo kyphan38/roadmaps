@@ -17,11 +17,13 @@
     <article class="fx-article">
 <h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
 <p>Trong <a href="scripting.html">trang Scripting (Bash &amp; Python)</a>, bạn đã thấy cách tự động hóa tác vụ bằng Bash và Python. Tuy nhiên, khi công cụ hạ tầng cần chạy nhanh, xử lý hàng nghìn kết nối mạng đồng thời và đóng gói không phụ thuộc môi trường runtime, <strong>Go (Golang)</strong> là ngôn ngữ thống trị hệ sinh thái Cloud-Native. Phần lớn công cụ bạn dùng hằng ngày như <strong>Kubernetes, Docker, containerd, Terraform, Prometheus, Helm, etcd, Trivy</strong> đều viết bằng Go.</p>
-<p>Lý do Go được chọn cho hạ tầng:
-- <strong>Static binary (tệp thực thi tĩnh duy nhất):</strong> Biên dịch ra đúng 1 file binary không cần cài Python, pip, JVM hay thư viện OS; bỏ thẳng vào container <code>scratch</code> hoặc <code>distroless</code> chỉ nặng vài MB.
-- <strong>Khởi động cực nhanh và tốn ít RAM:</strong> Khởi động trong vài mili giây, rất hợp cho CLI và microservice scale nhanh.
-- <strong>Concurrency tích hợp sẵn:</strong> Goroutine nhẹ hơn OS thread rất nhiều, giúp viết công cụ quét mạng hay controller Kubernetes cực gọn.
-- <strong>Cú pháp tối giản:</strong> Ít từ khóa, dễ đọc mã nguồn của người khác (như mã nguồn Kubernetes client-go) dù bạn mới học.</p>
+<p>Lý do Go được chọn cho hạ tầng:</p>
+<ul>
+<li><strong>Static binary (tệp thực thi tĩnh duy nhất):</strong> Biên dịch ra đúng 1 file binary không cần cài Python, pip, JVM hay thư viện OS; bỏ thẳng vào container <code>scratch</code> hoặc <code>distroless</code> chỉ nặng vài MB.</li>
+<li><strong>Khởi động cực nhanh và tốn ít RAM:</strong> Khởi động trong vài mili giây, rất hợp cho CLI và microservice scale nhanh.</li>
+<li><strong>Concurrency tích hợp sẵn:</strong> Goroutine nhẹ hơn OS thread rất nhiều, giúp viết công cụ quét mạng hay controller Kubernetes cực gọn.</li>
+<li><strong>Cú pháp tối giản:</strong> Ít từ khóa, dễ đọc mã nguồn của người khác (như mã nguồn Kubernetes client-go) dù bạn mới học.</li>
+</ul>
 <pre><code class="language-text">  main.go + go.mod  ---&gt;  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build  ---&gt;  1 static binary (8 MB)
                                                                                        |
                                                                                        v
@@ -88,10 +90,12 @@ infotool-linux-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), 
 <h2 id="3-types-structs-methods-pointers-slices-va-maps">3. Types, Structs, Methods, Pointers, Slices và Maps</h2>
 <p>Go là ngôn ngữ kiểu tĩnh (<strong>statically typed</strong>). Trong mã nguồn hạ tầng (như Kubernetes API objects), dữ liệu được tổ chức bằng <strong>struct</strong> (kiểu cấu trúc) và <strong>method</strong> (hàm gắn vào struct).</p>
 <h3 id="khi-nao-dung-pointer-t">Khi nào dùng Pointer (<code>*T</code>)?</h3>
-<p>Trong Go, mọi tham số đều truyền theo giá trị (copy). Bạn dùng con trỏ <code>*T</code> trong 3 trường hợp:
-1. <strong>Cần thay đổi dữ liệu gốc</strong> bên trong hàm hoặc method (pointer receiver <code>func (p *Pod) Restart()</code>).
-2. <strong>Struct lớn</strong> muốn tránh copy tốn bộ nhớ.
-3. <strong>Cần biểu diễn giá trị "không có" (<code>nil</code>)</strong>, ví dụ trường <code>*int32</code> trong Kubernetes <code>DeploymentSpec.Replicas</code> để phân biệt giữa "người dùng đặt bằng <code>0</code>" và "người dùng không đặt gì (<code>nil</code>, lấy mặc định <code>1</code>)".</p>
+<p>Trong Go, mọi tham số đều truyền theo giá trị (copy). Bạn dùng con trỏ <code>*T</code> trong 3 trường hợp:</p>
+<ol>
+<li><strong>Cần thay đổi dữ liệu gốc</strong> bên trong hàm hoặc method (pointer receiver <code>func (p *Pod) Restart()</code>).</li>
+<li><strong>Struct lớn</strong> muốn tránh copy tốn bộ nhớ.</li>
+<li><strong>Cần biểu diễn giá trị "không có" (<code>nil</code>)</strong>, ví dụ trường <code>*int32</code> trong Kubernetes <code>DeploymentSpec.Replicas</code> để phân biệt giữa "người dùng đặt bằng <code>0</code>" và "người dùng không đặt gì (<code>nil</code>, lấy mặc định <code>1</code>)".</li>
+</ol>
 <h3 id="slices-vs-arrays-va-maps">Slices vs Arrays và Maps</h3>
 <ul>
 <li><strong>Array</strong> có độ dài cố định (<code>[3]int</code>), ít dùng trực tiếp.</li>
@@ -431,14 +435,20 @@ ok      example.com/infotool    0.184s
 <hr />
 <h2 id="8-loi-hay-gap-trong-go-va-cach-debug">8. Lỗi hay gặp trong Go và cách debug</h2>
 <h3 id="1-bay-loop-variable-capture-truoc-go-122-va-cach-go-122-sua">1. Bẫy Loop Variable Capture (trước Go 1.22) và cách Go 1.22 sửa</h3>
-<p>Trước Go 1.22, biến lặp <code>v</code> trong <code>for _, v := range items</code> được dùng chung một ô nhớ cho mọi vòng lặp. Nếu bạn khởi chạy <code>go func() { fmt.Println(v) }()</code> bên trong vòng lặp, tất cả goroutine thường in ra <strong>phần tử cuối cùng</strong>.
-- <strong>Từ Go 1.22 trở đi:</strong> Go đã chính thức sửa ngôn ngữ để <strong>mỗi vòng lặp tạo một biến mới riêng biệt</strong>, loại bỏ hoàn toàn bẫy kinh điển này (miễn <code>go.mod</code> ghi <code>go 1.22</code> trở lên). Tuy vậy, khi đọc hoặc bảo trì mã nguồn cũ, bạn vẫn sẽ thấy cách phòng thủ truyền thống là truyền tham số vào closure <code>go func(val string) { ... }(v)</code>.</p>
+<p>Trước Go 1.22, biến lặp <code>v</code> trong <code>for _, v := range items</code> được dùng chung một ô nhớ cho mọi vòng lặp. Nếu bạn khởi chạy <code>go func() { fmt.Println(v) }()</code> bên trong vòng lặp, tất cả goroutine thường in ra <strong>phần tử cuối cùng</strong>.</p>
+<ul>
+<li><strong>Từ Go 1.22 trở đi:</strong> Go đã chính thức sửa ngôn ngữ để <strong>mỗi vòng lặp tạo một biến mới riêng biệt</strong>, loại bỏ hoàn toàn bẫy kinh điển này (miễn <code>go.mod</code> ghi <code>go 1.22</code> trở lên). Tuy vậy, khi đọc hoặc bảo trì mã nguồn cũ, bạn vẫn sẽ thấy cách phòng thủ truyền thống là truyền tham số vào closure <code>go func(val string) { ... }(v)</code>.</li>
+</ul>
 <h3 id="2-panic-khi-ghi-vao-nil-map">2. Panic khi ghi vào <code>nil</code> map</h3>
-<p>Đọc từ một <code>nil</code> map (<code>var m map[string]int</code>) an toàn (trả về zero value), nhưng <strong>ghi vào <code>nil</code> map</strong> (<code>m["a"] = 1</code>) sẽ làm chương trình crash ngay lập tức với <code>panic: assignment to entry in nil map</code>.
-- <strong>Cách sửa:</strong> Luôn khởi tạo map bằng <code>m := make(map[string]int)</code> hoặc <code>m := map[string]int{}</code> trước khi gán giá trị.</p>
+<p>Đọc từ một <code>nil</code> map (<code>var m map[string]int</code>) an toàn (trả về zero value), nhưng <strong>ghi vào <code>nil</code> map</strong> (<code>m["a"] = 1</code>) sẽ làm chương trình crash ngay lập tức với <code>panic: assignment to entry in nil map</code>.</p>
+<ul>
+<li><strong>Cách sửa:</strong> Luôn khởi tạo map bằng <code>m := make(map[string]int)</code> hoặc <code>m := map[string]int{}</code> trước khi gán giá trị.</li>
+</ul>
 <h3 id="3-goroutine-leak-ro-ri-goroutine">3. Goroutine Leak (Rò rỉ Goroutine)</h3>
-<p>Nếu một goroutine cố gửi kết quả vào <strong>unbuffered channel</strong> (<code>ch &lt;- res</code>), nhưng hàm gọi bên ngoài đã thoát sớm vì hết timeout và không còn ai đọc <code>ch</code>, goroutine đó sẽ bị treo vĩnh viễn trong RAM cho đến khi tiến trình bị OOMKilled.
-- <strong>Cách sửa:</strong> Dùng <strong>buffered channel</strong> đủ chứa kết quả (<code>make(chan Result, 1)</code>) hoặc bọc phép gửi trong <code>select</code> cùng <code>case &lt;-ctx.Done(): return</code>. Dùng <code>net/http/pprof</code> (<code>/debug/pprof/goroutine?debug=1</code>) để phát hiện số lượng goroutine tăng mãi không giảm.</p>
+<p>Nếu một goroutine cố gửi kết quả vào <strong>unbuffered channel</strong> (<code>ch &lt;- res</code>), nhưng hàm gọi bên ngoài đã thoát sớm vì hết timeout và không còn ai đọc <code>ch</code>, goroutine đó sẽ bị treo vĩnh viễn trong RAM cho đến khi tiến trình bị OOMKilled.</p>
+<ul>
+<li><strong>Cách sửa:</strong> Dùng <strong>buffered channel</strong> đủ chứa kết quả (<code>make(chan Result, 1)</code>) hoặc bọc phép gửi trong <code>select</code> cùng <code>case &lt;-ctx.Done(): return</code>. Dùng <code>net/http/pprof</code> (<code>/debug/pprof/goroutine?debug=1</code>) để phát hiện số lượng goroutine tăng mãi không giảm.</li>
+</ul>
 <hr />
 <h2 id="9-cau-hoi-phong-van-hay-gap">9. Câu hỏi phỏng vấn hay gặp</h2>
 <h3 id="q-why-is-go-so-popular-for-infrastructure-tools-like-kubernetes-docker-and-terraform">Q: Why is Go so popular for infrastructure tools like Kubernetes, Docker, and Terraform?</h3>

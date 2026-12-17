@@ -9,6 +9,7 @@ summary: Kiến thức nền tảng AWS cho kỹ sư hạ tầng: IAM và phân 
 **AWS (Amazon Web Services)** là nền tảng điện toán đám mây cho phép bạn thuê hạ tầng (mạng, máy ảo, lưu trữ, cơ sở dữ liệu, Kubernetes) theo nhu cầu qua API thay vì mua máy chủ vật lý đặt tại phòng máy. Với kỹ sư DevOps, học AWS không phải là học thuộc lòng hàng trăm dịch vụ, mà là nắm chắc **bảy mảnh ghép cốt lõi**: Danh tính & Phân quyền (**IAM**), Mạng (**VPC**), Cân bằng tải & DNS (**ELB**, **Route 53**, **CloudFront**), Lưu trữ (**S3**, **EBS**, **EFS**), Cơ sở dữ liệu (**RDS**), Chạy ứng dụng & Container (**EC2**, **ASG**, **ECS**, **EKS**), và Giám sát & Kiểm toán (**CloudWatch**, **CloudTrail**, **VPC Flow Logs**).
 
 Hãy hình dung một **khu công nghiệp hiện đại**:
+
 - **Region** (ví dụ `ap-southeast-1` ở Singapore) là một thành phố.
 - **Availability Zone (AZ)** là từng cụm nhà xưởng tách biệt về điện, nước và mạng trong thành phố đó, giúp một cụm gặp sự cố thì các cụm khác vẫn hoạt động.
 - **VPC (Virtual Private Cloud)** là hàng rào khu đất riêng của công ty bạn bên trong Region.
@@ -44,6 +45,7 @@ Route 53 (DNS) ---> CloudFront (CDN) ---> S3 Private Bucket (via OAC)
 ### Quy tắc đánh giá Policy (Policy Evaluation Logic)
 
 Khi một yêu cầu gửi tới AWS, IAM quyết định cho phép hay từ chối theo ba bước rất gọn:
+
 1. Mặc định ban đầu là **Implicit Deny** (từ chối ngầm định): không có luật nào cho phép thì bị chặn.
 2. Nếu có ít nhất một luật **Allow** khớp (từ group, user hoặc role policy), yêu cầu được phép.
 3. **Quy tắc vàng: Explicit Deny luôn thắng mọi Allow.** Dù một IAM user thuộc group có quyền `s3:*` (Allow toàn bộ S3), nhưng user đó có thêm một inline policy ghi `Explicit Deny` cho `s3:DeleteBucket`, thì hành động xóa bucket chắc chắn bị từ chối (bất kể có bật MFA hay không).
@@ -80,6 +82,7 @@ $ aws sts assume-role \
 ### Public Subnet, Private Subnet và NAT Gateway
 
 Sự khác biệt duy nhất giữa **Public Subnet** và **Private Subnet** nằm ở **Route Table (bảng định tuyến)**:
+
 - **Public Subnet**: có đường định tuyến mặc định `0.0.0.0/0` trỏ ra **Internet Gateway (IGW)**, cho phép giao tiếp hai chiều với internet (khi máy có public IP).
 - **Private Subnet**: không trỏ thẳng ra IGW. Để máy chủ trong private subnet tải bản vá OS hay gọi API bên ngoài (chỉ đi ra - outbound, không ai từ ngoài gọi thẳng vào được), ta dùng **NAT Gateway**.
 - **Vị trí bắt buộc của NAT Gateway**: NAT Gateway **phải được đặt trong Public Subnet** (nơi có route ra IGW) và gắn một **Elastic IP**; sau đó bảng route của Private Subnet trỏ `0.0.0.0/0` về NAT Gateway đó.
@@ -89,6 +92,7 @@ Sự khác biệt duy nhất giữa **Public Subnet** và **Private Subnet** n�
 NAT Gateway tính phí theo giờ **và tính phí xử lý dữ liệu theo mỗi GB đi qua**. Nếu các máy chủ EC2 trong private subnet thường xuyên tải tập dữ liệu lớn từ Amazon S3 qua NAT Gateway, hóa đơn truyền dữ liệu sẽ tăng vọt.
 
 Giải pháp là thêm **S3 Gateway VPC Endpoint** (và tương tự cho DynamoDB) vào bảng định tuyến của private subnet:
+
 - **Hoàn toàn miễn phí** (không tốn phí giờ và không tốn phí theo GB).
 - Lưu lượng tới S3 đi thẳng trên mạng xương sống nội bộ của AWS, vừa nhanh hơn, vừa an toàn hơn (không cần đưa EC2 ra public subnet), vừa bỏ hoàn toàn phí NAT Gateway. (Với các dịch vụ AWS khác như SSM, ECR, Secrets Manager, AWS cung cấp **Interface Endpoint** chạy qua AWS PrivateLink).
 

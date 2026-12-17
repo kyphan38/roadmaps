@@ -11,6 +11,7 @@ Giám sát truyền thống (**Monitoring**) trả lời những câu hỏi bạ
 **Observability (Khả năng quan sát)** là khả năng hiểu được **trạng thái bên trong** của hệ thống chỉ bằng cách nhìn vào các tín hiệu phát ra bên ngoài (**Metrics, Logs, Traces**), giúp bạn điều tra cả những lỗi hoàn toàn mới. Đi cùng với nó là **SRE (Site Reliability Engineering)**, bộ kỷ luật kỹ thuật (khởi nguồn từ Google) dùng toán học và tự động hóa để cân bằng giữa **tốc độ ra mắt tính năng mới** và **độ ổn định của dịch vụ**.
 
 Hãy hình dung **buồng lái máy bay**:
+
 - **Metrics** là các đồng hồ đo tốc độ, độ cao và nhiệt độ động cơ (nhẹ, vẽ thành biểu đồ theo thời gian).
 - **Logs** là hộp đen ghi chi tiết từng sự kiện xảy ra theo từng dòng thời gian.
 - **Traces** là bản đồ hành trình theo dõi trọn vẹn một chuyến bay qua từng trạm kiểm soát không lưu.
@@ -74,6 +75,7 @@ Trước đây, mỗi hãng giám sát (Datadog, New Relic, Splunk...) có bộ 
 ### Cơ chế hoạt động (Pull vs Push)
 
 **Prometheus** là hệ thống lưu trữ cơ sở dữ liệu chuỗi thời gian (TSDB) chuẩn mực trong thế giới cloud-native và Kubernetes:
+
 - **Mô hình Pull (mặc định)**: đối với các dịch vụ chạy dài hạn (như Kubernetes Pods, API server, Node Exporter), Prometheus **chủ động đi lấy (scrape)** dữ liệu định kỳ (ví dụ mỗi 15 giây) bằng cách gửi HTTP GET tới endpoint **`/metrics`** của từng target. Cơ chế Pull giúp Prometheus biết ngay khi nào một target chết (không scrape được -> metric `up == 0`) và không bị ứng dụng dội ngược làm quá tải.
 - **Pushgateway (ngoại lệ)**: chỉ dùng cho các **batch job / CronJob chạy ngắn hạn** rồi tắt trước khi Prometheus kịp scrape.
 
@@ -114,6 +116,7 @@ Khi đứng trước một hệ thống mới, kỹ sư rất dễ bị ngợp v
 ### 1. Four Golden Signals (Sách Google SRE)
 
 Áp dụng cho mọi dịch vụ hướng người dùng:
+
 1. **Latency (Độ trễ)**: thời gian xử lý một request (cần đo tách biệt giữa request thành công và request lỗi, vì lỗi 500 thường trả về rất nhanh nhưng không phải là tín hiệu tốt).
 2. **Traffic (Lưu lượng)**: nhu cầu đặt lên hệ thống, ví dụ số HTTP requests/giây (RPS) tại ingress hoặc số message/giây trong hàng đợi.
 3. **Errors (Lỗi)**: tỷ lệ request thất bại (ví dụ % HTTP 5xx, timeout, hoặc lỗi logic nghiệp vụ).
@@ -129,6 +132,7 @@ Khi đứng trước một hệ thống mới, kỹ sư rất dễ bị ngợp v
 ### Vì sao phải theo dõi `p95` / `p99` thay vì chỉ xem Trung bình (Average/Mean)?
 
 Giá trị trung bình (mean) **che giấu hoàn toàn phần đuôi chậm (tail latency)**. Giả sử 99 request phản hồi trong `20ms` và 1 request bị treo `5,000ms` (5 giây):
+
 - Trung bình (Mean) = `(99 * 20 + 5000) / 100 = 69.8ms` -> nhìn biểu đồ tưởng hệ thống cực nhanh!
 - **`p99`** = `5,000ms` -> phơi bày đúng trải nghiệm tệ hại của 1% request chậm nhất (và trên thực tế, 1% người dùng bị chậm thường lại là nhóm khách hàng có giỏ hàng lớn nhất hoặc gọi nhiều API nhất).
 
@@ -147,6 +151,7 @@ Giá trị trung bình (mean) **che giấu hoàn toàn phần đuôi chậm (tai
 **Error Budget = `100% - SLO`**. Với SLO khả dụng là `99.9%` mỗi tháng, ngân sách lỗi của bạn là **`0.1%`** (tương đương ~43 phút downtime hoặc 1,000 request lỗi trên mỗi 1 triệu request).
 
 Error Budget giải quyết xung đột kinh điển giữa team Product (muốn ra tính năng nhanh) và team Ops (muốn ổn định, không muốn thay đổi):
+
 - **Khi vẫn còn Error Budget**: đội ngũ thoải mái phát hành tính năng mới, thử nghiệm, chấp nhận rủi ro có kiểm soát.
 - **Khi Error Budget chạm mức 0**: tạm dừng hoặc giảm tốc các đợt phát hành tính năng rủi ro, dồn toàn bộ năng lực kỹ thuật sang cải thiện độ tin cậy (sửa lỗi gốc, thêm test, cải thiện failover) cho đến khi ngân sách hồi phục.
 
@@ -170,6 +175,7 @@ Một tháng 30 ngày có `30 * 24 * 60 = 43,200 phút` (`2,592,000 giây`). M�
 Nếu bạn đặt cảnh báo đánh thức kỹ sư trực (page) mỗi khi tỷ lệ lỗi nhảy lên trong 1 phút, kỹ sư sẽ bị gọi dậy liên tục giữa đêm vì các đợt nhiễu thoáng qua (một pod restart, một cú giật mạng ngắn).
 
 Giải pháp của SRE là **Multi-Window, Multi-Burn-Rate Alerting**:
+
 - **Burn rate (tốc độ đốt ngân sách lỗi)**: burn rate = `1` nghĩa là bạn đang tiêu hết đúng 100% error budget trong 30 ngày. Burn rate = `14.4` nghĩa là ở tốc độ lỗi hiện tại, bạn sẽ đốt cháy **2% ngân sách tháng chỉ trong 1 giờ** (hết sạch cả tháng trong ~2 ngày).
 - **Kết hợp cửa sổ dài và cửa sổ ngắn** (ví dụ cửa sổ dài **1 giờ** và cửa sổ ngắn **5 phút** cùng vượt ngưỡng burn rate `14.4`):
   - Cửa sổ dài đảm bảo lỗi đủ lớn để thực sự đe dọa SLO (bỏ qua nhiễu 1 phút).
@@ -178,6 +184,7 @@ Giải pháp của SRE là **Multi-Window, Multi-Burn-Rate Alerting**:
 ### Chống kiệt sức cảnh báo (Alert Fatigue)
 
 Để kỹ sư on-call không bị chai lì và bỏ sót sự cố thật, hãy tuân thủ 4 nguyên tắc:
+
 1. **Chỉ page cho triệu chứng ảnh hưởng người dùng / đe dọa SLO** và **có thể hành động được (actionable)** (thay vì page vì một máy chủ có CPU chạm 75% nhưng độ trễ API vẫn bình thường).
 2. **Định kỳ dọn dẹp hoặc chuyển các cảnh báo nhiễu sang ticket** xử lý trong giờ hành chính (tuyệt đối không tắt kênh cảnh báo vào ban đêm).
 3. **Mọi cảnh báo page đều phải đính kèm Runbook** (tài liệu hướng dẫn từng bước kiểm tra, giảm nhẹ và leo thang sự cố).

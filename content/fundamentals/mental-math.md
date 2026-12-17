@@ -72,6 +72,7 @@ $ python3 -c 'for n in [10,20,30,32,40,48,63,64]: print(f"2^{n:<2} = {2**n:>26,}
 Chỉ cần hai quy tắc: **nhân thì cộng mũ** (`2^a x 2^b = 2^(a+b)`) và **chia thì trừ mũ** (`2^a / 2^b = 2^(a-b)`). Luôn rút gọn số mũ trước, rồi mới đổi kết quả sang thập phân.
 
 Bốn ví dụ nói từng bước:
+
 - **`2^64 / 2^32`:** `64 - 32 = 32` -> `2^32 = 4 x 2^30 ≈ 4.3 billion` (chính xác `4,294,967,296`).
 - **`2^40 / 2^12` (số page 4 KiB trong 1 TiB):** `40 - 12 = 28` -> `2^28 = 256 x 2^20 ≈ 268 million` (chính xác `268,435,456`).
 - **`2^128 / 2^32` (IPv6 so với IPv4):** `128 - 32 = 96` -> `2^96 = 2^6 x 2^90 ≈ 64 x 10^27` (chính xác `~7.92 x 10^28`).

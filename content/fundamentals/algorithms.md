@@ -11,6 +11,7 @@ Một **Algorithm (thuật toán)** là chuỗi các bước rõ ràng, hữu h�
 **Complexity Analysis (phân tích độ phức tạp)** giúp bạn dự đoán trước một đoạn code sẽ mở rộng (**scale**) ra sao khi kích thước đầu vào `n` tăng mạnh, trước cả khi chạy thử trên production. Thay vì đo bằng giây (vốn phụ thuộc vào tốc độ CPU hay ngôn ngữ lập trình), ta đếm **tốc độ tăng trưởng của số phép tính cơ bản (Time Complexity)** và **lượng bộ nhớ phụ dùng thêm (Space Complexity)**.
 
 Hãy hình dung việc tìm một tên người trong cuốn danh bạ 1 triệu cái tên:
+
 - **Linear Search (O(n))**: đọc lần lượt từng trang từ đầu đến cuối; tệ nhất tốn 1.000.000 bước.
 - **Binary Search (O(log n))**: vì danh bạ đã xếp theo bảng chữ cái, bạn mở ngay trang giữa để loại bỏ một nửa cuốn sách sau mỗi lần lật; chỉ tốn tối đa **20 bước** cho 1 triệu tên!
 - **Thuật toán lồng nhau (O(n^2))**: với mỗi tên trong danh bạ, bạn lại đi so sánh với cả 1 triệu tên còn lại; tốn **1.000 tỷ bước**, không thể chạy nổi trong thực tế.
@@ -40,6 +41,7 @@ Khi rút gọn công thức sang Big-O, ta làm hai quy tắc: **bỏ hệ số 
 ### Con số cụ thể tại `n = 1.000.000` và sự bùng nổ của `O(2^n)`
 
 Một lõi CPU hiện đại xử lý được khoảng `10^8` đến `10^9` phép tính đơn giản mỗi giây. Nhớ mốc `2^20 = 1.048.576` (tức `log2(1.000.000) ≈ 20`) giúp bạn ước lượng ngay thuật toán nào chạy nổi trên production:
+
 - **`O(1)`**: 1 bước (tức thì).
 - **`O(log n)`**: khoảng **20 bước** (tức thì).
 - **`O(n)`**: **1.000.000 bước** (vài mili-giây).
@@ -66,6 +68,7 @@ n=1,000,000 | log2=20 | n*log2=19,931,569 | n^2=1,000,000,000,000
 ### Best Case, Average Case, Worst Case và Amortized Analysis
 
 Cùng một thuật toán có thể chạy rất khác nhau tùy dữ liệu đầu vào:
+
 - **Best case**: đầu vào thuận lợi nhất (ví dụ tìm thấy ngay phần tử đầu tiên ở O(1)).
 - **Average case**: kỳ vọng trên dữ liệu thông thường hoặc ngẫu nhiên.
 - **Worst case**: đầu vào bất lợi nhất. Với **dịch vụ công khai trên internet**, bạn bắt buộc phải kiểm tra **worst case**, vì dữ liệu bị lệch trong thực tế hoặc đầu vào do kẻ tấn công cố tình tạo ra (như HashDoS ở bảng băm hay mảng đã sắp xếp cho Quicksort cơ bản) có thể kích hoạt nhánh worst case, gây nghẽn CPU và làm tăng vọt độ trễ đuôi (**p99 tail latency**).
@@ -109,6 +112,7 @@ unsorted bug -> idx: 1 val: 20 15 actually in ids: True
 ## 4. Các thuật toán sắp xếp (Sorting) kèm ví dụ từng bước
 
 Trước khi đi vào từng thuật toán, cần nắm hai khái niệm hay bị hiểu nhầm trong phỏng vấn:
+
 - **Stable sort (sắp xếp ổn định)**: KHÔNG phải là "không bị crash". Một thuật toán sắp xếp là **stable** nếu khi hai phần tử có **khóa bằng nhau**, thứ tự trước-sau ban đầu của chúng được **giữ nguyên**. Ví dụ bạn sắp xếp log theo `timestamp` trước, rồi sắp xếp tiếp theo mức độ `severity` (`ERROR`, `WARN`, `INFO`): nhờ sort ổn định, tất cả dòng cùng mức `ERROR` vẫn giữ nguyên thứ tự thời gian trước đó.
 - **In-place (tại chỗ)**: thuật toán biến đổi trực tiếp ngay trên mảng đầu vào và chỉ dùng bộ nhớ phụ rất nhỏ (**O(1)** hoặc **O(log n)** cho call stack), không tạo bản sao O(n). Ví dụ trong Python, `a.reverse()` là in-place (O(1) RAM phụ), còn `b = a[::-1]` là out-of-place (tạo mảng mới O(n), dễ gây OOM trên mảng nhiều GB).
 
@@ -175,6 +179,7 @@ Tiếp tục:  [1, 3, 4, 5, 10]     (Luôn O(n log n), O(1) RAM phụ, nhưng kh
 Mọi thuật toán sắp xếp chỉ dựa trên phép so sánh `a < b` đều **không thể nhanh hơn `O(n log n)` trong trường hợp xấu nhất**. Chứng minh bằng toán học rất gọn: `n` phần tử khác nhau có **`n!` hoán vị** khả dĩ. Mỗi phép so sánh Đúng/Sai chỉ chia cây quyết định nhị phân (**binary decision tree**) thành 2 nhánh. Để có đủ `n!` nút lá phân biệt mọi trường hợp, chiều cao tối thiểu của cây (số phép so sánh xấu nhất) phải là **`log2(n!)`**, mà theo công thức Stirling thì `log2(n!) = Omega(n log n)`.
 
 **Counting Sort** và **Radix Sort** vượt qua cận dưới này bằng cách **không so sánh từng cặp**, mà ánh xạ trực tiếp giá trị số (hoặc từng chữ số) vào các ô đếm (**buckets**):
+
 - **Counting Sort**: với `n` số nguyên trong phạm vi nhỏ `0..k`, đếm tần suất mỗi giá trị vào mảng đếm cỡ `k + 1` rồi dựng lại mảng kết quả trong **`O(n + k)`** thời gian và `O(n + k)` RAM (stable).
 - **Radix Sort**: chạy Counting Sort lần lượt theo từng chữ số (từ chữ số hàng đơn vị lên hàng lớn hơn, `d` chữ số với cơ số `b`), đạt **`O(d * (n + b))`**, rất nhanh cho số nguyên 32-bit/64-bit cố định.
 
@@ -204,6 +209,7 @@ stable sort  : [('10:02', 'ERROR'), ('10:03', 'ERROR'), ('10:04', 'INFO'), ('10:
 ### External Merge Sort: Sắp xếp file 100 GB trên máy chủ 8 GB RAM
 
 Khi file log lớn hơn hẳn RAM (ví dụ 100 GB trên máy 8 GB RAM), không thể nạp hết file vào RAM hay đẩy vào swap (swap sẽ gây nhảy đĩa ngẫu nhiên *thrashing* làm treo máy). **External Merge Sort** (cách lệnh GNU `sort` hoạt động) giải quyết trong hai giai đoạn:
+
 1. Đọc từng khúc vừa đủ RAM (ví dụ 2 GB), sắp xếp trong RAM rồi ghi ra file tạm trên đĩa (~50 file tạm đã sắp xếp).
 2. Mở đồng thời tất cả các file tạm đó và thực hiện **k-way merge** bằng một **min-heap cỡ `k`**: liên tục rút dòng nhỏ nhất trong các file tạm để ghi tuần tự ra file đích.
 
@@ -240,6 +246,7 @@ Với đồ thị biểu diễn bằng danh sách kề có `V` đỉnh và `E` c
 **DFS (duyệt theo chiều sâu)** dùng **Stack** (hoặc đệ quy) để đi sâu hết một nhánh rồi mới quay lui. Vì đi sâu trước, DFS **không đảm bảo** tìm đường đi ngắn nhất (ví dụ có đường `A -> B -> C -> D` và `A -> D`, DFS có thể đi đường dài 3 hop trong khi BFS tìm ra ngay `A -> D` 1 hop).
 
 Đổi lại, DFS là công cụ tiêu chuẩn cho bài toán **đồ thị phụ thuộc** (ví dụ 500 microservice phụ thuộc nhau hoặc đồ thị tài nguyên của Terraform):
+
 - **Phát hiện vòng phụ thuộc (cycle detection)**: trong lúc đi sâu, ta đánh dấu các đỉnh đang nằm trên nhánh hiện tại là `visiting` (đang thăm) và các đỉnh đã duyệt xong toàn bộ là `visited`. Nếu gặp lại một đỉnh đang có trạng thái `visiting`, chắc chắn đồ thị có chu trình (ví dụ `web -> api -> auth -> web`).
 - **Topological Sort (sắp xếp tô-pô)**: tìm thứ tự khởi động hợp lệ sao cho mọi dịch vụ nền tảng đều chạy trước dịch vụ phụ thuộc nó. Nếu không có cycle, ta chỉ cần đảo ngược thứ tự hoàn tất (**post-order**) của DFS (hoặc dùng thuật toán Kahn bằng BFS đếm bậc vào `in-degree`) trong `O(V + E)`.
 
@@ -294,6 +301,7 @@ Python đặt giới hạn độ sâu đệ quy mặc định là **`1.000`** (`
 Xét hàm tính số Fibonacci bằng đệ quy ngây thơ: `fib(n) = fib(n - 1) + fib(n - 2)`. Để tính `fib(5)`, nó gọi `fib(4)` và `fib(3)`; rồi bên trong `fib(4)` nó **lại tính lại `fib(3)` từ đầu**. Những bài toán con giống hệt nhau lặp đi lặp lại gọi là **overlapping subproblems (bài toán con gối nhau)**, khiến tổng số bước bùng lên **`O(2^n)`** (`fib(50)` sẽ treo máy).
 
 **Dynamic Programming (DP)** loại bỏ việc tính trùng bằng một nguyên tắc rất đơn giản: **mỗi bài toán con chỉ giải đúng một lần rồi lưu kết quả lại**. Có hai cách triển khai:
+
 - **Top-down Memoization**: giữ nguyên hàm đệ quy nhưng gắn cache (`dict` hoặc `@functools.lru_cache`). Lần đầu gặp `fib(k)` thì tính và lưu vào cache; mọi lần sau trả về ngay trong **O(1)**. Thời gian rơi từ `O(2^n)` xuống **`O(n)`**, bộ nhớ **`O(n)`**.
 - **Bottom-up Tabulation**: tính từ dưới lên bằng vòng lặp (`0, 1, 2, ..., n`). Với Fibonacci, chỉ cần giữ hai biến `a, b` nên thời gian **`O(n)`** và bộ nhớ giảm xuống còn **`O(1)`**!
 
@@ -338,6 +346,7 @@ Bài toán: tìm tổng số request lớn nhất trong **bất kỳ khoảng 60
 ### Exact p99 vs Streaming p99 cho độ trễ
 
 Phân vị **`p99`** nghĩa là 99% request nhanh hơn ngưỡng đó và 1% chậm hơn. Không thể suy ra `p99` từ trung bình (**mean**), vì chỉ một vài request siêu chậm cũng kéo lệch mean trong khi 90% đến 99% request khác nhanh hơn nhiều.
+
 - **Tính `p99` chính xác 100% (exact)**: bắt buộc lưu toàn bộ `n` mẫu trong **`O(n)` RAM**, rồi sắp xếp (`O(n log n)`) hoặc dùng thuật toán **Quickselect** (`O(n)` trung bình để tìm phần tử thứ `k`).
 - **Theo dõi `p99` liên tục trong agent giám sát (như Prometheus) với RAM cố định**: dùng **Histogram buckets** hoặc các cấu trúc tóm tắt xác suất (**sketches** như **HDR Histogram**, **DDSketch**), cập nhật mỗi request trong **O(1)** thời gian và **O(1)** bộ nhớ cố định.
 

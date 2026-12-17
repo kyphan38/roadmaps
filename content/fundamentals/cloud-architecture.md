@@ -84,6 +84,7 @@ Output:
 Quy tắc vàng khi chia IP cho tổ chức nhiều VPC là **không bao giờ để trùng dải CIDR** (non-overlapping CIDR) giữa các VPC hoặc với mạng văn phòng (on-premises), nếu không sau này bạn không thể nối chúng lại bằng Peering hay Transit Gateway. Ví dụ: `10.10.0.0/16` cho Prod, `10.20.0.0/16` cho Staging, `10.30.0.0/16` cho Shared Services.
 
 Trong mỗi VPC, chia 3 lớp subnet trên ít nhất 2 hoặc 3 AZ:
+
 - **Public Subnet:** Có route `0.0.0.0/0 -> Internet Gateway (IGW)`. Chỉ đặt Load Balancer (ALB/NLB) và NAT Gateway.
 - **Private App Subnet:** Có route `0.0.0.0/0 -> NAT Gateway` (để gọi API bên ngoài hoặc kéo bản vá bảo mật) nhưng không có Public IP. Đặt EC2, EKS worker node.
 - **Isolated Data Subnet:** Không có route ra Internet. Đặt RDS, ElastiCache.
@@ -135,6 +136,7 @@ Kết quả mong đợi: in ra 4 dải `/20` liên tiếp (`10.20.0.0/20`, `10.2
 ## 4. Chiến lược Multi-Account: Organizations, OUs, SCPs và Landing Zone
 
 Một sai lầm phổ biến ở công ty giai đoạn đầu là nhét cả Dev, Staging và Production vào chung một AWS Account rồi cố phân tách bằng IAM tags. Kiến trúc chuẩn luôn tách **nhiều AWS Account** vì 4 lý do:
+
 1. **Cô lập bán kính ảnh hưởng (Blast Radius):** Nếu một credential ở môi trường Dev bị lộ hoặc một script Terraform ở Dev chạy lỗi, tài khoản Production hoàn toàn an toàn.
 2. **Tách biệt hóa đơn và hạn mức (Quotas):** Dễ thấy rõ chi phí từng môi trường; một bài load test ở Staging không thể làm cạn API rate limit của EC2/S3 trên Production.
 3. **Tuân thủ kiểm toán (Compliance):** Tách riêng **Log Archive Account** (chỉ cho phép ghi log CloudTrail/Config, không ai được xóa) và **Security Audit Account**.
@@ -275,6 +277,7 @@ Output:
 ## 7. Kinh tế học Cloud (Cost Basics)
 
 Hóa đơn cloud thường đội lên không phải vì EC2 mà vì **chi phí ẩn của Data Transfer và tài nguyên quên tắt**:
+
 - **Data Transfer Costs:**
   - Dữ liệu **đi vào** AWS (Ingress từ Internet) thường **miễn phí ($0)**.
   - Dữ liệu **đi ra Internet** (Egress) đắt nhất (~$0.09/GB ở các bậc đầu). Đặt CloudFront (CDN) phía trước S3/ALB vừa tăng tốc vừa giảm cước egress.

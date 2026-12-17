@@ -17,10 +17,12 @@
     <article class="fx-article">
 <h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
 <p>Trong nhân Linux (Linux kernel) <strong>không hề có khái niệm "container"</strong>. Container chỉ là một tiến trình (process) bình thường chạy trên máy host và dùng chung nhân Linux với mọi tiến trình khác.</p>
-<p>Tiến trình đó khác tiến trình thường nhờ ba lớp cơ chế của nhân Linux:
-1. <strong>Namespaces:</strong> giới hạn những gì tiến trình <em>nhìn thấy</em> (PID, mạng, cây thư mục, hostname).
-2. <strong>Cgroups v2:</strong> giới hạn lượng tài nguyên tiến trình <em>được dùng</em> (CPU, RAM, I/O, số tiến trình).
-3. <strong>Filesystem và bảo mật:</strong> OverlayFS ghép các lớp ảnh (image layer), <code>pivot_root</code> khóa thư mục gốc, cùng Capabilities và Seccomp giới hạn quyền gọi system call.</p>
+<p>Tiến trình đó khác tiến trình thường nhờ ba lớp cơ chế của nhân Linux:</p>
+<ol>
+<li><strong>Namespaces:</strong> giới hạn những gì tiến trình <em>nhìn thấy</em> (PID, mạng, cây thư mục, hostname).</li>
+<li><strong>Cgroups v2:</strong> giới hạn lượng tài nguyên tiến trình <em>được dùng</em> (CPU, RAM, I/O, số tiến trình).</li>
+<li><strong>Filesystem và bảo mật:</strong> OverlayFS ghép các lớp ảnh (image layer), <code>pivot_root</code> khóa thư mục gốc, cùng Capabilities và Seccomp giới hạn quyền gọi system call.</li>
+</ol>
 <p>Hãy tưởng tượng một sàn văn phòng lớn (máy host). Máy ảo (VM) giống như xây nhiều ngôi nhà riêng biệt có móng và đường điện riêng (hypervisor + guest OS). Container giống như ngăn sàn văn phòng thành nhiều phòng bằng vách kính mờ (namespaces), lắp đồng hồ điện nước riêng (cgroups) và phát thẻ từ chỉ mở đúng cửa phòng đó (capabilities + seccomp).</p>
 <pre><code class="language-text">+---------------------------------------------------------------+
 |                       Linux Host Kernel                       |
@@ -141,10 +143,12 @@ grep -E '^(oom|oom_kill) ' &quot;$CG/memory.events&quot;
 oom 0
 oom_kill 0
 </code></pre>
-<p><strong>Đọc output:</strong>
-- <code>cgroup.procs</code> chứa <code>19204</code> (PID trên host của <code>sleep</code>). Mọi tiến trình con sinh ra tự động kế thừa cgroup này.
-- <code>memory.max</code> là <code>268435456</code> byte (<code>256 MiB</code>). Khi tiến trình vượt ngưỡng và nhân không thu hồi kịp page cache, cgroup OOM killer giết tiến trình (exit code <code>137</code> = <code>128 + 9</code>), tăng <code>oom_kill</code> trong <code>memory.events</code>. Ngưỡng mềm <code>memory.high</code> giúp nhân ép thu hồi bộ nhớ và làm chậm tiến trình trước khi chạm ngưỡng cứng <code>memory.max</code>.
-- <code>cpu.max</code> là <code>50000 100000</code> (<code>&lt;quota&gt; &lt;period&gt;</code> theo microsecond): tiến trình được chạy tối đa <code>50 ms</code> trong mỗi chu kỳ <code>100 ms</code> (<code>0.5</code> CPU). Hết quota sớm thì bị nhân tạm dừng (<strong>CFS throttling</strong>) đến chu kỳ sau, ghi nhận trong <code>cpu.stat</code> (<code>nr_throttled</code>).</p>
+<p><strong>Đọc output:</strong></p>
+<ul>
+<li><code>cgroup.procs</code> chứa <code>19204</code> (PID trên host của <code>sleep</code>). Mọi tiến trình con sinh ra tự động kế thừa cgroup này.</li>
+<li><code>memory.max</code> là <code>268435456</code> byte (<code>256 MiB</code>). Khi tiến trình vượt ngưỡng và nhân không thu hồi kịp page cache, cgroup OOM killer giết tiến trình (exit code <code>137</code> = <code>128 + 9</code>), tăng <code>oom_kill</code> trong <code>memory.events</code>. Ngưỡng mềm <code>memory.high</code> giúp nhân ép thu hồi bộ nhớ và làm chậm tiến trình trước khi chạm ngưỡng cứng <code>memory.max</code>.</li>
+<li><code>cpu.max</code> là <code>50000 100000</code> (<code>&lt;quota&gt; &lt;period&gt;</code> theo microsecond): tiến trình được chạy tối đa <code>50 ms</code> trong mỗi chu kỳ <code>100 ms</code> (<code>0.5</code> CPU). Hết quota sớm thì bị nhân tạm dừng (<strong>CFS throttling</strong>) đến chu kỳ sau, ghi nhận trong <code>cpu.stat</code> (<code>nr_throttled</code>).</li>
+</ul>
 <p><strong>Thử ở nhà:</strong> Chạy <code>docker run --rm --memory 32m --memory-swap 32m alpine sh -c 'dd if=/dev/zero of=/dev/shm/x bs=1M count=64'</code>, kiểm tra <code>echo $?</code> (ra <code>137</code>) và xem <code>dmesg | tail -n 5</code> để thấy dòng <code>Memory cgroup out of memory</code>.</p>
 <h2 id="4-overlayfs-image-layers-va-copy-up">4. OverlayFS, Image Layers và Copy-up</h2>
 <p>Container image gồm nhiều <strong>layer chỉ đọc (read-only)</strong> xếp chồng nhau. Nhiều container từ cùng một image dùng chung các layer này trên đĩa và trong page cache. Nhân Linux ghép chúng thành một cây thư mục bằng <strong>OverlayFS</strong> gồm 4 thành phần:</p>
@@ -163,10 +167,12 @@ upperdir/     lowerdir/ (nhiều lớp read-only)
 - copy-up     - Layer 1: /bin, /lib, /etc
 - whiteout (.wh.file)
 </code></pre>
-<p>Cơ chế xử lý file của OverlayFS:
-- <strong>Đọc:</strong> tìm ở <code>upperdir</code> trước, không có mới tìm xuống <code>lowerdir</code>.
-- <strong>Sửa file ở <code>lowerdir</code> (Copy-up):</strong> vì <code>lowerdir</code> chỉ đọc, nhân phải sao chép <strong>toàn bộ file</strong> lên <code>upperdir</code> rồi mới ghi sửa đổi. Sửa 1 byte trong file 1 GB ở <code>lowerdir</code> buộc copy cả 1 GB, gây chậm và tốn đĩa. Vì vậy dữ liệu ghi nhiều luôn đặt trong Volume.
-- <strong>Xóa file ở <code>lowerdir</code> (Whiteout):</strong> nhân tạo một character device <code>0/0</code> cùng tên trong <code>upperdir</code> để che file ở dưới.</p>
+<p>Cơ chế xử lý file của OverlayFS:</p>
+<ul>
+<li><strong>Đọc:</strong> tìm ở <code>upperdir</code> trước, không có mới tìm xuống <code>lowerdir</code>.</li>
+<li><strong>Sửa file ở <code>lowerdir</code> (Copy-up):</strong> vì <code>lowerdir</code> chỉ đọc, nhân phải sao chép <strong>toàn bộ file</strong> lên <code>upperdir</code> rồi mới ghi sửa đổi. Sửa 1 byte trong file 1 GB ở <code>lowerdir</code> buộc copy cả 1 GB, gây chậm và tốn đĩa. Vì vậy dữ liệu ghi nhiều luôn đặt trong Volume.</li>
+<li><strong>Xóa file ở <code>lowerdir</code> (Whiteout):</strong> nhân tạo một character device <code>0/0</code> cùng tên trong <code>upperdir</code> để che file ở dưới.</li>
+</ul>
 <p>Xem mount OverlayFS của container đang chạy:</p>
 <pre><code class="language-bash">mount | grep overlay | head -n 1
 </code></pre>
@@ -265,9 +271,11 @@ Từ K8s 1.24+:   kubelet -&gt; (CRI gRPC) -&gt; containerd -&gt; shim -&gt; run
 <p>Kubernetes bỏ <code>dockershim</code> từ bản 1.24 vì <code>dockerd</code> nằm giữa là thừa: <code>containerd</code> và <code>CRI-O</code> đã hỗ trợ CRI trực tiếp. Bỏ <code>dockershim</code> không làm mất khả năng chạy Docker image, vì mọi image do <code>docker build</code> tạo ra đều tuân thủ OCI Image Spec.</p>
 <p><strong>Thử ở nhà:</strong> Chạy <code>docker run -d --name tree-demo alpine sleep 120</code>, rồi chạy <code>ps -ef | grep -E 'containerd-shim|sleep'</code> để thấy PPID của <code>sleep</code> trỏ về <code>containerd-shim</code>. Dọn bằng <code>docker rm -f tree-demo</code>.</p>
 <h2 id="8-pid-1-trong-container-tin-hieu-va-zombie">8. PID 1 trong container: Tín hiệu và Zombie</h2>
-<p>Nhân Linux áp dụng hai quy tắc đặc biệt cho PID 1 trong mỗi <code>pid</code> namespace:
-1. <strong>Bỏ qua tín hiệu không có handler:</strong> Khác tiến trình thường, PID 1 mặc định bỏ qua <code>SIGTERM</code> và <code>SIGINT</code> nếu chương trình không tự đăng ký signal handler.
-2. <strong>Phải thu gom zombie (reap zombies):</strong> Tiến trình con mồ côi được gán về làm con của PID 1. Nếu PID 1 không gọi <code>wait()</code> để đọc exit code, tiến trình trạng thái <code>Z</code> sẽ đầy bảng tiến trình cho tới khi chạm <code>pids.max</code>.</p>
+<p>Nhân Linux áp dụng hai quy tắc đặc biệt cho PID 1 trong mỗi <code>pid</code> namespace:</p>
+<ol>
+<li><strong>Bỏ qua tín hiệu không có handler:</strong> Khác tiến trình thường, PID 1 mặc định bỏ qua <code>SIGTERM</code> và <code>SIGINT</code> nếu chương trình không tự đăng ký signal handler.</li>
+<li><strong>Phải thu gom zombie (reap zombies):</strong> Tiến trình con mồ côi được gán về làm con của PID 1. Nếu PID 1 không gọi <code>wait()</code> để đọc exit code, tiến trình trạng thái <code>Z</code> sẽ đầy bảng tiến trình cho tới khi chạm <code>pids.max</code>.</li>
+</ol>
 <p>Đây là bẫy kinh điển của Dockerfile:</p>
 <pre><code class="language-dockerfile"># Shell form: /bin/sh là PID 1, bỏ qua SIGTERM, không truyền xuống python3
 CMD python3 app.py

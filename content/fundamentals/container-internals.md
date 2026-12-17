@@ -9,6 +9,7 @@ summary: Giải phẫu cách container vận hành bên trong nhân Linux: names
 Trong nhân Linux (Linux kernel) **không hề có khái niệm "container"**. Container chỉ là một tiến trình (process) bình thường chạy trên máy host và dùng chung nhân Linux với mọi tiến trình khác.
 
 Tiến trình đó khác tiến trình thường nhờ ba lớp cơ chế của nhân Linux:
+
 1. **Namespaces:** giới hạn những gì tiến trình *nhìn thấy* (PID, mạng, cây thư mục, hostname).
 2. **Cgroups v2:** giới hạn lượng tài nguyên tiến trình *được dùng* (CPU, RAM, I/O, số tiến trình).
 3. **Filesystem và bảo mật:** OverlayFS ghép các lớp ảnh (image layer), `pivot_root` khóa thư mục gốc, cùng Capabilities và Seccomp giới hạn quyền gọi system call.
@@ -122,6 +123,7 @@ oom_kill 0
 ```
 
 **Đọc output:**
+
 - `cgroup.procs` chứa `19204` (PID trên host của `sleep`). Mọi tiến trình con sinh ra tự động kế thừa cgroup này.
 - `memory.max` là `268435456` byte (`256 MiB`). Khi tiến trình vượt ngưỡng và nhân không thu hồi kịp page cache, cgroup OOM killer giết tiến trình (exit code `137` = `128 + 9`), tăng `oom_kill` trong `memory.events`. Ngưỡng mềm `memory.high` giúp nhân ép thu hồi bộ nhớ và làm chậm tiến trình trước khi chạm ngưỡng cứng `memory.max`.
 - `cpu.max` là `50000 100000` (`<quota> <period>` theo microsecond): tiến trình được chạy tối đa `50 ms` trong mỗi chu kỳ `100 ms` (`0.5` CPU). Hết quota sớm thì bị nhân tạm dừng (**CFS throttling**) đến chu kỳ sau, ghi nhận trong `cpu.stat` (`nr_throttled`).
@@ -149,6 +151,7 @@ upperdir/     lowerdir/ (nhiều lớp read-only)
 ```
 
 Cơ chế xử lý file của OverlayFS:
+
 - **Đọc:** tìm ở `upperdir` trước, không có mới tìm xuống `lowerdir`.
 - **Sửa file ở `lowerdir` (Copy-up):** vì `lowerdir` chỉ đọc, nhân phải sao chép **toàn bộ file** lên `upperdir` rồi mới ghi sửa đổi. Sửa 1 byte trong file 1 GB ở `lowerdir` buộc copy cả 1 GB, gây chậm và tốn đĩa. Vì vậy dữ liệu ghi nhiều luôn đặt trong Volume.
 - **Xóa file ở `lowerdir` (Whiteout):** nhân tạo một character device `0/0` cùng tên trong `upperdir` để che file ở dưới.
@@ -272,6 +275,7 @@ Kubernetes bỏ `dockershim` từ bản 1.24 vì `dockerd` nằm giữa là th�
 ## 8. PID 1 trong container: Tín hiệu và Zombie
 
 Nhân Linux áp dụng hai quy tắc đặc biệt cho PID 1 trong mỗi `pid` namespace:
+
 1. **Bỏ qua tín hiệu không có handler:** Khác tiến trình thường, PID 1 mặc định bỏ qua `SIGTERM` và `SIGINT` nếu chương trình không tự đăng ký signal handler.
 2. **Phải thu gom zombie (reap zombies):** Tiến trình con mồ côi được gán về làm con của PID 1. Nếu PID 1 không gọi `wait()` để đọc exit code, tiến trình trạng thái `Z` sẽ đầy bảng tiến trình cho tới khi chạm `pids.max`.
 

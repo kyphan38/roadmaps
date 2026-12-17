@@ -7,6 +7,7 @@ summary: Tư duy và thực hành nền tảng của DevOps: văn hóa, CALMS, D
 ## 1. Bức tranh lớn
 
 Trong mô hình phát triển phần mềm truyền thống, hai bộ phận có mục tiêu xung đột trực tiếp với nhau:
+
 - **Dev (Phát triển)** được đánh giá dựa trên việc ra mắt tính năng mới càng nhanh càng tốt.
 - **Ops (Vận hành)** được đánh giá dựa trên sự ổn định của hệ thống; mỗi lần triển khai (deploy) lại là một nguy cơ gây sập production.
 
@@ -141,6 +142,7 @@ Lưu ý khi dùng Rolling, Blue-Green hoặc Canary: vì `v1` và `v2` có thể
 Thay vì bấm chuột thủ công trên giao diện web của nhà cung cấp cloud (thường gọi là "ClickOps"), **Infrastructure as Code** (như HashiCorp Terraform, AWS CloudFormation) định nghĩa toàn bộ mạng VPC, máy chủ, database, quyền IAM bằng các tệp mã nguồn khai báo (**declarative**: mô tả trạng thái cuối cùng muốn có, công cụ tự tính bước cần làm).
 
 Vì sao IaC vượt trội hơn bấm tay trên console?
+
 - **Quản lý phiên bản trong Git**: biết chính xác ai đổi gì, lúc nào và vì sao.
 - **Đánh giá qua Pull Request**: đồng đội kiểm tra trước khi thay đổi chạm vào production (xem trước bằng `terraform plan`).
 - **Tính lặp lại (Repeatability) và nhất quán**: dùng cùng một module để dựng môi trường dev, staging và production giống hệt nhau, đồng thời tái tạo toàn bộ hạ tầng nhanh chóng khi gặp thảm họa.

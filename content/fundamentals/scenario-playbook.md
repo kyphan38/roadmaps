@@ -34,6 +34,7 @@ Nếu hệ thống tăng gấp đôi (số service, cluster, traffic) mà đội
 **Toán toil nhanh:** Giả sử đội có 4 kỹ sư, mỗi người làm 40 giờ/tuần (tổng 160 giờ/tuần). Hiện tại toil chiếm 30% = 48 giờ/tuần. Nếu hệ thống tăng gấp đôi mà không tự động hóa, toil tăng gấp đôi lên **96 giờ/tuần = 60%** tổng thời gian, vượt trần 50% của SRE: cả đội chỉ còn lo vá lỗi và hết thời gian cải tiến.
 
 Các bước ưu tiên:
+
 1. **Đo toil trước:** Gắn nhãn ticket và cảnh báo trong 2 tuần để tìm top 3 việc tốn giờ nhất (ví dụ: cấp quyền thủ công, restart pod, duyệt deploy).
 2. **Tự động hóa việc lặp lại:** Viết script, chuẩn hóa **IaC** (Infrastructure as Code), xây cổng **self-service** (dev tự tạo môi trường qua PR hoặc template), chuyển runbook thành code chạy tự động.
 3. **Chuẩn hóa (Standardize):** Dùng golden image, Helm chart chuẩn và **một đường deploy duy nhất** (CI/CD + GitOps) thay vì mỗi service một kiểu.
@@ -58,6 +59,7 @@ cert_renewal            4.5 h/week
 > **Trả lời bằng tiếng Anh:** First, I would measure where the team spends time by tagging tickets and alerts for two weeks to find the top sources of toil. Next, I would eliminate the biggest manual tasks through IaC templates, self-service workflows, and one standard CI/CD path so every new service looks the same. I would also switch to SLO-based alerts, enable autoscaling, and replace manual approvals with automated policy gates. Finally, I would track toil hours per week, MTTR, and tickets per engineer to confirm the workload stays flat as the system grows.
 
 **Câu hỏi đào sâu (Dig deeper):**
+
 - *Q: Nếu dev phàn nàn chuẩn hóa làm họ mất linh hoạt?* -> A: Cung cấp "paved road" (đường chuẩn có sẵn monitoring, CI/CD, bảo mật); ai đi đường chuẩn được SRE hỗ trợ đầy đủ, ai đi đường riêng phải tự trực vận hành phần đó.
 - *Q: Đánh đổi của việc tự động hóa nhanh là gì?* -> A: Code tự động hóa cũng cần bảo trì và có thể nhân rộng lỗi rất nhanh nếu thiếu giới hạn blast radius (như canary rollout hoặc dry-run).
 
@@ -73,6 +75,7 @@ Không phải việc gì cũng nên tự động hóa. Hãy đánh giá theo cô
 > **Giá trị tự động hóa = Tần suất (`Frequency`) x Thời gian mỗi lần (`Time`) x Rủi ro sai sót thủ công (`Risk`)**
 
 So sánh giá trị này với **chi phí viết + chi phí bảo trì** công cụ tự động:
+
 - **Nên tự động hóa:** Làm hàng ngày/hàng tuần, dễ sai nếu gõ tay (xoay vòng chứng chỉ TLS, tạo namespace/IAM, backup & restore test, cập nhật bảo mật).
 - **KHÔNG nên tự động hóa:** Việc chỉ làm 1 lần rồi bỏ; quy trình chưa ổn định còn đổi liên tục mỗi tuần; thao tác có sức công phá quá lớn (xóa dữ liệu production) mà chưa có bước xác nhận hoặc cơ chế **idempotent** (chạy lại nhiều lần vẫn cho đúng một kết quả, không gây hại).
 
@@ -97,6 +100,7 @@ done
 > **Trả lời bằng tiếng Anh:** Before automating any task, I weigh frequency, time spent, and error risk against the cost of building and maintaining the automation. I automate repetitive or error-prone work, and skip one-off or unstable processes. When I build automation, I make it idempotent, support a dry-run mode, log every action, and add guardrails so a bug cannot break production at scale.
 
 **Câu hỏi đào sâu:**
+
 - *Q: Làm sao tránh script tự động gây sự cố diện rộng?* -> A: Chạy dry-run trước, giới hạn phạm vi (một namespace hoặc 10% node), bật audit log và kiểm tra điều kiện tiên quyết trước khi sửa.
 
 **Thử ở nhà:** Chạy thử một script nhỏ với biến `DRY_RUN=true` trước rồi mới đặt `DRY_RUN=false` trên thư mục `/tmp/test-auto` để tạo thói quen kiểm tra an toàn.
@@ -166,6 +170,7 @@ sum by (namespace, pod) (rate(container_cpu_cfs_throttled_periods_total[5m]))
 > **Trả lời bằng tiếng Anh:** I structure Kubernetes monitoring across five layers: nodes, control plane, workloads, application metrics, and cost. Concretely, I deploy `kube-prometheus-stack` via Helm, which gives me Prometheus, Alertmanager, Grafana, `node-exporter`, and `kube-state-metrics`, while cAdvisor in kubelet exposes container metrics. I pair that with centralized logs like Loki. I configure alerts for high-signal issues like CrashLoopBackOff, apiserver 5xx, and disk filling up, set 15-day local retention on SSD, and use Thanos or Mimir if we need long-term storage.
 
 **Câu hỏi đào sâu:**
+
 - *Q: Nếu Kubernetes là managed (EKS/GKE), bạn có scrape được `etcd` không?* -> A: Không truy cập trực tiếp node control plane; ta lấy metric control plane qua endpoint cloud provider cung cấp (CloudWatch/Cloud Monitoring) hoặc `/metrics` của API server.
 - *Q: Làm sao tránh Prometheus bị OOM khi cụm lớn?* -> A: Kiểm soát **cardinality** (tránh label giá trị vô hạn như `user_id`, `request_id`), giới hạn `sample_limit` trong `ServiceMonitor`, và tách Prometheus theo cluster hoặc sharding.
 
@@ -228,6 +233,7 @@ drwxr-xr-x 3 nobody nobody 4.0K Dec 17 07:15 wal             # Write-Ahead Log
 > **Trả lời bằng tiếng Anh:** That is a common misconception: Grafana does not store metric data. It queries data sources like Prometheus, Loki, or CloudWatch on demand when you load a dashboard. Grafana only stores its own configuration, such as dashboards, users, and data source settings, in SQLite by default or PostgreSQL/MySQL in production. The actual time-series data lives in Prometheus's local TSDB on disk with WAL and blocks for 15 days by default, or in remote storage like Thanos or Mimir for long-term retention.
 
 **Câu hỏi đào sâu:**
+
 - *Q: Nếu mất pod Prometheus đang chạy thì dữ liệu 2 giờ gần nhất trong RAM có mất không?* -> A: Không mất, vì Prometheus ghi mọi mẫu mới vào WAL trên đĩa trước; khi khởi động lại, nó đọc lại WAL để khôi phục head block.
 
 **Thử ở nhà:** Chạy lệnh `ls -lh` bên trong thư mục dữ liệu của Prometheus (Docker hoặc kind) để quan sát tận mắt thư mục `wal/` và các thư mục block ULID.
@@ -283,6 +289,7 @@ TestAlert  2026-12-17 09:00:00 UTC
 > **Trả lời bằng tiếng Anh:** I verify monitoring in layers. First, meta-monitoring: I watch Prometheus itself, track `up` metrics and scrape errors, and run an always-firing Watchdog alert sent to an external dead man's switch so we get paged if the whole alerting pipeline dies. Second, I run end-to-end test alerts to confirm pages actually reach on-call. Third, I use external synthetic probes to catch DNS or TLS issues. Finally, we validate alert coverage during game days and after every incident postmortem by asking whether monitoring caught the issue before users did.
 
 **Câu hỏi đào sâu:**
+
 - *Q: Nếu cụm Kubernetes chứa cả ứng dụng lẫn Prometheus bị mất điện hoàn toàn thì sao?* -> A: Chính vì thế dead man's switch và blackbox probe phải đặt **bên ngoài** cụm đó (một region khác hoặc dịch vụ SaaS bên thứ ba).
 
 **Thử ở nhà:** Dùng `amtool` (hoặc `curl -XPOST` vào `/api/v2/alerts` của Alertmanager trên môi trường lab) gửi một `TestAlert` và kiểm tra xem webhook/Slack test có nhận được thông báo không.
@@ -337,6 +344,7 @@ Created transfer job: transferJobs/8472910384729103847
 > **Trả lời bằng tiếng Anh:** First, I would clarify why we are migrating, the success criteria, and the allowed downtime window. Second, I would inventory all services, databases, IAM, DNS, and third-party dependencies, map AWS services to GCP equivalents, and pick a strategy per component such as replatforming EKS to GKE and RDS to Cloud SQL. Third, I would build the GCP landing zone with Terraform, set up private connectivity like Cloud VPN, and deploy monitoring on GCP before any traffic moves. Fourth, for data, I would run continuous replication with Database Migration Service and incremental sync with Storage Transfer Service well before cutover. Finally, I would rehearse in staging, lower DNS TTL early, freeze writes briefly for the final sync, cut over with a tested rollback plan, and decommission AWS only after a stability window.
 
 **Câu hỏi đào sâu:**
+
 - *Q: Nếu sau cutover 2 tiếng phát hiện lỗi nghiêm trọng, bạn rollback dữ liệu thế nào?* -> A: Nếu cần khả năng rollback không mất dữ liệu (zero data loss), phải cấu hình sẵn **reverse replication** từ GCP ngược về AWS trước khi mở ghi trên GCP; nếu không thì chỉ rollback tức thì khi chưa có ghi quan trọng hoặc phải chạy script reconcile sau.
 - *Q: Tại sao dải CIDR của VPC trên GCP không được trùng với AWS?* -> A: Vì trong giai đoạn đồng bộ dữ liệu hai cloud nối với nhau qua VPN/Interconnect; trùng CIDR sẽ gây xung đột bảng định tuyến (routing conflict).
 
@@ -379,6 +387,7 @@ $ psql "$GCP_DB_URL" -c "SELECT count(*), max(updated_at) FROM orders;"
 > **Trả lời bằng tiếng Anh:** Success must be measured against criteria agreed upon before the migration starts. Right after cutover, I run automated smoke and functional tests, and validate data integrity using row counts, checksums, and sample comparisons. Next, I compare latency, error rates, and throughput on our GCP dashboards directly against the AWS baseline SLOs, ideally ramping traffic gradually with weighted DNS. Finally, I confirm no rollback is needed across a full stability window including peak traffic, review cost and security posture, and get business sign-off before decommissioning AWS.
 
 **Câu hỏi đào sâu:**
+
 - *Q: Nếu latency trên GCP cao hơn AWS 40 ms thì kiểm tra gì đầu tiên?* -> A: Kiểm tra xem có dịch vụ phụ thuộc nào (database, Redis, API đối tác) vẫn đang nằm bên AWS khiến mỗi request phải đi xuyên qua VPN giữa hai cloud hay không.
 
 **Thử ở nhà:** Dùng `sha256sum` so sánh một thư mục gốc và bản sao của nó trong `/tmp` để thực hành kiểm tra tính toàn vẹn dữ liệu.
@@ -392,6 +401,7 @@ $ psql "$GCP_DB_URL" -c "SELECT count(*), max(updated_at) FROM orders;"
 **Tư duy:** Đừng đoán mò, hãy **đo thời gian từng giai đoạn (stage)** trong pipeline CI/CD trước (checkout -> build -> test -> push image -> rollout K8s) để tìm đúng nút cổ chai. Xem thêm về chiến lược triển khai tại [DevOps General](devops-general.html).
 
 Các cách tối ưu hiệu quả nhất theo từng nút cổ chai:
+
 - **Build chậm:** Tận dụng **Docker layer caching** (đặt bước `COPY package.json` / `go.mod` và cài dependency trước `COPY .`), dùng BuildKit cache mount, chuyển sang multi-stage build để ảnh nhẹ hơn.
 - **Test chậm:** Chạy unit test song song (parallel sharding), tách integration test nặng sang pipeline riêng hoặc chỉ chạy phần test liên quan đến module thay đổi.
 - **Rollout K8s chậm:** Rà soát `readinessProbe` (`initialDelaySeconds` đặt quá cao), cấu hình `maxSurge` hợp lý và bật pre-pull/cache image ở registry gần cụm (cùng region).
@@ -409,6 +419,7 @@ CMD ["gunicorn", "app:app"]
 > **Trả lời bằng tiếng Anh:** First, I measure each stage of the pipeline to find the real bottleneck instead of guessing. If builds are slow, I optimize Docker layer caching, use multi-stage builds, and cache dependencies. If tests are slow, I parallelize them and split heavy integration suites out of the fast path. If Kubernetes rollout is slow, I tune readiness probe delays, use regional registries, and adjust `maxSurge`, then verify the new deploy time against our baseline.
 
 **Câu hỏi đào sâu:**
+
 - *Q: Tăng tốc deploy có đánh đổi rủi ro gì?* -> A: Bỏ bớt test hoặc tăng `maxSurge` quá mạnh có thể đẩy bug lên production nhanh hơn; cần giữ nguyên các chốt kiểm tra an toàn cốt lõi và dùng canary rollout.
 
 ### Tình huống B: "How do you reduce on-call alert noise?"
@@ -416,6 +427,7 @@ CMD ["gunicorn", "app:app"]
 **Tư duy:** Nhiễu cảnh báo gây **alert fatigue** (mệt mỏi cảnh báo), khiến kỹ sư bỏ sót sự cố thật. Mục tiêu là mọi tiếng chuông đánh thức người trực phải **có thể hành động ngay (actionable)** và **gắn với tác động người dùng**. Xem thêm tại [SRE in Practice](sre-practice.html).
 
 Các bước cụ thể:
+
 1. **Kiểm toán 30 ngày qua:** Liệt kê top 10 alert nổ nhiều nhất và tỷ lệ báo động giả (false positive).
 2. **Xóa hoặc hạ cấp alert không cần hành động:** Chuyển alert mang tính thông tin sang ticket hoặc Slack không gắn chuông; xóa alert trùng lặp.
 3. **Chuyển từ cảnh báo nguyên nhân sang triệu chứng (SLO/Burn-rate):** Không gọi lúc 3 giờ sáng vì `CPU > 80%`; chỉ gọi khi error rate hoặc latency đang đốt error budget.

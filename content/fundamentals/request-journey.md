@@ -45,6 +45,7 @@ Trang này kể câu chuyện qua 12 trạm dừng. Mỗi trạm có sơ đồ n
 Khi nhấn Enter, bộ điều khiển bàn phím phát tín hiệu ngắt phần cứng (**hardware interrupt**) lên CPU. Driver trong kernel chuyển mã phím thành `\n` rồi đẩy vào thiết bị đầu cuối giả lập (**PTY**) mà `bash` đang chờ đọc.
 
 Tiến trình `bash` thức dậy và làm ba bước:
+
 1. **Tách chuỗi (parse):** Cắt `curl https://example.com` thành tên lệnh và tham số, mở rộng biến môi trường (`$VAR`) hoặc bí danh (**alias**) nếu có.
 2. **Tìm file thực thi trong `$PATH`:** Quét lần lượt các thư mục trong `$PATH` tới khi thấy `/usr/bin/curl`.
 3. **Nhân bản và thay thế (`fork` và `execve`):** Shell không tự chạy `curl` trong thân xác mình vì khi `curl` thoát, terminal sẽ đóng theo. Nó gọi `clone()` (bản hiện đại của `fork()` trên Linux) tạo tiến trình con bằng kỹ thuật **Copy-on-Write**, rồi con gọi `execve("/usr/bin/curl", ...)` để nạp mã máy của `curl`. Cha (`bash`) gọi `wait4()` ngủ chờ con xong.
@@ -471,6 +472,7 @@ total_time:    0.096400s
 ```
 
 **Đọc output:** Các mốc đều cộng dồn từ `t = 0`:
+
 - DNS: `18.4 ms`.
 - TCP handshake: `41.9 - 18.4 = 23.5 ms` (1 RTT).
 - TLS 1.3: `68.3 - 41.9 = 26.4 ms` (1 RTT + vài ms CPU).

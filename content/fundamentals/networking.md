@@ -298,6 +298,7 @@ Một lỗi phổ biến khi dựng LB là **tất cả target đều bị đán
 | MongoDB | `27017` | TCP | Cơ sở dữ liệu NoSQL |
 
 Các thông số mạng cơ bản khác:
+
 - **MTU Ethernet mặc định**: `1500` byte.
 - **Port đặc quyền Linux**: `0` đến `1023`. **Ephemeral ports**: thường `1024-65535` (trên Linux hiện đại mặc định `32768-60999`).
 - **Idle timeout mặc định AWS ALB**: `60` giây. **TIME_WAIT trên Linux**: ~`60` giây.
@@ -326,6 +327,7 @@ $ sudo tcpdump -ni any host 10.0.1.5 and port 5432
 ```
 
 Đọc output:
+
 - Với `traceroute`, mỗi hop giảm IP TTL đi 1; khi TTL về 0, router trả về **ICMP Time Exceeded** để lộ IP của nó. Dòng `* * *` ở hop 2 chỉ nghĩa là router đó không trả lời ICMP, đường truyền vẫn thông tới hop 3.
 - Với `tcpdump`, thấy máy mình gửi `Flags [S]` (SYN) lặp lại nhiều lần mà không hề có `[S.]` (SYN-ACK) trả về là bằng chứng chắc chắn gói bị drop trên đường đi hoặc bị firewall/Security Group của đích chặn.
 

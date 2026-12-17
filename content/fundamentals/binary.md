@@ -56,6 +56,7 @@ print('0xAF     ->', bin(0xAF), int('AF', 16))"
 ### Đơn vị SI (cơ số 1000) vs IEC (cơ số 1024): Vì sao ổ 1 TB chỉ hiện 931 GiB?
 
 Một câu hỏi thực tế rất hay gặp khi lắp ổ cứng mới: bạn mua ổ SSD **1 TB**, nhưng lệnh `lsblk` hay `df -h` trên Linux chỉ báo **~931 GiB (931G)**. Không hề có 69 GB nào bị BIOS, swap hay ext4 giấu đi; lý do hoàn toàn là sự khác biệt giữa hai chuẩn đơn vị:
+
 - **Hệ thập phân SI (`KB, MB, GB, TB`)**: dùng lũy thừa của **1.000** (`1 TB = 10^12 = 1.000.000.000.000` byte). Các hãng sản xuất ổ đĩa và lệnh `df -H` (chữ H viết hoa) dùng chuẩn này.
 - **Hệ nhị phân IEC (`KiB, MiB, GiB, TiB`)**: dùng lũy thừa của **1.024** (`1 GiB = 2^30 = 1.073.741.824` byte). Hệ điều hành, lệnh `lsblk` và `df -h` (chữ h viết thường) dùng chuẩn này. Trong Kubernetes YAML cũng phân biệt chặt: `1Gi` = `1.073.741.824` byte, còn `1G` = `1.000.000.000` byte.
 
@@ -74,6 +75,7 @@ print(f'1 TB = {tb:,} bytes = {tb/gib:.2f} GiB')"
 Nếu biểu diễn số âm theo cách ngây thơ là lấy bit đầu làm dấu (`0` = dương, `1` = âm, gọi là **sign-magnitude**), phần cứng sẽ vướng hai rắc rối lớn: tồn tại tới **hai số 0** (`+0 = 00000000` và `-0 = 10000000`) và CPU phải chế tạo mạch cộng/trừ phức tạp riêng biệt cho số âm và số dương.
 
 Hầu hết CPU hiện đại đều dùng **Two's Complement (bù 2)**: để lấy số đối `-x`, ta **đảo toàn bộ các bit của `x` rồi cộng thêm `1`**. Cách biểu diễn này có hai ưu điểm cực lớn:
+
 1. Chỉ còn **duy nhất một số `0`** (`00000000`).
 2. **Một mạch cộng nhị phân duy nhất** trong CPU xử lý đúng cho cả số không dấu lẫn số có dấu, vì `x + (-x)` tự động triệt tiêu thành `0`.
 
@@ -89,6 +91,7 @@ Mẹo đọc nhanh: bit đầu mang trọng số ÂM (-128 ở 8-bit): -128 + 64
 ### Cùng chuỗi bit, khác kiểu dữ liệu: `uint8` vs `int8`
 
 Với 8 bit (`256` tổ hợp):
+
 - **`uint8` (không dấu)**: từ `0` đến `255`. Chuỗi toàn bit 1 (`11111111` = `0xFF`) có giá trị là **`255`**.
 - **`int8` (có dấu bù 2)**: từ `-128` (`10000000`) đến `+127` (`01111111`). Chuỗi toàn bit 1 (`11111111` = `0xFF`) có giá trị là **`-1`** (`-128 + 127 = -1`). Tổng quát hơn, ở mọi độ rộng (8, 16, 32, 64 bit), chuỗi toàn bit `1` luôn là `-1` ở dạng bù 2 có dấu!
 
@@ -131,12 +134,14 @@ Code hệ thống (Linux kernel, cờ mở file `O_RDONLY`, cờ gói TCP `SYN/A
 | **Tắt bit về 0 (Clear)** | `flags & ~MASK` | NOT (`~`) đảo MASK rồi AND để xóa riêng bit đó | `0b1101 & ~0b0100` -> `0b1001` |
 
 Phép **dịch bit (bit shift)** trên số nguyên không âm `x` (không bị tràn):
+
 - **Dịch trái `x << k`**: đẩy các bit sang trái `k` cột (thêm `k` số `0` ở cuối) -> **nhân `x` với `2^k`**. Ví dụ `x << 3` là `x * 8`; `1 << 10 = 1024` (1 KiB); `1 << 20` (1 MiB); `1 << n` để tạo mặt nạ bật đúng bit thứ `n`.
 - **Dịch phải `x >> k`**: đẩy các bit sang phải `k` cột (bỏ `k` bit cuối) -> **chia lấy nguyên `x` cho `2^k`**. Ví dụ `x >> 2` là `x // 4`.
 
 ### Ứng dụng 1: IPv4 CIDR và Subnet Mask (`/26`)
 
 Địa chỉ IPv4 dài 32 bit chia làm 4 **octet** (mỗi octet 8 bit). Ký hiệu CIDR **`/26`** nghĩa là **26 bit đầu tiên bên trái bằng `1`** (phần mạng, *network prefix*) và `32 - 26 = 6` bit cuối bằng `0` (phần host):
+
 - 3 octet đầu chiếm 24 bit `1`: `255.255.255`.
 - Còn dư `2` bit `1` ở octet thứ 4: `11000000` = `128 + 64` = **`192`**. Vậy `/26` có subnet mask là **`255.255.255.192`**.
 - Để tìm địa chỉ mạng của IP `192.168.1.75/26`, router và Linux kernel thực hiện một phép **bitwise AND** (`IP & mask`): ở octet thứ 4, `75` (`01001011`) `&` `192` (`11000000`) = `01000000` = **`64`** -> địa chỉ mạng là **`192.168.1.64/26`**.
@@ -144,6 +149,7 @@ Phép **dịch bit (bit shift)** trên số nguyên không âm `x` (không bị 
 ### Ứng dụng 2: Quyền file Linux `chmod` hệ bát phân (Octal)
 
 Quyền cơ bản trong Linux chia cho 3 nhóm: **owner (user)**, **group**, và **others**. Mỗi nhóm có đúng **3 bit quyền**: đọc (`r = 4`), ghi (`w = 2`), thực thi (`x = 1`). Vì 3 bit biểu diễn đúng `2^3 = 8` giá trị (`0` đến `7`), mỗi chữ số **octal (hệ 8)** ánh xạ trọn vẹn 3 bit của một nhóm! Ví dụ **`chmod 755 app.sh`**:
+
 - `7 = 4 + 2 + 1` -> `111` (`rwx`, owner)
 - `5 = 4 + 0 + 1` -> `101` (`r-x`, group)
 - `5 = 4 + 0 + 1` -> `101` (`r-x`, others)
@@ -169,6 +175,7 @@ chmod 755 (9 bits) : 111101101
 ## 5. Endianness (Thứ tự Byte) và Network Byte Order
 
 Khi một số nguyên chiếm nhiều hơn 1 byte (ví dụ số 32-bit `0x12345678` gồm 4 byte `12`, `34`, `56`, `78`), máy tính cần quy ước đặt byte nào vào địa chỉ RAM nhỏ nhất trước. Quy ước này gọi là **Endianness**:
+
 - **Big-Endian (Network Byte Order)**: đặt byte có trọng số lớn nhất (**MSB**: `12`) ở địa chỉ đầu tiên -> **`12 34 56 78`**. Đây là chuẩn bắt buộc của mọi header giao thức mạng TCP/IP.
 - **Little-Endian**: đặt byte có trọng số nhỏ nhất (**LSB**: `78`) ở địa chỉ đầu tiên -> **`78 56 34 12`**. Hầu hết CPU hiện đại như **x86-64** và đa số **ARM64** dùng Little-Endian.
 
@@ -228,6 +235,7 @@ Vì `64 = 2^6`, mỗi ký tự Base64 chỉ chở **6 bit** thay vì 8 bit. Do �
 ### Checksum (CRC32) vs Cryptographic Hash (SHA-256)
 
 Cả checksum và cryptographic hash đều đọc luồng dữ liệu kích thước bất kỳ trong `O(n)` rồi tạo ra một "dấu vân tay" kích thước cố định (đều là hàm một chiều, không giải ngược ra file gốc được), nhưng mục đích bảo vệ hoàn toàn khác nhau:
+
 - **CRC32 (32 bit = 4 byte)**: cực nhanh, thiết kế để bắt **lỗi bit ngẫu nhiên** do nhiễu đường truyền (Ethernet frame) hoặc hỏng đĩa (`.zip`, `.gz`). Tuy nhiên, vì cấu trúc toán học tuyến tính đơn giản, kẻ tấn công có thể dễ dàng sửa file mã độc (thêm vài byte tính sẵn) để cho ra **trùng khớp 100% mã CRC32** trong chưa tới 1 mili-giây.
 - **SHA-256 (256 bit = 32 byte)**: là hàm băm mật mã có tính chống va chạm (**collision-resistant**) và chống giả mạo (**second-preimage resistant**). Với `2^256` khả năng, kẻ tấn công bất khả thi tạo ra một file giả có cùng mã SHA-256. Vì vậy, khi CI/CD tải binary hoặc pull container image (`image@sha256:...`) qua internet, bắt buộc phải xác thực bằng **SHA-256** (`sha256sum -c`), không bao giờ dùng CRC32 hay MD5.
 
@@ -252,6 +260,7 @@ SHA-256: 1976556c304df3c0f2c4ddd63643e572f97ae73ecdf178fce5e0d4d3eb84e565
 ## 7. Số thực dấu phẩy động (IEEE 754 Floating Point)
 
 Máy tính lưu số thực (`float` trong Python, `number` trong JavaScript, `float64` trong Go) theo chuẩn nhị phân **IEEE 754**, gần giống ký pháp khoa học trong cơ số 2: `(-1)^sign * 1.mantissa * 2^(exponent - bias)`. Một số **float64** (64 bit = 8 byte) chia thành:
+
 - **1 bit dấu (sign)**
 - **11 bit số mũ (exponent)**: cho phạm vi cực rộng lên tới `~1.8 x 10^308`
 - **52 bit phần định trị (mantissa / significand)**: tương đương khoảng 15 đến 17 chữ số thập phân chính xác.
@@ -261,6 +270,7 @@ Máy tính lưu số thực (`float` trong Python, `number` trong JavaScript, `f
 Trong hệ thập phân (cơ số 10), phân số `1/3` là số vô hạn tuần hoàn `0.333333...` nên không viết chính xác hữu hạn được. Tương tự, trong hệ nhị phân (cơ số 2, tổng của `1/2, 1/4, 1/8, 1/16...`), các số như `0.5`, `0.25`, `0.75` biểu diễn **chính xác 100%** (`0.25 + 0.5 == 0.75` luôn là `True`), nhưng **`0.1` (`1/10`) và `0.2` (`1/5`) là số nhị phân vô hạn tuần hoàn** (`0.0001100110011...`). Khi làm tròn vào 52 bit phần định trị, chúng mang một sai số tí hon, làm tổng `0.1 + 0.2` bằng `0.30000000000000004441` thay vì `0.3`.
 
 Hai quy tắc vàng khi làm việc với số thực:
+
 1. **Không bao giờ so sánh hai số `float` bằng `==`**: hãy so sánh khoảng cách sai số nhỏ hơn ngưỡng cho phép bằng `math.isclose(a, b)`.
 2. **Tuyệt đối không dùng binary `float` để lưu tiền tệ và tính hóa đơn**: sai số làm tròn từ `0.1`, `0.01` tích tụ qua hàng triệu giao dịch sẽ làm lệch sổ sách kế toán. Hãy lưu tiền bằng **số nguyên đơn vị nhỏ nhất** (`int64` / `BIGINT`, ví dụ `$19.99` -> `1999` cents, hoặc đồng VND) hoặc dùng kiểu thập phân cố định **`Decimal` / SQL `NUMERIC`**.
 
@@ -290,10 +300,12 @@ math.isclose    : True
 ## 8. Soi byte thô với `xxd`: Line Endings (CRLF vs LF) và UTF-8 BOM
 
 Nhiều lỗi khó chịu trong vận hành đến từ các byte **vô hình** khi bạn mở bằng `cat` hay trình soạn thảo thông thường:
+
 - **CRLF vs LF**: Linux và macOS kết thúc mỗi dòng bằng đúng **1 byte LF** (`\n` = `0x0a`). Windows dùng **2 byte CRLF** (`\r\n` = `0x0d 0x0a`). Khi copy script Bash từ Windows sang Linux, dòng đầu `#!/bin/bash\r\n` khiến kernel đi tìm trình thông dịch tên `/bin/bash\r` và báo lỗi **`/bin/bash^M: bad interpreter`**.
 - **UTF-8 BOM (Byte Order Mark)**: một số phần mềm Windows tự chèn 3 byte vô hình **`ef bb bf`** vào ngay đầu file (offset 0). Nhìn `cat` thấy file hoàn toàn bình thường, nhưng parser JSON, YAML, CSV hoặc shebang `#!` sẽ báo lỗi cú pháp ngay ký tự đầu tiên!
 
 Công cụ **`xxd`** (hoặc `hexdump -C`) hoạt động như kính X-quang hiển thị chính xác từng byte thô qua **3 cột**:
+
 1. **Cột trái**: vị trí byte (**offset**) tính theo hệ hex (ví dụ `00000000:`).
 2. **Cột giữa**: các **byte thô dạng hex** (mỗi byte 2 ký tự hex).
 3. **Cột phải**: ký tự **ASCII in được** tương ứng (byte không in được hiển thị bằng dấu chấm `.`).

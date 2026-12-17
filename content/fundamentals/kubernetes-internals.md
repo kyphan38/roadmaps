@@ -28,6 +28,7 @@ Nếu bạn mới làm quen với Pod, Deployment, Service hay RBAC, hãy xem tr
 ## 2. API Server, Watch và vòng lặp Reconcile
 
 **`kube-apiserver` là thành phần duy nhất được phép nói chuyện với `etcd`.** Scheduler, Controller Manager, `kubelet` hay `kube-proxy` không bao giờ kết nối thẳng tới `etcd`. Nhờ thiết kế này:
+
 - Mọi xác thực (authentication), phân quyền (authorization), kiểm tra hợp lệ (validation) và audit log tập trung tại một điểm.
 - Cấu trúc dữ liệu bên trong `etcd` có thể thay đổi mà các thành phần khác không bị ảnh hưởng.
 
@@ -35,6 +36,7 @@ Nếu bạn mới làm quen với Pod, Deployment, Service hay RBAC, hãy xem tr
 Thay vì hỏi lặp đi lặp lại mỗi giây ("có Pod mới chưa?"), các thành phần dùng API **Watch**: mở một kết nối HTTP/2 giữ lâu dài tới `kube-apiserver` kèm tham số `watch=true&resourceVersion=<N>` để nhận sự kiện ngay khi `etcd` thay đổi.
 
 Mỗi controller chạy một **vòng lặp reconcile** theo kiểu **level-triggered** thay vì **edge-triggered**:
+
 - **Edge-triggered (kích hoạt theo sự kiện):** chỉ hành động khi nhận được thông báo "Pod X vừa chết". Nếu controller bị mất mạng đúng lúc sự kiện bay qua, nó bỏ lỡ luôn và số Pod bị thiếu mãi mãi.
 - **Level-triggered (kích hoạt theo trạng thái hiện tại):** mỗi lần thức dậy, controller đọc toàn bộ trạng thái hiện tại ("đang có 2 Pod chạy, nhưng spec đòi 3 Pod") rồi hành động để bù cho đủ. Dù mất vài sự kiện giữa đường, vòng lặp kế tiếp vẫn tự sửa đúng (self-healing).
 
@@ -109,6 +111,7 @@ Output thực tế:
 ## 4. Requests, Limits, QoS Classes và Pod Eviction
 
 Trong manifest Pod, `requests` và `limits` đi về hai nơi hoàn toàn khác nhau:
+
 - **`requests`:** dùng chủ yếu cho **kube-scheduler** để chọn node (chỉ tính tổng `requests` đã đặt chỗ, không nhìn mức sử dụng thực tế) và dịch sang `cpu.weight` trong cgroup v2 để chia tỷ lệ CPU khi tranh chấp.
 - **`limits`:** được `kubelet` dịch trực tiếp xuống **cgroup v2** trên node:
   - `limits.memory` -> ghi vào `memory.max`. Vượt quá sẽ bị cgroup OOM killer giết (`OOMKilled`, exit `137`).
@@ -125,6 +128,7 @@ Kubernetes tự gán một lớp QoS cho mỗi Pod dựa trên cấu hình reque
 
 ### Pod Eviction (Đuổi Pod khỏi Node)
 Khi Worker Node sắp cạn tài nguyên vật lý (mặc định `memory.available < 100Mi`, `nodefs.available < 10%`, hoặc `imagefs.available < 15%`), `kubelet` kích hoạt **node-pressure eviction**:
+
 1. Gắn taint áp lực lên node (ví dụ `node.kubernetes.io/memory-pressure:NoSchedule`) để scheduler ngừng đẩy Pod mới vào.
 2. Đuổi các Pod đang chạy theo thứ tự ưu tiên: `BestEffort` -> `Burstable` đang dùng vượt `request` -> `Guaranteed`.
 Ngoài ra, khi một Pod có `PriorityClass` cao cần chỗ mà cluster đã đầy, **kube-scheduler** có thể kích hoạt **Preemption**: đuổi các Pod ưu tiên thấp hơn để nhường chỗ.
@@ -213,6 +217,7 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 Trong cụm Kubernetes HA (High Availability), bạn chạy 3 bản sao của `kube-controller-manager` và 3 bản sao của `kube-scheduler` trên 3 control-plane node. Nếu cả 3 bản sao cùng chạy vòng lặp reconcile cùng lúc, chúng sẽ tranh nhau tạo gấp 3 lần số Pod hoặc ghi đè nhau.
 
 Để chỉ có **đúng 1 bản sao hoạt động (active)** còn 2 bản kia ở trạng thái chờ (standby), Kubernetes dùng cơ chế **Leader Election** dựa trên tài nguyên **`Lease`** (nhóm `coordination.k8s.io/v1`):
+
 - Các ứng viên cùng cố gắng ghi tên mình vào trường `holderIdentity` của một `Lease` object (thông qua cơ chế optimistic concurrency bằng `resourceVersion` của `etcd`).
 - Người thắng trở thành Leader và định kỳ gia hạn (`renewTime`) mỗi vài giây (mặc định `renewDeadline: 10s`, `leaseDuration: 15s`).
 - Nếu Leader bị treo hoặc mất mạng quá `leaseDuration`, bản sao standby sẽ chiếm quyền `Lease` và tiếp quản công việc trong vòng vài giây.

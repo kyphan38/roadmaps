@@ -41,6 +41,7 @@ Nhắc nhanh: **SLI** (Service Level Indicator) là thước đo trải nghiệm
 **Error Budget** (ngân sách lỗi) bằng `100% - SLO`.
 
 Xét cửa sổ **30 ngày** (`30 * 24 * 60 = 43,200 phút`):
+
 - **SLO 99.9%:** Error Budget là `0.1%` -> tối đa `43.2 phút` downtime (43 phút 12 giây).
 - **SLO 99.99%:** Error Budget là `0.01%` -> tối đa `4.32 phút` downtime (4 phút 19 giây).
 
@@ -71,6 +72,7 @@ SLO  99.99% | Downtime:   4.32 min | Bad reqs:   1000
 ### Error Budget Policy khi ngân sách cạn
 
 Error Budget chỉ có tác dụng khi đi kèm **Error Budget Policy** được thống nhất trước giữa Product, Dev và SRE:
+
 - **Còn > 50%:** Tự do release tính năng mới bình thường.
 - **Còn 10% đến 50%:** Giảm tốc, chạy canary kỹ hơn và review chặt thay đổi cấu hình.
 - **Cạn 0%:** Tạm dừng (freeze) release tính năng mới, chỉ cho phép vá bảo mật P0 và bản sửa tăng độ tin cậy; viết postmortem cho sự cố tiêu quá 20% ngân sách.
@@ -84,6 +86,7 @@ Error Budget chỉ có tác dụng khi đi kèm **Error Budget Policy** được
 Cảnh báo theo **nguyên nhân (cause-based)** như `CPU > 80%` hay `1 pod restart` thường đánh thức người trực khi người dùng không hề bị ảnh hưởng, gây **alert fatigue** (mệt mỏi vì cảnh báo giả). SRE cảnh báo theo **triệu chứng (symptom-based)**: chỉ gọi người (page) khi trải nghiệm người dùng xấu đi hoặc Error Budget đang cháy quá nhanh.
 
 **Burn rate** là tỷ lệ giữa tốc độ lỗi hiện tại và tốc độ lỗi cho phép bởi SLO. Với SLO 99.9% (cho phép `0.001` lỗi):
+
 - Burn rate = **1x** (`0.1%` lỗi): đốt hết 100% ngân sách trong đúng 30 ngày (720 giờ).
 - Burn rate = **14.4x** (`1.44%` lỗi): đốt hết ngân sách trong `720 / 14.4 = 50 giờ`, tức mất **2% ngân sách chỉ trong 1 giờ**.
 
@@ -157,6 +160,7 @@ Total: 40.0h | Toil: 10.0h (25.0%)
 ### Sức khỏe On-Call
 
 Để tránh kiệt sức (burnout) khi trực 24/7, cần theo dõi các chỉ số sau:
+
 - **Pages per shift:** Mục tiêu tối đa 2 sự cố cần xử lý mỗi ca 12 giờ.
 - **Actionability:** Mọi page phải có **runbook** (sổ tay xử lý) và đòi hỏi thao tác con người. Cảnh báo chỉ bấm Acknowledge rồi ngủ tiếp phải bị xóa hoặc hạ thành ticket.
 - **Rotation size:** Vòng trực bền vững nên có tối thiểu 6 đến 8 kỹ sư, kèm người trực phụ (secondary) và lịch trực bóng (shadow) cho thành viên mới.
@@ -266,6 +270,7 @@ Kết quả mong đợi: in ra `notBefore=...`, `notAfter=...` và `subject=...`
 ### Định luật Little (Little's Law)
 
 Trong hệ thống ổn định: `L = lambda * W`
+
 - `L`: Số request đang xử lý đồng thời (concurrency).
 - `lambda`: Tốc độ request đến (RPS).
 - `W`: Độ trễ trung bình mỗi request (giây).
@@ -314,6 +319,7 @@ Util 99% -> wait:  990.0 ms | total:  1000.0 ms
 ## 8. Release Safety, Chaos Engineering và Game Days
 
 Phần lớn sự cố production xuất phát từ thay đổi mới. SRE giảm rủi ro bằng 3 kỹ thuật phát hành:
+
 - **Canary Deployment:** Đưa bản mới ra 1% đến 5% traffic, tự động so sánh 5xx và p99 giữa canary và baseline trước khi mở rộng.
 - **Feature Flags:** Tách **deploy** (đẩy code) khỏi **release** (bật tính năng), giúp tắt tính năng lỗi trong vài giây không cần redeploy.
 - **Rollback First:** Luôn giữ khả năng quay về bản N-1 an toàn (ví dụ migration database tương thích ngược theo 2 pha).
