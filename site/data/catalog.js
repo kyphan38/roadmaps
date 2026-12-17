@@ -73,7 +73,7 @@ window.ROADMAP_CATALOG = [
     accent: 'emerald',
     title: 'Fundamentals: Theory from Zero',
     summary:
-      '18 deep theory pages in Vietnamese: Kubernetes, Linux, Networking, Docker, Terraform, AWS, CI/CD, SRE, Security, Scripting, AI, plus Data Structures, Algorithms, Binary, Computer Architecture, Operating Systems and Networking Internals. Real commands, outputs, complexity and interview answers.',
+      '31 deep theory pages in Vietnamese. Start Here (learning map, the life of a request, numbers to know); DevOps & Cloud; CS Fundamentals; and Deep Dive (container and Kubernetes internals, Linux networking, distributed systems, databases, SRE practice, debugging, cloud architecture, supply chain, Go). Real commands, outputs, complexity, labs and interview answers.',
     entryHref: 'tracks/fundamentals/index.html',
     entryLabel: 'Start Reading ->',
     children: []
