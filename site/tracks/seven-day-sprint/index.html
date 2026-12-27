@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>7-Day DevOps and SRE Sprint</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="7-Day Sprint" defer></script>
+  <style>
+    .sp-day, .ed-card { scroll-margin-top: 64px; }
+    .sp-bar { padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .sp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 14px; margin-bottom: 6px; }
+    .sp-row a { color: var(--accent); }
+    .sp-day { border: 1px solid var(--border); border-radius: 10px; margin: 12px 0; background: var(--surface-2); }
+    .sp-day.today { border-color: var(--accent); }
+    .sp-day > summary { cursor: pointer; padding: 14px 16px; min-height: 44px; }
+    .sp-day > summary b { color: var(--ink); }
+    .sp-meta { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .sp-body { padding: 0 16px 14px; }
+    .sp-task { display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 15px; line-height: 1.55; }
+    .sp-task input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); }
+    .sp-task div { min-width: 0; overflow-wrap: anywhere; }
+    .sp-task small { display: block; color: var(--muted); font-size: 12.5px; }
+    .sp-task.done div { color: var(--muted); text-decoration: line-through; }
+    .sp-task a, .ed-card a, .sp-goal a { color: var(--accent); }
+    .sp-goal { font-size: 14.5px; line-height: 1.55; margin: 0 0 10px; }
+    .sp-wrap { overflow-x: auto; }
+    .sp-wrap table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+    .sp-wrap td { padding: 7px 10px 7px 0; border-top: 1px solid var(--border); vertical-align: top; }
+    .sp-wrap td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .ed-card li { margin-bottom: 6px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <div class="ed-container">
+    <h1 class="ed-h1">7 ngày ôn DevOps và SRE</h1>
+    <p class="ed-lead">Từ 28/12 đến 3/1. Mỗi ngày khoảng 9 giờ học chính. Tick từng việc khi xong; tiến độ lưu riêng trên từng thiết bị.</p>
+    <div class="sp-bar">
+      <div class="sp-row"><span id="note"></span><b id="pct"></b></div>
+      <div class="ed-prog-track"><div id="bar" class="ed-prog-fill" style="width:0%"></div></div>
+    </div>
+    <div id="days"></div>
+
+    <section class="ed-card" id="frame">
+      <h2>Khung mỗi ngày</h2>
+      <div class="sp-wrap"><table>
+        <tr><td>08:00</td><td>Anki: thẻ đến hạn (45 phút)</td></tr>
+        <tr><td>08:45</td><td>Chủ đề chính: đọc, gấp lại, viết lại từ trí nhớ (2 giờ)</td></tr>
+        <tr><td>11:00</td><td>Anki: thẻ mới (1 giờ 30)</td></tr>
+        <tr><td>14:00</td><td>Lab hoặc chủ đề thứ hai (2 giờ)</td></tr>
+        <tr><td>16:15</td><td>Bài đào sâu và ghi chú riêng (1 giờ 30)</td></tr>
+        <tr><td>19:30</td><td>Nói tiếng Anh, có ghi âm (1 giờ)</td></tr>
+        <tr><td>20:30</td><td>1 đề quiz, xem câu sai (30 phút)</td></tr>
+      </table></div>
+      <p>Còn sức thì thêm 1 đến 2 giờ ở phần tùy chọn. Mệt thì bỏ phần đó, không bỏ giấc ngủ.</p>
+    </section>
+
+    <section class="ed-card" id="lab">
+      <h2>Lab Kubernetes (ngày 3)</h2>
+      <pre class="ed-pre">brew install kind helm
+printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n- role: control-plane\n- role: worker\n- role: worker\n' &gt; kind.yaml
+kind create cluster --name lab --config kind.yaml
+kubectl get nodes</pre>
+      <ol>
+        <li>Deploy nginx: 3 replicas, requests/limits, liveness, readiness, Service, ConfigMap, Secret.</li>
+        <li><code>rollout restart</code>, <code>rollout undo</code>, <code>scale</code>, <code>drain</code> một node.</li>
+        <li>Làm hỏng 4 kiểu: sai image, memory limit quá thấp, sai command, sai selector của Service.</li>
+        <li>Mỗi lỗi: đoán trước, rồi <code>describe</code>, <code>logs --previous</code>, <code>get events</code>, <code>get endpointslices</code>.</li>
+        <li>Còn giờ thì đóng gói bằng Helm và thử <code>helm rollback</code>.</li>
+      </ol>
+    </section>
+
+    <section class="ed-card" id="optional">
+      <h2>Tùy chọn (chỉ khi còn sức)</h2>
+      <ol><li><a href="../fundamentals/debugging-performance.html">Debugging và Performance</a>, kèm bộ thẻ Read the Output và Debug Steps.</li><li><a href="../fundamentals/estimation-problems.html">Estimation Problems</a>.</li><li><b>Thuật toán:</b> <a href="../fundamentals/algorithms.html">Algorithms</a> và bộ thẻ Algorithms &amp; Complexity (30 thẻ, đã xếp cuối cùng).</li></ol>
+    </section>
+    <p><button type="button" class="ed-btn" id="reset">Xóa tiến độ</button></p>
+  </div>
+  <script>
+    const DAYS = [["Linux, và biết mình đang ở đâu", "Nói phần giới thiệu không nhìn giấy. Giải thích được vì sao disk đầy mà <code>du</code> không thấy file lớn.", [["quiz", "Làm 1 đề 20 câu <b>trước khi học</b>. Ghi lại điểm."], ["read", "<a href=\"../fundamentals/linux.html\">Linux</a> và <a href=\"../fundamentals/numbers-to-know.html\">Numbers to Know</a>. Gấp lại, viết ý chính từ trí nhớ."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "<code>top</code>, <code>free -h</code>, <code>df -h</code>, <code>du</code>, <code>lsof +L1</code>, <code>ss -tlnp</code>, <code>journalctl</code>. Mỗi lệnh nói được khi nào dùng."], ["note", "Ghi chú riêng trên máy: bài 01. Điền các chỗ trống chỉ mình biết."], ["speak", "Giới thiệu bản thân 60 giây, ghi âm 5 lần. Thêm bản 30 giây \"vì sao chọn SRE\"."]]], ["Networking và Docker", "Vẽ được đường đi DNS, TCP, TLS, HTTP, load balancer, app mà không nhìn.", [["read", "<a href=\"../fundamentals/networking.html\">Networking</a>, <a href=\"../fundamentals/docker.html\">Docker</a> và <a href=\"../fundamentals/request-journey.html\">The Life of a Request</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "<code>curl -v</code>, <code>dig</code>, <code>ss</code>. Viết 1 Dockerfile nhỏ, build và chạy."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#1-bien-em-64-bit-bao-lau-thi-overflow\">Biến đếm 64-bit bao lâu thì overflow</a>; <a href=\"../fundamentals/interview-drills.html#12-quy-hoach-ip-cho-cluster\">Quy hoạch IP cho cluster</a>; <a href=\"../fundamentals/interview-drills.html#7-disk-ay-luc-3-gio-sang\">Disk đầy lúc 3 giờ sáng</a>."], ["note", "Ghi chú riêng: bài 02, 3 câu chuyện STAR."], ["speak", "\"What happens when you type a URL?\" trong 3 phút, và 2 câu chuyện STAR."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["Kubernetes (ngày quan trọng nhất)", "Tự gây ra và sửa được <code>ImagePullBackOff</code>, <code>OOMKilled</code>, <code>CrashLoopBackOff</code> và Service không có endpoint.", [["read", "<a href=\"../fundamentals/kubernetes.html\">Kubernetes</a>, rồi <a href=\"../fundamentals/kubernetes-internals.html\">Kubernetes Internals</a> (phần control plane và Service)."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "Lab 3 giờ với kind, theo mục <a href=\"#lab\">Lab Kubernetes</a> bên dưới."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#3-id-tu-tang-auto-increment-sap-het\">ID tự tăng (auto-increment) sắp hết</a>; <a href=\"../fundamentals/interview-drills.html#11-availability-khi-phu-thuoc-nhieu-dich-vu\">Availability khi phụ thuộc nhiều dịch vụ</a>; <a href=\"../fundamentals/interview-drills.html#10-cache-hit-ratio-va-database\">Cache hit ratio và database</a>."], ["note", "Ghi chú riêng: bài 03."], ["speak", "\"Kubernetes in one minute\" và \"How do you debug a CrashLoopBackOff?\"."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["AWS, Terraform, CI/CD", "Trả lời được: database dùng chung, DNS TTL, việc đang xử lý dở và rollback khi switch blue-green.", [["read", "<a href=\"../fundamentals/aws.html\">AWS</a>, <a href=\"../fundamentals/terraform.html\">Terraform</a> và <a href=\"../fundamentals/cicd-git.html\">CI/CD và Git</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "Vẽ một release blue-green. Với mỗi bước, tự hỏi \"vì sao\" 5 lần."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#6-pod-bi-crashloopbackoff\">Pod bị CrashLoopBackOff</a>; <a href=\"../fundamentals/interview-drills.html#5-website-bi-cham-tu-sang-nay\">Website bị chậm từ sáng nay</a>; <a href=\"../fundamentals/interview-drills.html#14-them-mot-node-cache\">Thêm một node cache</a>."], ["note", "Ghi chú riêng: bài 04 và 06."], ["speak", "\"Walk me through a production release\" trong 3 phút."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."], ["rest", "Nghỉ từ 20:00."]]], ["SRE: SLO, toil, sự cố", "Bảo vệ được 3 SLO của mình trước câu \"vì sao không phải 100%?\".", [["read", "<a href=\"../fundamentals/sre-practice.html\">SRE Practice</a> và <a href=\"../fundamentals/observability-sre.html\">Observability và SRE</a>."], ["read", "Sách Google: <a href=\"https://sre.google/workbook/implementing-slos/\" target=\"_blank\" rel=\"noopener\">Implementing SLOs</a>, <a href=\"https://sre.google/workbook/eliminating-toil/\" target=\"_blank\" rel=\"noopener\">Eliminating Toil</a>, <a href=\"https://sre.google/workbook/postmortem-culture/\" target=\"_blank\" rel=\"noopener\">Postmortem Culture</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "Viết 3 SLI/SLO cho một hệ thống mình hiểu rõ. Viết 1 postmortem ngắn, kiểu blameless."], ["lab", "Tính tay: 99.9% trong 30 ngày = 43,2 phút. Burn rate 14,4 trong 1 giờ dùng hết 2% error budget."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#4-monitoring-cho-20-cluster\">Monitoring cho 20 cluster</a>; <a href=\"../fundamentals/interview-drills.html#8-latency-khi-goi-nhieu-service\">Latency khi gọi nhiều service</a>; <a href=\"../fundamentals/interview-drills.html#9-thread-pool-can-khi-database-cham\">Thread pool cạn khi database chậm</a>."], ["note", "Ghi chú riêng: bài 05."], ["speak", "\"SRE vs DevOps\", \"What is an error budget?\", \"How would you set an SLO for your service?\"."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["Tư duy, tình huống, phỏng vấn thử", "Khi bí vẫn nói ra được bước tiếp theo, không im lặng quá 10 giây.", [["read", "Đọc nhanh <a href=\"../fundamentals/scenario-playbook.html\">Scenario Playbook</a>, <a href=\"../fundamentals/logic-thinking.html\">Logic Thinking</a>, <a href=\"../fundamentals/mental-math.html\">Mental Math</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#13-top-10-ip-trong-100-gb-log\">Top 10 IP trong 100 GB log</a>; <a href=\"../fundamentals/interview-drills.html#2-chuyen-web-app-tu-eks-sang-gcp\">Chuyển web app từ EKS sang GCP</a>."], ["mock", "Phỏng vấn thử 60 phút: 5 giới thiệu, 15 đào sâu một dự án, 20 tình huống, 10 SLO, 10 hỏi lại."], ["note", "Ôn đúng 5 điểm yếu nhất từ buổi thử."], ["speak", "3 câu chuyện STAR bằng tiếng Anh, mỗi câu 2 phút."], ["quiz", "2 đề. Mục tiêu 16/20 trong 13 phút."]]], ["Chốt, không học bài mới", "Dừng học lúc 17:00. Ngủ trước 22:30.", [["anki", "Chỉ ôn thẻ đến hạn. Đặt thẻ mới = 0: Deck options, New cards/day, <b>Today only</b>."], ["mock", "Phỏng vấn thử 60 phút bằng tiếng Anh, kèm 1 đề quiz."], ["note", "Xem lại câu sai và cheat sheet (bài 08)."], ["mock", "Phỏng vấn thử lần 2, 45 phút."], ["note", "Chọn 4 câu hỏi để hỏi lại cho mỗi buổi."], ["rest", "Kiểm tra mic, camera, mạng dự phòng, link họp."]]]];
+    const KIND = { read: 'Đọc', anki: 'Anki', lab: 'Thực hành', drill: 'Bài đào sâu', note: 'Ghi chú', speak: 'Nói', quiz: 'Quiz', mock: 'Phỏng vấn thử', rest: 'Khác' };
+    const KEY = 'seven_day_sprint_2026_12', START = new Date(2026, 11, 28);
+    let state = {};
+    try { state = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+    const now = new Date(); now.setHours(0, 0, 0, 0);
+    const today = Math.round((now - START) / 864e5);
+    const count = i => DAYS[i][2].filter((_, t) => state[i + '-' + t]).length;
+    function progress() {
+      let all = 0, done = 0;
+      DAYS.forEach((d, i) => { const c = count(i); all += d[2].length; done += c; document.getElementById('c' + i).textContent = c + '/' + d[2].length; });
+      const p = Math.round(done * 100 / all);
+      document.getElementById('pct').textContent = p + '%';
+      document.getElementById('bar').style.width = p + '%';
+    }
+    function render() {
+      const open = today < 0 ? 0 : today;
+      document.getElementById('days').innerHTML = DAYS.map((d, i) => {
+        const dt = new Date(START); dt.setDate(dt.getDate() + i);
+        const tasks = d[2].map((t, n) => { const k = i + '-' + n, on = state[k];
+          return `<div class="sp-task${on ? ' done' : ''}"><input type="checkbox" id="t${k}" data-k="${k}" aria-label="Xong: ngày ${i + 1}, việc ${n + 1}" ${on ? 'checked' : ''}><div><small>${KIND[t[0]]}</small>${t[1]}</div></div>`; }).join('');
+        return `<details class="sp-day${i === today ? ' today' : ''}" id="day-${i + 1}" ${i === open ? 'open' : ''}><summary><b>Ngày ${i + 1}: ${d[0]}</b><span class="sp-meta">${dt.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric' })}${i === today ? ', hôm nay' : ''} · <span id="c${i}"></span> việc</span></summary><div class="sp-body"><p class="sp-goal"><b>Xong khi:</b> ${d[1]}</p>${tasks}</div></details>`;
+      }).join('');
+      document.getElementById('note').innerHTML = today < 0 ? 'Bắt đầu thứ hai, 28/12' : today > 6 ? 'Đã hết 7 ngày' : `Hôm nay: <a href="#day-${today + 1}">ngày ${today + 1}</a>`;
+      progress();
+    }
+    document.addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; state[k] = e.target.checked; save(); e.target.closest('.sp-task').classList.toggle('done', e.target.checked); progress(); });
+    document.getElementById('reset').addEventListener('click', () => { if (confirm('Xóa toàn bộ tiến độ đã tick?')) { state = {}; save(); render(); } });
+    render();
+  </script>
+</body>
+</html>
