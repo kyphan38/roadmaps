@@ -28,6 +28,11 @@
     .sp-wrap table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
     .sp-wrap td { padding: 7px 10px 7px 0; border-top: 1px solid var(--border); vertical-align: top; }
     .sp-wrap td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .sp-wrap .sp-map td:first-child { white-space: normal; width: 38%; color: var(--muted); }
+    .sp-yml { margin: 6px 0; }
+    .sp-yml summary { cursor: pointer; padding: 8px 0; }
+    .ed-card h3 { margin: 20px 0 6px; font-size: 16px; }
+    .ed-card p { line-height: 1.6; }
     .ed-card li { margin-bottom: 6px; line-height: 1.6; }
   </style>
 </head>
@@ -55,29 +60,177 @@
       <p>Còn sức thì thêm 1 đến 2 giờ ở phần tùy chọn. Mệt thì bỏ phần đó, không bỏ giấc ngủ.</p>
     </section>
 
+    <section class="ed-card" id="k8s">
+      <h2>Kubernetes cho người mới</h2>
+      <p>Học từ thứ đã quen trên AWS. Tuần này chỉ cần hiểu 6 dòng này, chạy được một web nhỏ, và sửa được 4 lỗi.</p>
+      <div class="sp-wrap"><table class="sp-map">
+        <tr><td>EC2 chạy app</td><td><b>Pod</b>: nơi container chạy</td></tr>
+        <tr><td>Auto Scaling group</td><td><b>Deployment</b>: giữ đủ số Pod, cập nhật và quay lại bản cũ</td></tr>
+        <tr><td>Load balancer nội bộ</td><td><b>Service</b>: một địa chỉ cố định đứng trước các Pod</td></tr>
+        <tr><td>Health check của target group</td><td><b>Readiness probe</b>: Pod chưa sẵn sàng thì không nhận traffic</td></tr>
+        <tr><td>File cấu hình</td><td><b>ConfigMap</b></td></tr>
+        <tr><td>Kho mật khẩu</td><td><b>Secret</b>: mặc định chỉ là base64, không phải mã hóa</td></tr>
+      </table></div>
+      <p><b>Tạm bỏ qua:</b> CNI, operator, service mesh, RBAC nâng cao. Gặp trong quiz thì đoán rồi đi tiếp.</p>
+    </section>
+
     <section class="ed-card" id="lab">
-      <h2>Lab Kubernetes (ngày 3)</h2>
+      <h2>Tạo cluster</h2>
+      <p>Mở Docker trước. <code>kind</code> chạy một cluster Kubernetes nhỏ ngay trong Docker.</p>
       <pre class="ed-pre">brew install kind helm
 printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n- role: control-plane\n- role: worker\n- role: worker\n' &gt; kind.yaml
 kind create cluster --name lab --config kind.yaml
 kubectl get nodes</pre>
+      <p>Thấy 3 node <code>Ready</code> là xong. Nghỉ học thì xóa: <code>kind delete cluster --name lab</code>. Lần sau chỉ cần chạy lại 2 lệnh cuối.</p>
+      <p>Lab dùng 3 file, để cùng <code>kind.yaml</code> trong thư mục <code>~/ws/k8s-lab</code>:</p>
+      <details class="sp-yml"><summary>Nội dung <code>web.yaml</code></summary><pre class="ed-pre">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: web }
+  template:
+    metadata:
+      labels: { app: web }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          ports: [{ containerPort: 80 }]
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 128Mi }
+          readinessProbe:
+            httpGet: { path: /, port: 80 }
+          livenessProbe:
+            httpGet: { path: /, port: 80 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector: { app: web }
+  ports: [{ port: 80, targetPort: 80 }]</pre></details><details class="sp-yml"><summary>Nội dung <code>crash.yaml</code></summary><pre class="ed-pre">apiVersion: v1
+kind: Pod
+metadata:
+  name: crash
+spec:
+  containers:
+    - name: app
+      image: nginx:1.27
+      command: ["sh", "-c", "echo 'khong tim thay file config'; exit 1"]</pre></details><details class="sp-yml"><summary>Nội dung <code>oom.yaml</code></summary><pre class="ed-pre">apiVersion: v1
+kind: Pod
+metadata:
+  name: oom
+spec:
+  containers:
+    - name: app
+      image: nginx:1.27
+      command: ["sh", "-c", "echo 'bat dau'; tail /dev/zero"]
+      resources:
+        limits: { memory: 32Mi }</pre></details>
+    </section>
+
+    <section class="ed-card" id="k8s-1">
+      <h2>Bài 1 (ngày 1): chạy web đầu tiên</h2>
+      <p>Đã xóa cluster thì tạo lại trước, trong thư mục có <code>kind.yaml</code>: <code>kind create cluster --name lab --config kind.yaml</code></p>
+      <pre class="ed-pre">cd ~/ws/k8s-lab
+kubectl apply -f web.yaml
+kubectl get pods</pre>
+      <p>Đợi vài giây sẽ thấy 3 Pod <code>1/1 Running</code>. Mở web tại <code>http://localhost:8088</code> (Ctrl+C để dừng):</p>
+      <pre class="ed-pre">kubectl port-forward svc/web 8088:80</pre>
+      <p><b>Thử:</b> xóa một Pod. Thay <code>TEN-POD</code> bằng một tên trong danh sách của bạn.</p>
+      <pre class="ed-pre">kubectl delete pod TEN-POD
+kubectl get pods</pre>
+      <pre class="ed-pre">NAME                  READY   STATUS    RESTARTS   AGE
+web-6c866c49b-gh6wk   1/1     Running   0          18s
+web-6c866c49b-schrd   1/1     Running   0          3s
+web-6c866c49b-z8px9   1/1     Running   0          18s</pre>
+      <p>Vẫn đủ 3 Pod, có một Pod mới (<code>AGE</code> 3 giây). Deployment thấy thiếu nên tự tạo lại, giống Auto Scaling group.</p>
+      <p><b>Xong khi:</b> mở <code>web.yaml</code> và nói được <code>replicas</code>, <code>image</code>, <code>selector</code> dùng để làm gì.</p>
+    </section>
+
+    <section class="ed-card" id="k8s-2">
+      <h2>Bài 2 (ngày 2): Service và health check</h2>
+      <p>Pod mới có IP mới. Service giữ một địa chỉ cố định và biết những Pod nào đứng sau nó:</p>
+      <pre class="ed-pre">kubectl apply -f web.yaml
+kubectl get endpointslices</pre>
+      <pre class="ed-pre">NAME        ADDRESSTYPE   PORTS   ENDPOINTS
+web-25cf8   IPv4          80      10.244.1.2,10.244.1.3,10.244.1.4</pre>
+      <p>3 IP đó là 3 Pod. Service tìm Pod bằng nhãn <code>app: web</code>.</p>
+      <p><b>Thử:</b> trong <code>web.yaml</code>, ở phần <code>readinessProbe</code>, sửa <code>path: /</code> thành <code>path: /sai</code>, lưu lại rồi chạy:</p>
+      <pre class="ed-pre">kubectl apply -f web.yaml
+kubectl get pods</pre>
+      <pre class="ed-pre">NAME                   READY   STATUS    RESTARTS   AGE
+web-6c866c49b-gh6wk    1/1     Running   0          32s
+web-6c866c49b-schrd    1/1     Running   0          17s
+web-6c866c49b-z8px9    1/1     Running   0          32s
+web-857f46c4ff-rhw7w   0/1     Running   0          14s</pre>
+      <p>Pod mới <code>Running</code> nhưng <code>0/1</code>: app chạy, nhưng chưa sẵn sàng. <code>kubectl describe pod</code> ghi <code>Readiness probe failed: HTTP probe failed with statuscode: 404</code>. Kubernetes giữ 3 Pod cũ nên web không chết. Sửa <code>path</code> về <code>/</code> rồi apply lại.</p>
+      <p><b>Xong khi:</b> nói được: readiness lỗi thì Pod ngừng nhận traffic; liveness lỗi thì container bị restart.</p>
+    </section>
+
+    <section class="ed-card" id="k8s-3">
+      <h2>Bài 3 (ngày 3): làm hỏng rồi sửa</h2>
+      <p>Bắt đầu với web đang chạy tốt: <code>kubectl apply -f web.yaml</code>. <b>Cách nghĩ cho mọi lỗi:</b></p>
       <ol>
-        <li>Deploy nginx: 3 replicas, requests/limits, liveness, readiness, Service, ConfigMap, Secret.</li>
-        <li><code>rollout restart</code>, <code>rollout undo</code>, <code>scale</code>, <code>drain</code> một node.</li>
-        <li>Làm hỏng 4 kiểu: sai image, memory limit quá thấp, sai command, sai selector của Service.</li>
-        <li>Mỗi lỗi: đoán trước, rồi <code>describe</code>, <code>logs --previous</code>, <code>get events</code>, <code>get endpointslices</code>.</li>
-        <li>Còn giờ thì đóng gói bằng Helm và thử <code>helm rollback</code>.</li>
+        <li><code>kubectl get pods</code>: trạng thái là gì?</li>
+        <li><code>kubectl describe pod</code>: phần Events ở cuối nói gì?</li>
+        <li><code>kubectl logs</code>, thêm <code>--previous</code> nếu container đã restart: app nói gì?</li>
+        <li>Pod ổn mà không vào được web: <code>kubectl get endpointslices</code>.</li>
       </ol>
+      <h3>Lỗi 1: sai image</h3>
+      <pre class="ed-pre">kubectl set image deploy/web nginx=nginx:khong-ton-tai
+kubectl get pods</pre>
+      <p>Pod mới báo <code>ErrImagePull</code> rồi <code>ImagePullBackOff</code>. Web vẫn sống vì Pod cũ còn đó. Quay lại bản cũ:</p>
+      <pre class="ed-pre">kubectl rollout undo deploy/web</pre>
+      <h3>Lỗi 2: app tự thoát</h3>
+      <pre class="ed-pre">kubectl apply -f crash.yaml
+kubectl get pods
+kubectl logs crash</pre>
+      <p>Trạng thái đổi giữa <code>Error</code> và <code>CrashLoopBackOff</code>. Log cho biết lý do; <code>describe</code> ghi <code>Exit Code: 1</code>. CrashLoopBackOff chỉ là triệu chứng: container cứ thoát, và Kubernetes chờ lâu dần trước mỗi lần thử lại.</p>
+      <h3>Lỗi 3: hết memory</h3>
+      <pre class="ed-pre">kubectl apply -f oom.yaml
+kubectl describe pod oom</pre>
+      <pre class="ed-pre">Last State:     Terminated
+  Reason:       OOMKilled
+  Exit Code:    137</pre>
+      <p>App dùng quá <code>limits.memory</code> nên bị tắt. 137 = 128 + 9 (SIGKILL). Sửa: tìm vì sao app tốn memory trước, rồi mới nghĩ đến tăng limit.</p>
+      <h3>Lỗi 4: Service sai selector</h3>
+      <pre class="ed-pre">kubectl patch svc web -p '{"spec":{"selector":{"app":"sai"}}}'
+kubectl get pods,endpointslices</pre>
+      <p>Pod của web vẫn <code>Running</code>, nhưng <code>ENDPOINTS</code> của <code>web</code> là <code>&lt;unset&gt;</code>: Service không tìm thấy Pod nào. Sửa:</p>
+      <pre class="ed-pre">kubectl apply -f web.yaml</pre>
+      <p>Dọn dẹp: <code>kubectl delete -f crash.yaml -f oom.yaml</code></p>
+    </section>
+
+    <section class="ed-card" id="k8s-4">
+      <h2>Helm trong 15 phút (ngày 6)</h2>
+      <p>Helm cài app lên Kubernetes, gần giống <code>brew</code> trên máy Mac. Một bộ mẫu (<b>chart</b>) dùng cho nhiều môi trường, mỗi môi trường một file giá trị (<b>values</b>).</p>
+      <pre class="ed-pre">templates/deployment.yaml:  replicas: {{ .Values.replicaCount }}
+values.yaml:                replicaCount: 1</pre>
+      <pre class="ed-pre">helm create demo
+helm install demo ./demo --set replicaCount=2
+helm upgrade demo ./demo --set replicaCount=3
+helm rollback demo 1
+helm history demo
+kubectl get deploy demo
+helm uninstall demo</pre>
+      <p>Sau <code>rollback demo 1</code>, số Pod về lại 2 như lần cài đầu. <code>helm history</code> có 3 bản, vì rollback cũng được ghi là một bản mới.</p>
+      <p><b>Xong khi:</b> nói được chart là gì, values là gì, và 3 lệnh install, upgrade, rollback.</p>
     </section>
 
     <section class="ed-card" id="optional">
       <h2>Tùy chọn (chỉ khi còn sức)</h2>
-      <ol><li><a href="../fundamentals/debugging-performance.html">Debugging và Performance</a>, kèm bộ thẻ Read the Output và Debug Steps.</li><li><a href="../fundamentals/estimation-problems.html">Estimation Problems</a>.</li><li><b>Thuật toán:</b> <a href="../fundamentals/algorithms.html">Algorithms</a> và bộ thẻ Algorithms &amp; Complexity (30 thẻ, đã xếp cuối cùng).</li></ol>
+      <ol><li><a href="../fundamentals/debugging-performance.html">Debugging và Performance</a>, kèm bộ thẻ Read the Output và Debug Steps.</li><li><a href="../fundamentals/kubernetes-internals.html">Kubernetes Internals</a>: chỉ khi 4 lỗi ở bài 3 đã quen tay.</li><li><a href="../fundamentals/estimation-problems.html">Estimation Problems</a>.</li><li><b>Thuật toán:</b> <a href="../fundamentals/algorithms.html">Algorithms</a> và bộ thẻ Algorithms &amp; Complexity (30 thẻ, đã xếp cuối cùng).</li></ol>
     </section>
     <p><button type="button" class="ed-btn" id="reset">Xóa tiến độ</button></p>
   </div>
   <script>
-    const DAYS = [["Khởi động (2 tiếng, 20:30 đến 22:30)", "Có điểm quiz đầu tiên, nói được phần giới thiệu bằng lời của mình, và lab đã chạy thử được. Dừng lúc 22:30.", [["lab", "<b>5 phút.</b> Mở Docker, chạy 4 lệnh ở mục <a href=\"#lab\">Lab Kubernetes</a>. Trong lúc nó tải thì làm việc tiếp theo."], ["quiz", "<b>25 phút.</b> 1 đề 20 câu, không ôn trước. Ghi điểm và 3 chủ đề yếu nhất."], ["anki", "<b>30 phút.</b> Mở bộ gốc <b>Interview Prep</b>, chỉ ôn thẻ đến hạn. Trước đó đặt thẻ mới = 0: Deck options, New cards/day, <b>Today only</b>."], ["speak", "<b>40 phút.</b> Viết phần giới thiệu 60 giây bằng lời của mình (khoảng 120 từ). Nói to 5 lần, ghi âm lần đầu và lần cuối."], ["note", "<b>15 phút.</b> Ghi chú riêng: gạch đầu dòng 3 chuyện thật. Một lần AI trả lời sai, một lần bất đồng, một lần release phải rollback."], ["lab", "<b>5 phút.</b> <code>kubectl get nodes</code> phải thấy 3 node <code>Ready</code>. Xong thì xóa: <code>kind delete cluster --name lab</code>."]]], ["Linux, và biết mình đang ở đâu", "Nói phần giới thiệu không nhìn giấy. Giải thích được vì sao disk đầy mà <code>du</code> không thấy file lớn.", [["quiz", "<b>10 phút.</b> Làm lại các câu sai của đề tối 27/12 trước khi học."], ["read", "<a href=\"../fundamentals/linux.html\">Linux</a> và <a href=\"../fundamentals/numbers-to-know.html\">Numbers to Know</a>. Gấp lại, viết ý chính từ trí nhớ."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "<code>top</code>, <code>free -h</code>, <code>df -h</code>, <code>du</code>, <code>lsof +L1</code>, <code>ss -tlnp</code>, <code>journalctl</code>. Mỗi lệnh nói được khi nào dùng."], ["note", "Ghi chú riêng trên máy: bài 01. Điền các chỗ trống chỉ mình biết."], ["speak", "Giới thiệu bản thân 60 giây, ghi âm 5 lần. Thêm bản 30 giây \"vì sao chọn SRE\"."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["Networking và Docker", "Vẽ được đường đi DNS, TCP, TLS, HTTP, load balancer, app mà không nhìn.", [["read", "<a href=\"../fundamentals/networking.html\">Networking</a>, <a href=\"../fundamentals/docker.html\">Docker</a> và <a href=\"../fundamentals/request-journey.html\">The Life of a Request</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "<code>curl -v</code>, <code>dig</code>, <code>ss</code>. Viết 1 Dockerfile nhỏ, build và chạy."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#1-bien-em-64-bit-bao-lau-thi-overflow\">Biến đếm 64-bit bao lâu thì overflow</a>; <a href=\"../fundamentals/interview-drills.html#12-quy-hoach-ip-cho-cluster\">Quy hoạch IP cho cluster</a>; <a href=\"../fundamentals/interview-drills.html#7-disk-ay-luc-3-gio-sang\">Disk đầy lúc 3 giờ sáng</a>."], ["note", "Ghi chú riêng: bài 02, 3 câu chuyện STAR."], ["speak", "\"What happens when you type a URL?\" trong 3 phút, và 2 câu chuyện STAR."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["Kubernetes (ngày quan trọng nhất)", "Tự gây ra và sửa được <code>ImagePullBackOff</code>, <code>OOMKilled</code>, <code>CrashLoopBackOff</code> và Service không có endpoint.", [["read", "<a href=\"../fundamentals/kubernetes.html\">Kubernetes</a>, rồi <a href=\"../fundamentals/kubernetes-internals.html\">Kubernetes Internals</a> (phần control plane và Service)."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "Lab 3 giờ với kind, theo mục <a href=\"#lab\">Lab Kubernetes</a> bên dưới."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#3-id-tu-tang-auto-increment-sap-het\">ID tự tăng (auto-increment) sắp hết</a>; <a href=\"../fundamentals/interview-drills.html#11-availability-khi-phu-thuoc-nhieu-dich-vu\">Availability khi phụ thuộc nhiều dịch vụ</a>; <a href=\"../fundamentals/interview-drills.html#10-cache-hit-ratio-va-database\">Cache hit ratio và database</a>."], ["note", "Ghi chú riêng: bài 03."], ["speak", "\"Kubernetes in one minute\" và \"How do you debug a CrashLoopBackOff?\"."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["AWS, Terraform, CI/CD", "Trả lời được: database dùng chung, DNS TTL, việc đang xử lý dở và rollback khi switch blue-green.", [["read", "<a href=\"../fundamentals/aws.html\">AWS</a>, <a href=\"../fundamentals/terraform.html\">Terraform</a> và <a href=\"../fundamentals/cicd-git.html\">CI/CD và Git</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "Vẽ một release blue-green. Với mỗi bước, tự hỏi \"vì sao\" 5 lần."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#6-pod-bi-crashloopbackoff\">Pod bị CrashLoopBackOff</a>; <a href=\"../fundamentals/interview-drills.html#5-website-bi-cham-tu-sang-nay\">Website bị chậm từ sáng nay</a>; <a href=\"../fundamentals/interview-drills.html#14-them-mot-node-cache\">Thêm một node cache</a>."], ["note", "Ghi chú riêng: bài 04 và 06."], ["speak", "\"Walk me through a production release\" trong 3 phút."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."], ["rest", "Nghỉ từ 20:00."]]], ["SRE: SLO, toil, sự cố", "Bảo vệ được 3 SLO của mình trước câu \"vì sao không phải 100%?\".", [["read", "<a href=\"../fundamentals/sre-practice.html\">SRE Practice</a> và <a href=\"../fundamentals/observability-sre.html\">Observability và SRE</a>."], ["read", "Sách Google: <a href=\"https://sre.google/workbook/implementing-slos/\" target=\"_blank\" rel=\"noopener\">Implementing SLOs</a>, <a href=\"https://sre.google/workbook/eliminating-toil/\" target=\"_blank\" rel=\"noopener\">Eliminating Toil</a>, <a href=\"https://sre.google/workbook/postmortem-culture/\" target=\"_blank\" rel=\"noopener\">Postmortem Culture</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "Viết 3 SLI/SLO cho một hệ thống mình hiểu rõ. Viết 1 postmortem ngắn, kiểu blameless."], ["lab", "Tính tay: 99.9% trong 30 ngày = 43,2 phút. Burn rate 14,4 trong 1 giờ dùng hết 2% error budget."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#4-monitoring-cho-20-cluster\">Monitoring cho 20 cluster</a>; <a href=\"../fundamentals/interview-drills.html#8-latency-khi-goi-nhieu-service\">Latency khi gọi nhiều service</a>; <a href=\"../fundamentals/interview-drills.html#9-thread-pool-can-khi-database-cham\">Thread pool cạn khi database chậm</a>."], ["note", "Ghi chú riêng: bài 05."], ["speak", "\"SRE vs DevOps\", \"What is an error budget?\", \"How would you set an SLO for your service?\"."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["Tư duy, tình huống, phỏng vấn thử", "Khi bí vẫn nói ra được bước tiếp theo, không im lặng quá 10 giây.", [["read", "Đọc nhanh <a href=\"../fundamentals/scenario-playbook.html\">Scenario Playbook</a>, <a href=\"../fundamentals/logic-thinking.html\">Logic Thinking</a>, <a href=\"../fundamentals/mental-math.html\">Mental Math</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#13-top-10-ip-trong-100-gb-log\">Top 10 IP trong 100 GB log</a>; <a href=\"../fundamentals/interview-drills.html#2-chuyen-web-app-tu-eks-sang-gcp\">Chuyển web app từ EKS sang GCP</a>."], ["mock", "Phỏng vấn thử 60 phút: 5 giới thiệu, 15 đào sâu một dự án, 20 tình huống, 10 SLO, 10 hỏi lại."], ["note", "Ôn đúng 5 điểm yếu nhất từ buổi thử."], ["speak", "3 câu chuyện STAR bằng tiếng Anh, mỗi câu 2 phút."], ["quiz", "2 đề. Mục tiêu 16/20 trong 13 phút."]]], ["Chốt, không học bài mới", "Dừng học lúc 17:00. Ngủ trước 22:30.", [["anki", "Chỉ ôn thẻ đến hạn. Đặt thẻ mới = 0: Deck options, New cards/day, <b>Today only</b>."], ["mock", "Phỏng vấn thử 60 phút bằng tiếng Anh, kèm 1 đề quiz."], ["note", "Xem lại câu sai và cheat sheet (bài 08)."], ["mock", "Phỏng vấn thử lần 2, 45 phút."], ["note", "Chọn 4 câu hỏi để hỏi lại cho mỗi buổi."], ["rest", "Kiểm tra mic, camera, mạng dự phòng, link họp."]]]];
+    const DAYS = [["Khởi động (2 tiếng, 20:30 đến 22:30)", "Có điểm quiz đầu tiên, nói được phần giới thiệu bằng lời của mình, và lab đã chạy thử được. Dừng lúc 22:30.", [["lab", "<b>5 phút.</b> Mở Docker, chạy 4 lệnh ở mục <a href=\"#lab\">Tạo cluster</a>. Trong lúc nó tải thì làm việc tiếp theo."], ["quiz", "<b>25 phút.</b> 1 đề 20 câu, không ôn trước. Ghi điểm và 3 chủ đề yếu nhất."], ["anki", "<b>30 phút.</b> Mở bộ gốc <b>Interview Prep</b>, chỉ ôn thẻ đến hạn. Trước đó đặt thẻ mới = 0: Deck options, New cards/day, <b>Today only</b>."], ["speak", "<b>40 phút.</b> Viết phần giới thiệu 60 giây bằng lời của mình (khoảng 120 từ). Nói to 5 lần, ghi âm lần đầu và lần cuối."], ["note", "<b>15 phút.</b> Ghi chú riêng: gạch đầu dòng 3 chuyện thật. Một lần AI trả lời sai, một lần bất đồng, một lần release phải rollback."], ["lab", "<b>5 phút.</b> <code>kubectl get nodes</code> phải thấy 3 node <code>Ready</code>. Xong thì xóa: <code>kind delete cluster --name lab</code>."]]], ["Linux, và biết mình đang ở đâu", "Nói phần giới thiệu không nhìn giấy. Giải thích được vì sao disk đầy mà <code>du</code> không thấy file lớn.", [["quiz", "<b>10 phút.</b> Làm lại các câu sai của đề tối 27/12 trước khi học."], ["read", "<a href=\"../fundamentals/linux.html\">Linux</a> và <a href=\"../fundamentals/numbers-to-know.html\">Numbers to Know</a>. Gấp lại, viết ý chính từ trí nhớ."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "<code>top</code>, <code>free -h</code>, <code>df -h</code>, <code>du</code>, <code>lsof +L1</code>, <code>ss -tlnp</code>, <code>journalctl</code>. Mỗi lệnh nói được khi nào dùng."], ["note", "Ghi chú riêng trên máy: bài 01. Điền các chỗ trống chỉ mình biết."], ["speak", "Giới thiệu bản thân 60 giây, ghi âm 5 lần. Thêm bản 30 giây \"vì sao chọn SRE\"."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."], ["lab", "<b>45 phút, buổi chiều.</b> Kubernetes từ số 0: <a href=\"#k8s-1\">bài 1, chạy web đầu tiên</a>."]]], ["Networking và Docker", "Vẽ được đường đi DNS, TCP, TLS, HTTP, load balancer, app mà không nhìn.", [["read", "<a href=\"../fundamentals/networking.html\">Networking</a>, <a href=\"../fundamentals/docker.html\">Docker</a> và <a href=\"../fundamentals/request-journey.html\">The Life of a Request</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "<code>curl -v</code>, <code>dig</code>, <code>ss</code>. Viết 1 Dockerfile nhỏ, build và chạy."], ["lab", "<b>45 phút.</b> <a href=\"#k8s-2\">Kubernetes bài 2: Service và health check</a>."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#1-bien-em-64-bit-bao-lau-thi-overflow\">Biến đếm 64-bit bao lâu thì overflow</a>; <a href=\"../fundamentals/interview-drills.html#12-quy-hoach-ip-cho-cluster\">Quy hoạch IP cho cluster</a>; <a href=\"../fundamentals/interview-drills.html#7-disk-ay-luc-3-gio-sang\">Disk đầy lúc 3 giờ sáng</a>."], ["note", "Ghi chú riêng: bài 02, 3 câu chuyện STAR."], ["speak", "\"What happens when you type a URL?\" trong 3 phút, và 2 câu chuyện STAR."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["Kubernetes: 4 lỗi hay gặp", "Tự gây ra và sửa được 4 lỗi: sai image, app tự thoát, hết memory, Service sai selector. Chưa cần hiểu hết phần còn lại.", [["read", "<a href=\"../fundamentals/kubernetes.html\">Kubernetes</a>: chỉ đọc mục 1, 3, 5, 8 và 11. Các mục khác bỏ qua."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "<b>2 đến 3 giờ.</b> <a href=\"#k8s-3\">Kubernetes bài 3: làm hỏng rồi sửa</a>. Làm chậm, mỗi lỗi đoán trước rồi mới xem."], ["lab", "<b>30 phút.</b> Đóng hướng dẫn, viết lại từ trí nhớ: mỗi lỗi có dấu hiệu gì, lệnh nào tìm ra nó."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#11-availability-khi-phu-thuoc-nhieu-dich-vu\">Availability khi phụ thuộc nhiều dịch vụ</a>."], ["note", "Ghi chú riêng: bài 03."], ["speak", "\"How do you debug a CrashLoopBackOff?\", kể bằng chính lab vừa làm."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["AWS, Terraform, CI/CD", "Trả lời được: database dùng chung, DNS TTL, việc đang xử lý dở và rollback khi switch blue-green.", [["read", "<a href=\"../fundamentals/aws.html\">AWS</a>, <a href=\"../fundamentals/terraform.html\">Terraform</a> và <a href=\"../fundamentals/cicd-git.html\">CI/CD và Git</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "Vẽ một release blue-green. Với mỗi bước, tự hỏi \"vì sao\" 5 lần."], ["lab", "<b>30 phút.</b> Làm lại lỗi 1 và 2 của <a href=\"#k8s-3\">bài 3</a>, không nhìn hướng dẫn."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#6-pod-bi-crashloopbackoff\">Pod bị CrashLoopBackOff</a>; <a href=\"../fundamentals/interview-drills.html#5-website-bi-cham-tu-sang-nay\">Website bị chậm từ sáng nay</a>; <a href=\"../fundamentals/interview-drills.html#14-them-mot-node-cache\">Thêm một node cache</a>."], ["note", "Ghi chú riêng: bài 04 và 06."], ["speak", "\"Walk me through a production release\" trong 3 phút."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."], ["rest", "Nghỉ từ 20:00."]]], ["SRE: SLO, toil, sự cố", "Bảo vệ được 3 SLO của mình trước câu \"vì sao không phải 100%?\".", [["read", "<a href=\"../fundamentals/sre-practice.html\">SRE Practice</a> và <a href=\"../fundamentals/observability-sre.html\">Observability và SRE</a>."], ["read", "Sách Google: <a href=\"https://sre.google/workbook/implementing-slos/\" target=\"_blank\" rel=\"noopener\">Implementing SLOs</a>, <a href=\"https://sre.google/workbook/eliminating-toil/\" target=\"_blank\" rel=\"noopener\">Eliminating Toil</a>, <a href=\"https://sre.google/workbook/postmortem-culture/\" target=\"_blank\" rel=\"noopener\">Postmortem Culture</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "Viết 3 SLI/SLO cho một hệ thống mình hiểu rõ. Viết 1 postmortem ngắn, kiểu blameless."], ["lab", "Tính tay: 99.9% trong 30 ngày = 43,2 phút. Burn rate 14,4 trong 1 giờ dùng hết 2% error budget."], ["lab", "<b>30 phút.</b> Làm lại lỗi 3 và 4 của <a href=\"#k8s-3\">bài 3</a>, không nhìn hướng dẫn."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#4-monitoring-cho-20-cluster\">Monitoring cho 20 cluster</a>; <a href=\"../fundamentals/interview-drills.html#8-latency-khi-goi-nhieu-service\">Latency khi gọi nhiều service</a>; <a href=\"../fundamentals/interview-drills.html#9-thread-pool-can-khi-database-cham\">Thread pool cạn khi database chậm</a>."], ["note", "Ghi chú riêng: bài 05."], ["speak", "\"SRE vs DevOps\", \"What is an error budget?\", \"How would you set an SLO for your service?\"."], ["quiz", "1 đề 20 câu trong 15 phút. Mỗi câu sai ghi 1 dòng \"vì sao sai\"."]]], ["Tư duy, tình huống, phỏng vấn thử", "Khi bí vẫn nói ra được bước tiếp theo, không im lặng quá 10 giây.", [["read", "Đọc nhanh <a href=\"../fundamentals/scenario-playbook.html\">Scenario Playbook</a>, <a href=\"../fundamentals/logic-thinking.html\">Logic Thinking</a>, <a href=\"../fundamentals/mental-math.html\">Mental Math</a>."], ["anki", "Mở bộ gốc <b>Interview Prep</b>: ôn thẻ đến hạn, rồi học 80 thẻ mới. Thẻ đã xếp đúng chủ đề của ngày."], ["lab", "<b>15 phút.</b> <a href=\"#k8s-4\">Helm: chỉ cần hiểu ý tưởng</a>. Sau đó nói \"Kubernetes in one minute\" 3 lần."], ["drill", "Tự nói 2 phút rồi mới mở đáp án: <a href=\"../fundamentals/interview-drills.html#13-top-10-ip-trong-100-gb-log\">Top 10 IP trong 100 GB log</a>; <a href=\"../fundamentals/interview-drills.html#2-chuyen-web-app-tu-eks-sang-gcp\">Chuyển web app từ EKS sang GCP</a>."], ["mock", "Phỏng vấn thử 60 phút: 5 giới thiệu, 15 đào sâu một dự án, 20 tình huống, 10 SLO, 10 hỏi lại."], ["note", "Ôn đúng 5 điểm yếu nhất từ buổi thử."], ["speak", "3 câu chuyện STAR bằng tiếng Anh, mỗi câu 2 phút."], ["quiz", "2 đề. Mục tiêu 16/20 trong 13 phút."]]], ["Chốt, không học bài mới", "Dừng học lúc 17:00. Ngủ trước 22:30.", [["anki", "Chỉ ôn thẻ đến hạn. Đặt thẻ mới = 0: Deck options, New cards/day, <b>Today only</b>."], ["mock", "Phỏng vấn thử 60 phút bằng tiếng Anh, kèm 1 đề quiz."], ["note", "Xem lại câu sai và cheat sheet (bài 08)."], ["mock", "Phỏng vấn thử lần 2, 45 phút."], ["note", "Chọn 4 câu hỏi để hỏi lại cho mỗi buổi."], ["rest", "Kiểm tra mic, camera, mạng dự phòng, link họp."]]]];
     const KIND = { read: 'Đọc', anki: 'Anki', lab: 'Thực hành', drill: 'Bài đào sâu', note: 'Ghi chú', speak: 'Nói', quiz: 'Quiz', mock: 'Phỏng vấn thử', rest: 'Khác' };
     const KEY = 'seven_day_sprint_2026_12', START = new Date(2026, 11, 27);
     let state = {};
