@@ -34,6 +34,8 @@ Lý do Go được chọn cho hạ tầng:
 
 Mỗi dự án Go bắt đầu bằng file `go.mod` quản lý tên module và phiên bản thư viện phụ thuộc. Điểm mạnh đặc biệt của Go là **cross-compile** (biên dịch chéo): từ máy macOS hoặc Windows, bạn chỉ cần đặt hai biến môi trường `GOOS` và `GOARCH` để tạo binary chạy thẳng trên Linux ARM64 (như AWS Graviton).
 
+Cần cài Go 1.22+ và tạo một thư mục trống (ví dụ `mkdir -p ~/lab/go-demo && cd ~/lab/go-demo`). Mọi ví dụ Go trên trang này cần lưu code vào file `main.go` và có file `go.mod` (tạo bằng lệnh `go mod init example.com/infotool` ngay bên dưới); riêng ví dụ test ở mục 6 cần thêm file `main_test.go`.
+
 ```go
 // main.go
 package main

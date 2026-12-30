@@ -71,15 +71,19 @@
 <li><code>dockerd</code> ủy quyền quản lý vòng đời container và image cho <strong><code>containerd</code></strong>.</li>
 <li><code>containerd</code> gọi <strong><code>runc</code></strong> (OCI runtime) để cấu hình <code>namespaces</code>, <code>cgroups</code> và khởi chạy tiến trình container trên nhân Linux.</li>
 </ol>
-<pre><code class="language-bash">$ docker run -d --name demo --memory=256m --cpus=0.5 nginx:1.27-alpine
-a8f31c90e2b4...
-
-$ docker top demo
-UID    PID    PPID   CMD
-root   18421  18399  nginx: master process nginx -g daemon off;
-101    18455  18421  nginx: worker process
+<p>Tên container, volume và network trong ví dụ đều bắt đầu bằng <code>lab-</code> để lệnh dọn dẹp không đụng vào đồ có sẵn của bạn. Các lệnh <code>docker</code> trên trang này chạy trực tiếp trên máy Ubuntu đã cài Docker (cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>).</p>
+<pre><code class="language-bash">$ docker run -d --name lab-demo --memory=256m --cpus=0.5 nginx:1.27-alpine
+$ sleep 1
+$ docker top lab-demo
+UID    PID    PPID   C  STIME  TTY  TIME      CMD
+root   42628  42595  5  01:27  ?    00:00:00  nginx: master process nginx -g daemon off;
+statd  42711  42628  0  01:27  ?    00:00:00  nginx: worker process
+...
+$ docker rm -f lab-demo
+lab-demo
 </code></pre>
-<p>Đọc output: <code>docker top</code> cho thấy tiến trình <code>nginx</code> thực sự đang chạy ngay trên nhân Linux của máy chủ với <code>PID 18421</code> (dù nhìn từ bên trong container, nó là <code>PID 1</code>), và bị giới hạn tối đa <code>256m</code> RAM và <code>0.5</code> CPU bởi <code>cgroups</code>.</p>
+<p>Số PID, thời gian và số dòng worker (tùy số CPU) sẽ khác trên máy bạn. Tên user của worker (<code>statd</code> ở đây) là tên ánh xạ UID <code>101</code> theo <code>/etc/passwd</code> của máy host, nên trên Ubuntu có thể hiện <code>101</code> hoặc một tên user hệ thống khác.</p>
+<p>Đọc output: <code>docker top</code> cho thấy tiến trình <code>nginx</code> thực sự đang chạy ngay trên nhân Linux của máy chủ với PID thật trên host (dù nhìn từ bên trong container, master process là <code>PID 1</code>), và bị giới hạn tối đa <code>256m</code> RAM và <code>0.5</code> CPU bởi <code>cgroups</code>.</p>
 <h2 id="3-image-layers-copy-on-write-cache-va-digest">3. Image Layers, Copy-on-Write, Cache và Digest</h2>
 <h3 id="kien-truc-lop-bat-bien-immutable-layers">Kiến trúc lớp bất biến (Immutable Layers)</h3>
 <p>Một Docker image không phải một file khổng lồ duy nhất, mà là <strong>chồng các lớp chỉ đọc (read-only layers)</strong> xếp chồng lên nhau thông qua hệ thống tệp hợp nhất (<strong>OverlayFS / <code>overlay2</code></strong>). Mỗi lệnh như <code>FROM</code>, <code>RUN</code>, <code>COPY</code> trong Dockerfile tạo ra một layer mới chỉ lưu phần thay đổi so với layer trước.</p>
@@ -111,10 +115,11 @@ COPY . .
 <li><strong>Tag và Digest</strong>: một <strong>tag</strong> như <code>:latest</code> hay <code>:v1</code> chỉ là nhãn có thể thay đổi (mutable). Ai đó có thể push một bản build khác đè lên <code>:v1</code> mà bạn không hay biết. Ngược lại, <strong>digest</strong> (<code>nginx@sha256:04ba374043cc...</code>) là mã băm mật mã của chính nội dung image, hoàn toàn bất biến. Trong môi trường production, ghim image theo <strong>digest</strong> bảo đảm mọi máy chủ và mọi lần triển khai đều kéo về <strong>chính xác cùng một nội dung</strong>.</li>
 </ul>
 <pre><code class="language-bash">$ docker images --digests nginx
-REPOSITORY   TAG           DIGEST                                                                    IMAGE ID       SIZE
-nginx        1.27-alpine   sha256:41523b876168e080721329206247c806c9059958f65827292306a8a363865120   b46db85084b8   43.4MB
+REPOSITORY   TAG           DIGEST                                                                    IMAGE ID       CREATED         SIZE
+nginx        1.27-alpine   sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10   96868d9fa38f   20 months ago   49.7MB
 </code></pre>
-<p>Đọc output: tham chiếu <code>nginx@sha256:41523b8...</code> luôn trỏ tới đúng bản dựng 43.4MB này, không bao giờ bị ảnh hưởng nếu tag <code>1.27-alpine</code> bị ghi đè trên registry.</p>
+<p>Lệnh này dùng image <code>nginx:1.27-alpine</code> đã pull ở mục 2 (nếu chưa có, chạy <code>docker pull nginx:1.27-alpine</code> trước). <code>DIGEST</code>, <code>IMAGE ID</code>, <code>CREATED</code> và <code>SIZE</code> có thể khác tùy kiến trúc CPU (amd64/arm64) và bản build trên registry.</p>
+<p>Đọc output: tham chiếu <code>nginx@sha256:65645c7b...</code> luôn trỏ tới đúng bản dựng 49.7MB này, không bao giờ bị ảnh hưởng nếu tag <code>1.27-alpine</code> bị ghi đè trên registry.</p>
 <h2 id="4-viet-dockerfile-chuan-production">4. Viết Dockerfile chuẩn Production</h2>
 <h3 id="run-cmd-va-entrypoint"><code>RUN</code>, <code>CMD</code> và <code>ENTRYPOINT</code></h3>
 <p>Ba chỉ thị này rất dễ nhầm lẫn nếu không phân biệt rõ <strong>thời điểm thực thi</strong>:</p>
@@ -126,12 +131,18 @@ nginx        1.27-alpine   sha256:41523b876168e080721329206247c806c9059958f65827
 <pre><code class="language-dockerfile">ENTRYPOINT [&quot;python3&quot;, &quot;app.py&quot;]
 CMD [&quot;--port&quot;, &quot;8080&quot;]
 </code></pre>
-<pre><code class="language-bash"># Chạy mặc định -&gt; thực thi: python3 app.py --port 8080
-$ docker run myapi
-
-# Truyền tham số mới -&gt; ghi đè CMD, thực thi: python3 app.py --port 9090
-$ docker run myapi --port 9090
+<pre><code class="language-bash">$ mkdir -p ~/lab/myapi &amp;&amp; cd ~/lab/myapi
+$ printf 'import sys\nprint(&quot;args:&quot;, sys.argv[1:])\n' &gt; app.py
+$ printf 'FROM python:3.12-slim\nWORKDIR /app\nCOPY app.py .\nENTRYPOINT [&quot;python3&quot;, &quot;app.py&quot;]\nCMD [&quot;--port&quot;, &quot;8080&quot;]\n' &gt; Dockerfile
+$ docker build -q -t lab-myapi .
+sha256:99160095ff748700f275edb8bb3fd67eebc77c7fff48b8436464c14648ed7753
+$ docker run --rm lab-myapi
+args: ['--port', '8080']
+$ docker run --rm lab-myapi --port 9090
+args: ['--port', '9090']
+$ docker rmi lab-myapi &amp;&amp; cd ~ &amp;&amp; rm -r ~/lab/myapi
 </code></pre>
+<p>Mã hash image từ <code>docker build -q</code> sẽ khác trên máy bạn, còn hai dòng <code>args:</code> phải giống hệt.</p>
 <p>Đọc output: tham số <code>--port 9090</code> thay thế <code>CMD</code> và được nối vào sau <code>ENTRYPOINT</code>, không bị bỏ qua.</p>
 <h3 id="exec-form-va-shell-form-bai-toan-pid-1-va-sigterm">Exec Form và Shell Form (Bài toán <code>PID 1</code> và <code>SIGTERM</code>)</h3>
 <p>Mọi chỉ thị <code>CMD</code> và <code>ENTRYPOINT</code> có hai cách viết:</p>
@@ -184,23 +195,26 @@ CMD [&quot;--addr&quot;, &quot;:8080&quot;]
 </ul>
 <p>Chú ý phân biệt <code>docker exec</code> (chạy thêm một tiến trình trong container đang chạy) với <code>docker run</code> (tạo một container hoàn toàn mới từ image). Nếu image tối giản như <code>distroless</code> không cài sẵn <code>/bin/sh</code>, <code>docker exec ... sh</code> sẽ báo lỗi không tìm thấy file; khi đó cần debug bằng <code>kubectl debug</code> (ephemeral container) hoặc gắn container phụ có công cụ mạng vào cùng namespace.</p>
 <pre><code class="language-bash"># Chạy nền, mở cổng 8080 của host vào cổng 80 của container
-$ docker run -d --name api -p 8080:80 nginx:1.27-alpine
+$ docker run -d --name lab-api -p 8080:80 nginx:1.27-alpine
 
-# Mở shell bên trong container đang chạy
-$ docker exec -it api sh
-/ # nginx -v
-nginx version: nginx/1.27.3
-/ # exit
+# Chạy lệnh bên trong container đang chạy (dùng `docker exec -it lab-api sh` nếu muốn mở shell tương tác)
+$ docker exec lab-api nginx -v
+nginx version: nginx/1.27.5
 
-# Xem log và theo dõi CPU/RAM theo thời gian thực
-$ docker logs --tail 20 api
-$ docker stats --no-stream api
-CONTAINER ID   NAME   CPU %     MEM USAGE / LIMIT   MEM %
-a8f31c90e2b4   api    0.00%     4.2MiB / 7.7GiB     0.05%
+# Gửi 1 request để có log rồi xem log và CPU/RAM
+$ curl -sS -o /dev/null -w &quot;%{http_code}\n&quot; http://localhost:8080/
+200
+$ docker logs --tail 5 lab-api
+...
+192.168.65.1 - - [30/Dec/2026:01:27:07 +0000] &quot;GET / HTTP/1.1&quot; 200 615 &quot;-&quot; &quot;curl/8.7.1&quot; &quot;-&quot;
+$ docker stats --no-stream lab-api
+CONTAINER ID   NAME      CPU %     MEM USAGE / LIMIT     MEM %     NET I/O          BLOCK I/O     PIDS
+00dc08bc1daa   lab-api   0.00%     8.613MiB / 7.654GiB   0.11%     1.5kB / 1.41kB   0B / 12.3kB   11
 
-# Dừng container êm ái (SIGTERM -&gt; chờ 10s -&gt; SIGKILL)
-$ docker stop api
+# Dừng êm ái (SIGTERM -&gt; chờ 10s -&gt; SIGKILL) rồi dọn container
+$ docker stop lab-api &amp;&amp; docker rm lab-api
 </code></pre>
+<p>Trên Ubuntu, IP ở đầu dòng log thường là <code>172.17.0.1</code> (gateway của mạng <code>docker0</code>) thay vì <code>192.168.65.1</code>. Container ID, timestamp, dung lượng RAM giới hạn, số <code>PIDS</code> và phiên bản patch nginx có thể khác trên máy bạn, nhưng mã HTTP phải là <code>200</code> và <code>docker logs</code> phải hiện dòng <code>GET / HTTP/1.1</code>. (Nếu cổng <code>8080</code> đang bận, đổi sang <code>-p 18080:80</code> và sửa cổng ở lệnh <code>curl</code>.)</p>
 <p>Đọc output: <code>docker stats</code> đo mức sử dụng CPU, RAM, mạng và block I/O trực tiếp của container đang chạy; còn <code>docker inspect &lt;container&gt;</code> trả về toàn bộ cấu hình chi tiết dạng JSON (IP, biến môi trường <code>ENV</code>, mount, exit code).</p>
 <h2 id="6-luu-tru-du-lieu-volume-bind-mount-va-tmpfs">6. Lưu trữ dữ liệu: Volume, Bind Mount và <code>tmpfs</code></h2>
 <p>Vì lớp ghi mặc định của container sẽ biến mất khi xóa container, Docker cung cấp 3 cơ chế gắn lưu trữ từ bên ngoài vào container:</p>
@@ -235,19 +249,29 @@ $ docker stop api
 </tbody>
 </table></div>
 <pre><code class="language-bash"># 1. Tạo và gắn Named Volume cho PostgreSQL
-$ docker volume create pgdata
-$ docker run -d --name db \
+$ docker volume create lab-pgdata
+$ docker run -d --name lab-db \
   -e POSTGRES_PASSWORD=devpass \
-  -v pgdata:/var/lib/postgresql/data \
+  -v lab-pgdata:/var/lib/postgresql/data \
   postgres:16-alpine
 
-# 2. Dùng Bind Mount cho mã nguồn khi dev và tmpfs cho thư mục tạm nhạy cảm
-$ docker run -d --name dev-api \
-  --mount type=bind,source=&quot;$(pwd)&quot;,target=/app \
+# 2. Tạo thư mục dev nhỏ, gắn Bind Mount và tmpfs (thêm `sleep 300` vì `node:22-alpine` mặc định mở REPL rồi thoát ngay khi chạy `-d`)
+$ mkdir -p ~/lab/bind-demo &amp;&amp; echo &quot;hello&quot; &gt; ~/lab/bind-demo/index.txt
+$ docker run -d --name lab-dev-api \
+  --mount type=bind,source=&quot;$HOME/lab/bind-demo&quot;,target=/app \
   --mount type=tmpfs,target=/tmp/cache,tmpfs-size=64m \
-  node:22-alpine
+  node:22-alpine sleep 300
+
+# 3. Kiểm tra bind mount và tmpfs bên trong container
+$ docker exec lab-dev-api sh -c 'cat /app/index.txt &amp;&amp; df -h /tmp/cache | tail -n 1'
+hello
+tmpfs                    64.0M         0     64.0M   0% /tmp/cache
+
+# 4. Dọn dẹp
+$ docker rm -f lab-db lab-dev-api &amp;&amp; docker volume rm lab-pgdata &amp;&amp; rm -r ~/lab/bind-demo
 </code></pre>
-<p>Đọc output: dù bạn chạy <code>docker rm -f db</code>, dữ liệu bảng của PostgreSQL vẫn nằm an toàn trong volume <code>pgdata</code> để gắn vào container mới. Ngược lại, mọi dữ liệu trong <code>/tmp/cache</code> của <code>dev-api</code> chỉ nằm trên RAM tối đa 64 MB và sạch bóng ngay khi container dừng.</p>
+<p>Dung lượng trống có thể chênh vài KB, còn dòng <code>hello</code> và giới hạn <code>64.0M</code> tại <code>/tmp/cache</code> phải giống hệt.</p>
+<p>Đọc output: dù bạn chạy <code>docker rm -f lab-db</code>, dữ liệu bảng của PostgreSQL vẫn nằm an toàn trong volume <code>lab-pgdata</code> (cho tới khi bạn tự chạy <code>docker volume rm</code>) để gắn vào container mới. Ngược lại, mọi dữ liệu trong <code>/tmp/cache</code> của <code>lab-dev-api</code> chỉ nằm trên RAM tối đa 64 MB và sạch bóng ngay khi container dừng.</p>
 <h2 id="7-mang-trong-docker-va-docker-compose">7. Mạng trong Docker và Docker Compose</h2>
 <h3 id="default-bridge-vs-user-defined-bridge">Default Bridge vs User-Defined Bridge</h3>
 <p>Docker hỗ trợ nhiều network driver (<code>bridge</code>, <code>host</code>, <code>none</code>, <code>overlay</code>). Hai chế độ phổ biến nhất trên một máy chủ đơn lẻ là:</p>
@@ -256,16 +280,21 @@ $ docker run -d --name dev-api \
 <li><strong>User-defined <code>bridge</code></strong> (<code>docker network create mynet</code>): Docker kích hoạt <strong>máy chủ DNS nội bộ</strong> tự động. Các container trong cùng mạng có thể gọi nhau trực tiếp bằng <strong>tên container</strong> (ví dụ <code>http://db:5432</code>), đồng thời cô lập tốt hơn so với mạng mặc định. (Lưu ý: không loại bridge nào cấp địa chỉ IP public cho container.)</li>
 <li><strong><code>host</code></strong>: container dùng chung hoàn toàn network namespace của máy chủ (không cô lập cổng). <strong><code>none</code></strong>: tắt hoàn toàn mạng của container.</li>
 </ul>
-<pre><code class="language-bash">$ docker network create app-net
-$ docker run -d --name db --network app-net postgres:16-alpine
-$ docker run --rm --network app-net alpine sh -c &quot;nslookup db&quot;
-Server:    127.0.0.11
-Address:   127.0.0.11:53
+<pre><code class="language-bash">$ docker network create lab-net
+$ docker run -d --name lab-db --network lab-net -e POSTGRES_PASSWORD=devpass postgres:16-alpine
+$ docker run --rm --network lab-net alpine sh -c &quot;nslookup lab-db&quot;
+Server:     127.0.0.11
+Address:    127.0.0.11:53
 
-Name:      db
-Address:   172.18.0.2
+Non-authoritative answer:
+
+Non-authoritative answer:
+Name:   lab-db
+Address: 172.20.0.2
+$ docker rm -f lab-db &amp;&amp; docker network rm lab-net
 </code></pre>
-<p>Đọc output: Docker nhúng DNS cục bộ tại <code>127.0.0.11</code> bên trong mạng <code>app-net</code>, tự động phân giải tên container <code>db</code> thành IP nội bộ <code>172.18.0.2</code>.</p>
+<p>Địa chỉ IP của <code>db</code> (<code>172.20.0.2</code> trong ví dụ) sẽ khác trên máy bạn, còn <code>Server: 127.0.0.11</code> và tên <code>db</code> được phân giải thành một IP nội bộ phải giống hệt. (Phải truyền <code>-e POSTGRES_PASSWORD=...</code>, nếu không <code>postgres:16-alpine</code> sẽ thoát ngay với exit code <code>1</code> và <code>nslookup db</code> sẽ thất bại.)</p>
+<p>Đọc output: Docker nhúng DNS cục bộ tại <code>127.0.0.11</code> bên trong mạng <code>lab-net</code>, tự động phân giải tên container <code>lab-db</code> thành IP nội bộ <code>172.20.0.2</code>.</p>
 <h3 id="docker-compose-va-cam-bay-depends_on">Docker Compose và Cạm bẫy <code>depends_on</code></h3>
 <p><strong>Docker Compose</strong> cho phép định nghĩa và chạy đồng thời nhiều container trong một tệp <code>compose.yaml</code>. Mặc định Compose tự tạo một <strong>user-defined bridge network</strong> cho project nên các service gọi nhau bằng tên service (không phải qua <code>localhost</code>).</p>
 <p>Một hiểu nhầm cực kỳ phổ biến là viết <code>depends_on: [db]</code> rồi tưởng rằng service <code>api</code> sẽ chờ database khởi động xong hoàn toàn mới chạy. Thực tế:</p>
@@ -302,11 +331,12 @@ volumes:
 <p>Sau một thời gian build và chạy thử, image cũ, container đã dừng và build cache của BuildKit có thể chiếm hàng chục GB ổ đĩa. Lệnh tổng quan tốt nhất là <strong><code>docker system df</code></strong> (thêm <code>-v</code> để xem chi tiết từng đối tượng):</p>
 <pre><code class="language-bash">$ docker system df
 TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
-Images          14        3         4.82GB    3.41GB (70%)
-Containers      6         2         124MB     98MB (79%)
-Local Volumes   4         2         1.25GB    420MB (33%)
-Build Cache     38        0         2.10GB    2.10GB (100%)
+Images          18        9         10.01GB   5.703GB (56%)
+Containers      18        12        785MB     16.74kB (0%)
+Local Volumes   6         4         150.4MB   40.23MB (26%)
+Build Cache     50        0         4.994GB   4.994GB
 </code></pre>
+<p>Các con số <code>TOTAL</code>, <code>ACTIVE</code>, <code>SIZE</code> và <code>RECLAIMABLE</code> sẽ khác hẳn tùy máy bạn đang có bao nhiêu image, container và build cache; trên máy mới chỉ có vài image thì các cột này sẽ nhỏ hơn nhiều.</p>
 <p>Đọc output: cột <strong>RECLAIMABLE</strong> cho biết dung lượng có thể thu hồi an toàn. Dùng <code>docker image prune</code> để xóa dangling images (<code>&lt;none&gt;:&lt;none&gt;</code>), <code>docker builder prune</code> để dọn build cache, hoặc <code>docker system prune</code> để dọn đồng loạt container đã dừng, network thừa, dangling image và build cache (mặc định không xóa volume để tránh mất dữ liệu).</p>
 <div class="fx-table"><table>
 <thead>

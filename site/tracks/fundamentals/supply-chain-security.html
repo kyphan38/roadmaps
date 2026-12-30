@@ -35,6 +35,7 @@
 <p><strong>SBOM</strong> là bảng kê khai chi tiết mọi gói phần mềm, thư viện và phiên bản nằm bên trong một ứng dụng hoặc container image. Khi một lỗ hổng nghiêm trọng toàn cầu (zero-day) nổ ra, thay vì phải lục tìm từng repo xem dịch vụ nào có dùng thư viện đó không, bạn chỉ cần truy vấn kho SBOM trong vài giây.</p>
 <p>Hai định dạng chuẩn mở phổ biến nhất là <strong>SPDX</strong> (của Linux Foundation, mạnh về tuân thủ giấy phép mã nguồn) và <strong>CycloneDX</strong> (của OWASP, gọn nhẹ và thiết kế chuyên cho phân tích bảo mật).</p>
 <p>Ví dụ tạo SBOM bằng <strong>Syft</strong> (của Anchore):</p>
+<p><strong>Chưa cài <code>syft</code> thì chỉ cần đọc.</strong> Muốn chạy thật, bạn cần cài <code>syft</code> và có mạng để tải image <code>alpine:3.20</code> (hoặc đã có sẵn trong Docker cục bộ). Trên máy mới sẽ báo không tìm thấy lệnh <code>syft</code>.</p>
 <pre><code class="language-bash">syft alpine:3.20 -o table | head -n 8
 # Xuất định dạng CycloneDX JSON để lưu kèm artifact:
 # syft alpine:3.20 -o cyclonedx-json &gt; sbom.cdx.json
@@ -51,6 +52,7 @@ musl              1.2.5-r0     apk
 </code></pre>
 <p><strong>Đọc output:</strong> Syft liệt kê chính xác từng gói OS (<code>apk</code>), phiên bản và có thể đọc cả thư viện ứng dụng (<code>go.mod</code>, <code>package-lock.json</code>, <code>requirements.txt</code>).</p>
 <h3 id="quet-lo-hong-voi-trivy-va-cach-triage-thong-minh">Quét lỗ hổng với Trivy và cách Triage thông minh</h3>
+<p><strong>Chưa cài <code>trivy</code> thì chỉ cần đọc.</strong> Muốn chạy thật, bạn cần cài <code>trivy</code> và có mạng để tải image <code>python:3.12-slim</code> cùng cơ sở dữ liệu CVE (số lượng CVE thực tế sẽ đổi theo thời gian). Trên máy mới sẽ báo không tìm thấy lệnh <code>trivy</code>.</p>
 <pre><code class="language-bash">trivy image --severity HIGH,CRITICAL --ignore-unfixed python:3.12-slim
 </code></pre>
 <p>Output:</p>
@@ -86,6 +88,7 @@ Total: 2 (HIGH: 1, CRITICAL: 1)
 <li>Cosign tạo cặp khóa tạm trong RAM, gửi OIDC token lên <strong>Fulcio</strong> (CA của Sigstore) để nhận chứng chỉ ngắn hạn (chỉ sống vài phút).</li>
 <li>Cosign ký digest của image, ghi bằng chứng chữ ký cùng mốc thời gian lên sổ cái công khai chỉ-thêm (<strong>Rekor transparency log</strong>), rồi <strong>hủy ngay private key</strong>.</li>
 </ol>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần cài <code>cosign</code>, môi trường CI/CD có OIDC token (cho bước <code>sign</code>) và một image thật đã ký trên registry (đường dẫn <code>ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...</code> chỉ là ví dụ minh họa). Trên máy mới sẽ báo không tìm thấy lệnh <code>cosign</code>.</p>
 <pre><code class="language-bash"># Ký image theo digest (trong CI/CD có hỗ trợ OIDC)
 cosign sign --yes ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...
 
@@ -122,6 +125,7 @@ The following checks were performed on each of these signatures:
 <li><strong>Lịch sử Git không tự quên (<code>git log -p</code>):</strong> Xóa API key rồi commit mới không làm mất key đó; nó vẫn nằm trong lịch sử Git. Khi lỡ đẩy secret lên repo, <strong>thu hồi (revoke) và xoay vòng (rotate) key ngay lập tức</strong>, sau đó mới dọn lịch sử Git nếu cần.</li>
 </ol>
 <p>Chặn rò rỉ trước khi đẩy lên remote bằng <strong>gitleaks</strong> (chạy trong pre-commit hook và CI):</p>
+<p><strong>Chưa cài <code>gitleaks</code> thì chỉ cần đọc.</strong> Muốn chạy thật, bạn cần cài <code>gitleaks</code> và chạy trong một kho Git có chứa secret bị lộ để thấy kết quả tương tự. Trên máy mới sẽ báo không tìm thấy lệnh <code>gitleaks</code>.</p>
 <pre><code class="language-bash">gitleaks detect --source . --no-banner --redact
 </code></pre>
 <p>Output:</p>
@@ -241,6 +245,7 @@ spec:
 <li><strong><code>restricted</code>:</strong> Mức bảo mật chặt nhất: bắt buộc <code>runAsNonRoot: true</code>, <code>allowPrivilegeEscalation: false</code>, drop toàn bộ Linux capabilities (<code>ALL</code>), bật <code>seccompProfile: RuntimeDefault</code>.</li>
 </ul>
 <p>Bật PSS cho một namespace cực kỳ đơn giản bằng 3 nhãn (<code>enforce</code> để chặn, <code>audit</code> để ghi log, <code>warn</code> để cảnh báo người dùng):</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần một cụm Kubernetes đang chạy và có sẵn namespace <code>payments</code> (hoặc tự tạo trên cluster thử nghiệm như <code>kind</code>/<code>minikube</code>). Trên máy mới sẽ báo không tìm thấy lệnh <code>kubectl</code> (hoặc không kết nối được cluster).</p>
 <pre><code class="language-bash">kubectl label namespace payments \
   pod-security.kubernetes.io/enforce=restricted \
   pod-security.kubernetes.io/warn=restricted \

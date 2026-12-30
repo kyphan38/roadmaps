@@ -33,6 +33,8 @@ Hai định dạng chuẩn mở phổ biến nhất là **SPDX** (của Linux Fo
 
 Ví dụ tạo SBOM bằng **Syft** (của Anchore):
 
+**Chưa cài `syft` thì chỉ cần đọc.** Muốn chạy thật, bạn cần cài `syft` và có mạng để tải image `alpine:3.20` (hoặc đã có sẵn trong Docker cục bộ). Trên máy mới sẽ báo không tìm thấy lệnh `syft`.
+
 ```bash
 syft alpine:3.20 -o table | head -n 8
 # Xuất định dạng CycloneDX JSON để lưu kèm artifact:
@@ -55,6 +57,8 @@ musl              1.2.5-r0     apk
 **Đọc output:** Syft liệt kê chính xác từng gói OS (`apk`), phiên bản và có thể đọc cả thư viện ứng dụng (`go.mod`, `package-lock.json`, `requirements.txt`).
 
 ### Quét lỗ hổng với Trivy và cách Triage thông minh
+
+**Chưa cài `trivy` thì chỉ cần đọc.** Muốn chạy thật, bạn cần cài `trivy` và có mạng để tải image `python:3.12-slim` cùng cơ sở dữ liệu CVE (số lượng CVE thực tế sẽ đổi theo thời gian). Trên máy mới sẽ báo không tìm thấy lệnh `trivy`.
 
 ```bash
 trivy image --severity HIGH,CRITICAL --ignore-unfixed python:3.12-slim
@@ -103,6 +107,8 @@ Trước đây, ký phần mềm rất khó vì phải tạo cặp khóa GPG/RSA
 2. Cosign tạo cặp khóa tạm trong RAM, gửi OIDC token lên **Fulcio** (CA của Sigstore) để nhận chứng chỉ ngắn hạn (chỉ sống vài phút).
 3. Cosign ký digest của image, ghi bằng chứng chữ ký cùng mốc thời gian lên sổ cái công khai chỉ-thêm (**Rekor transparency log**), rồi **hủy ngay private key**.
 
+**Chỉ đọc, không cần chạy:** cần cài `cosign`, môi trường CI/CD có OIDC token (cho bước `sign`) và một image thật đã ký trên registry (đường dẫn `ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...` chỉ là ví dụ minh họa). Trên máy mới sẽ báo không tìm thấy lệnh `cosign`.
+
 ```bash
 # Ký image theo digest (trong CI/CD có hỗ trợ OIDC)
 cosign sign --yes ghcr.io/org/checkout@sha256:4f8a9c2d1e7b...
@@ -148,6 +154,8 @@ Image càng lớn càng chứa nhiều gói OS thừa (`bash`, `curl`, `apt`, `p
 3. **Lịch sử Git không tự quên (`git log -p`):** Xóa API key rồi commit mới không làm mất key đó; nó vẫn nằm trong lịch sử Git. Khi lỡ đẩy secret lên repo, **thu hồi (revoke) và xoay vòng (rotate) key ngay lập tức**, sau đó mới dọn lịch sử Git nếu cần.
 
 Chặn rò rỉ trước khi đẩy lên remote bằng **gitleaks** (chạy trong pre-commit hook và CI):
+
+**Chưa cài `gitleaks` thì chỉ cần đọc.** Muốn chạy thật, bạn cần cài `gitleaks` và chạy trong một kho Git có chứa secret bị lộ để thấy kết quả tương tự. Trên máy mới sẽ báo không tìm thấy lệnh `gitleaks`.
 
 ```bash
 gitleaks detect --source . --no-banner --redact
@@ -271,6 +279,8 @@ Từ Kubernetes 1.25+, PodSecurityPolicy cũ đã bị gỡ bỏ và thay bằng
 - **`restricted`:** Mức bảo mật chặt nhất: bắt buộc `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, drop toàn bộ Linux capabilities (`ALL`), bật `seccompProfile: RuntimeDefault`.
 
 Bật PSS cho một namespace cực kỳ đơn giản bằng 3 nhãn (`enforce` để chặn, `audit` để ghi log, `warn` để cảnh báo người dùng):
+
+**Chỉ đọc, không cần chạy:** cần một cụm Kubernetes đang chạy và có sẵn namespace `payments` (hoặc tự tạo trên cluster thử nghiệm như `kind`/`minikube`). Trên máy mới sẽ báo không tìm thấy lệnh `kubectl` (hoặc không kết nối được cluster).
 
 ```bash
 kubectl label namespace payments \

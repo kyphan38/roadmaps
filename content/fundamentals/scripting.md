@@ -76,15 +76,17 @@ Thay vì viết nhiều dòng `if` kiểm tra biến môi trường, Bash cung c
 | `${VAR:=default}` | Gán `default` cho `VAR` rồi trả về giá trị đó. | `: "${LOG_LEVEL:=info}"` |
 | `${VAR:+alt}` | Chỉ trả về `alt` khi `VAR` **đã có** giá trị khác rỗng. | `FLAGS="${DEBUG:+--verbose}"` |
 
+Cách chuẩn bị máy nằm ở đầu [trang Linux](linux.html).
+
 ```bash
 $ unset ENVIRONMENT
 $ bash -c ': "${ENVIRONMENT:?ENVIRONMENT must be set}"; echo "running"'
 bash: line 1: ENVIRONMENT: ENVIRONMENT must be set
 $ echo $?
-1
+127
 ```
 
-Đọc output: dấu `:` ở đầu là lệnh rỗng (no-op builtin), chỉ có nhiệm vụ kích hoạt Bash đánh giá biểu thức bên trong. Vì `ENVIRONMENT` chưa đặt, Bash in đúng thông báo lỗi và thoát với exit code `1` mà không chạy dòng `echo "running"`.
+Đọc output: dấu `:` ở đầu là lệnh rỗng (no-op builtin), chỉ có nhiệm vụ kích hoạt Bash đánh giá biểu thức bên trong. Vì `ENVIRONMENT` chưa đặt, Bash in đúng thông báo lỗi và thoát ngay mà không chạy dòng `echo "running"` (trên `bash -c` không tương tác mã thoát là `127`; nếu gõ thẳng `: "${ENVIRONMENT:?...}"` trong shell tương tác mã thoát là `1`).
 
 ### Luôn bọc biến trong dấu ngoặc kép (Double-Quoting)
 
@@ -146,12 +148,22 @@ fi
 Mỗi tiến trình có fd `0` (`stdin`), `1` (`stdout`), `2` (`stderr`). Bash đọc các toán tử chuyển hướng **từ trái sang phải**, nên thứ tự đặt `2>&1` quyết định toàn bộ kết quả:
 
 ```bash
+$ mkdir -p ~/lab/redirect && cd ~/lab/redirect
+$ printf '#!/usr/bin/env bash\necho ok\necho err >&2\n' > deploy.sh && chmod +x deploy.sh
 # ĐÚNG: 1) trỏ stdout -> deploy.log, 2) trỏ stderr -> nơi stdout đang trỏ (deploy.log)
-./deploy.sh > deploy.log 2>&1
-
+$ ./deploy.sh > deploy.log 2>&1
+$ cat deploy.log
+ok
+err
 # SAI: 1) trỏ stderr -> terminal (nơi stdout đang trỏ lúc đó), 2) mới trỏ stdout -> deploy.log
-./deploy.sh 2>&1 > deploy.log
+$ ./deploy.sh 2>&1 > deploy.log
+err
+$ cat deploy.log
+ok
+$ cd ~ && rm -r ~/lab/redirect
 ```
+
+Output của cách đúng và sai sẽ giống hệt nhau trên mọi máy Linux có Bash.
 
 Đọc ví dụ: với cách viết sai ở dòng dưới, thông báo lỗi vẫn trôi ra màn hình thay vì vào `deploy.log`. (Trên Bash 4+, có thể viết tắt `&> deploy.log`, nhưng `> deploy.log 2>&1` chạy được trên mọi POSIX shell.)
 
@@ -160,28 +172,27 @@ Mỗi tiến trình có fd `0` (`stdin`), `1` (`stdout`), `2` (`stderr`). Bash �
 Đây là lỗi kinh điển khiến nhiều người mất hàng giờ debug:
 
 ```bash
+$ mkdir -p ~/lab/subshell && cd ~/lab/subshell
+$ printf '# web servers\nweb1\nweb2\nweb3\n' > hosts.txt
 # SAI: kết quả in ra 0!
-count=0
-cat hosts.txt | while read -r line; do
-  ((count++))
-done
-echo "Total: $count"
-# Output: Total: 0
-
+$ count=0
+$ cat hosts.txt | while read -r line; do count=$((count + 1)); done
+$ echo "Total: $count"
+Total: 0
 # ĐÚNG cách 1: đọc trực tiếp từ file bằng redirection
-count=0
-while read -r line; do
-  ((count++))
-done < hosts.txt
-echo "Total: $count"
-
+$ count=0
+$ while read -r line; do count=$((count + 1)); done < hosts.txt
+$ echo "Total: $count"
+Total: 4
 # ĐÚNG cách 2: khi đầu vào đến từ một lệnh, dùng process substitution < <(cmd)
-count=0
-while read -r line; do
-  ((count++))
-done < <(grep -v '^#' hosts.txt)
-echo "Total: $count"
+$ count=0
+$ while read -r line; do count=$((count + 1)); done < <(grep -v '^#' hosts.txt)
+$ echo "Total: $count"
+Total: 3
+$ cd ~ && rm -r ~/lab/subshell
 ```
+
+Ba dòng `Total: 0`, `Total: 4` và `Total: 3` sẽ giống hệt nhau trên mọi máy có Bash.
 
 Đọc output: trong Bash, mọi lệnh nối qua dấu pipe `|` chạy trong một **subshell** (tiến trình con) riêng. Biến `count` tăng bên trong subshell đó, rồi khi vòng `while` kết thúc, subshell biến mất mang theo giá trị mới, còn `count` ở shell cha vẫn là `0`. Đổi sang `< hosts.txt` hoặc **process substitution** `< <(cmd)` giúp vòng lặp `while` chạy ngay trong shell hiện tại. (Lưu ý: với `set -e`, biểu thức `((count++))` khi `count=0` trả về exit code `1` vì giá trị trước khi tăng là `0`; nên viết `((++count))` hoặc `count=$((count + 1))` để an toàn tuyệt đối!)
 
@@ -192,20 +203,26 @@ Các script vận hành dành phần lớn thời gian để lọc log, cắt c�
 ### `grep -q`, `awk`, `sed`
 
 ```bash
+$ mkdir -p ~/lab/text && cd ~/lab/text
+$ seq 1 12 | sed 's/^/line /' > app.log
+$ echo "ERROR disk full" >> app.log
 # 1. grep -q (quiet): không in ra màn hình, chỉ trả exit code 0 (thấy) hoặc 1 (không thấy)
-if grep -q "ERROR" /var/log/app.log; then
-  echo "Alert: errors found"
-fi
-
+$ if grep -q "ERROR" app.log; then echo "Alert: errors found"; fi
+Alert: errors found
 # 2. awk -F: đặt dấu phân cách là ':', in cột đầu tiên (username) từ /etc/passwd
 $ awk -F: '{print $1}' /etc/passwd | head -n 3
 root
 daemon
 bin
-
-# 3. sed -n: tắt tự động in mọi dòng, chỉ in chính xác dòng 10 tới 20
-$ sed -n '10,20p' app.log
+# 3. sed -n: tắt tự động in mọi dòng, chỉ in chính xác dòng 10 tới 12
+$ sed -n '10,12p' app.log
+line 10
+line 11
+line 12
+$ cd ~ && rm -r ~/lab/text
 ```
+
+Các dòng `Alert: errors found` và `line 10` đến `line 12` sẽ giống hệt nhau; 3 dòng đầu `/etc/passwd` trên Ubuntu chuẩn thường là `root`, `daemon`, `bin`.
 
 Đọc output:
 
@@ -217,22 +234,37 @@ $ sed -n '10,20p' app.log
 
 Không bao giờ dùng `grep` hay `awk` để phân tích JSON vì JSON có thể xuống dòng, đổi thứ tự khóa hoặc chứa dấu ngoặc kép thoát ký tự. Hãy dùng **`jq`**, đặc biệt là cờ **`-r` (raw output)** để bỏ dấu ngoặc kép bao quanh chuỗi khi đưa vào vòng lặp Bash:
 
+Cần cài: `sudo apt install -y jq`.
+
+Thử trực tiếp với JSON có cấu trúc giống output của `kubectl get pods -o json` (trên cluster thật bạn chỉ cần thay `printf ...` bằng `kubectl get pods -o json`):
+
 ```bash
-$ kubectl get pods -o json | jq -r '.items[].metadata.name'
-api-7c9d4b8f-2xk9p
-api-7c9d4b8f-9lm4q
-worker-5b6a7c-k81tz
+$ printf '{"items":[{"metadata":{"name":"api-1"}},{"metadata":{"name":"worker-1"}}]}\n' | jq -r '.items[].metadata.name'
+api-1
+worker-1
+$ printf '{"items":[{"metadata":{"name":"api-1"}},{"metadata":{"name":"worker-1"}}]}\n' | jq '.items[].metadata.name'
+"api-1"
+"worker-1"
 ```
 
-Đọc output: nếu bỏ `-r`, `jq` sẽ in `"api-7c9d4b8f-2xk9p"` (còn nguyên dấu `"`), khiến các lệnh phía sau như `kubectl logs "$pod"` bị lỗi tên Pod.
+Output sẽ giống hệt nhau trên mọi máy đã cài `jq`.
+
+Đọc output: nếu bỏ `-r`, `jq` sẽ in `"api-1"` (còn nguyên dấu `"`), khiến các lệnh phía sau như `kubectl logs "$pod"` bị lỗi tên Pod.
 
 ### Truyền tên file có khoảng trắng an toàn với `find -print0 | xargs -0`
 
 Mặc định `xargs` tách đầu vào bằng khoảng trắng và dấu xuống dòng. Nếu một file có tên `backup 2026.log`, lệnh `find . -type f | xargs rm -f` sẽ gọi `rm -f backup 2026.log` (sai tên file). Cặp cờ **`-print0`** và **`-0`** dùng ký tự null (`\0`) để phân tách, xử lý an toàn mọi ký tự đặc biệt kể cả dấu cách và xuống dòng:
 
 ```bash
-find /var/tmp/builds -type f -name '*.log' -print0 | xargs -0 rm -f
+$ mkdir -p ~/lab/builds && cd ~/lab/builds
+$ touch "backup 2026.log" "normal.log" "keep.txt"
+$ find . -type f -name '*.log' -print0 | xargs -0 rm -f
+$ ls
+keep.txt
+$ cd ~ && rm -r ~/lab/builds
 ```
+
+Output sẽ luôn là `keep.txt` vì cả hai file `.log` (kể cả tên có dấu cách) đều được xóa an toàn.
 
 Đọc lệnh: `find` kết thúc mỗi đường dẫn bằng byte `\0` thay vì `\n`, và `xargs -0` tách theo đúng byte `\0` đó.
 

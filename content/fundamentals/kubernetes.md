@@ -53,6 +53,8 @@ Một cụm Kubernetes (**cluster**) gồm hai phần rõ rệt: **Control Plane
 - **Container runtime** (`containerd`): thành phần trực tiếp kéo image từ registry, giải nén layer và tạo container thông qua nhân Linux.
 - **CoreDNS** (add-on chuẩn chạy dưới dạng Pod trong cluster): máy chủ DNS nội bộ giúp các Pod gọi nhau bằng tên Service (ví dụ `db.prod.svc.cluster.local`) thay vì nhớ địa chỉ IP.
 
+Cần một cluster nhỏ (kind hoặc minikube). Tên node, IP, phiên bản và hậu tố tên pod trên máy bạn sẽ khác; nếu chạy 1 node sẽ chỉ thấy 1 dòng control-plane.
+
 ```bash
 $ kubectl get nodes -o wide
 NAME         STATUS   ROLES           AGE   VERSION   INTERNAL-IP   CONTAINER-RUNTIME
@@ -141,6 +143,8 @@ spec:
           image: registry.example.com/api:1.2.0
 ```
 
+Cần một cluster nhỏ (kind hoặc minikube). Thay tên deployment `api` và namespace `prod` bằng tài nguyên bạn đã tạo (và đã cập nhật ít nhất 1 lần để có revision 2 khi `undo`).
+
 ```bash
 $ kubectl rollout status deployment/api -n prod
 deployment "api" successfully rolled out
@@ -186,6 +190,8 @@ Cả hai đều có thể đưa vào Pod bằng biến môi trường (`env`, `e
 
 Một hiểu nhầm cực kỳ nguy hiểm về **Secret**: mặc định, Secret trong Kubernetes **chỉ được mã hóa dạng `base64`**, **KHÔNG phải mã hóa bảo mật (encryption)**. Bất kỳ ai đọc được Secret đều giải ngược lại trong một giây:
 
+Cần một cluster nhỏ (kind hoặc minikube). Thay tên secret `db-creds`, namespace `prod` và key `password` bằng secret bạn đã tạo.
+
 ```bash
 $ kubectl get secret db-creds -n prod -o jsonpath='{.data.password}' | base64 -d
 s3cr3t-pass
@@ -205,6 +211,8 @@ Một ứng dụng thực tế thường cần hàng chục file YAML (Deploymen
 - `Chart.lock`: tệp khóa chính xác phiên bản các chart phụ thuộc để build lặp lại giống nhau.
 - `templates/`: chứa các file YAML mẫu có chỗ trống dạng `{{ .Values.replicaCount }}`.
 - **`values.yaml`**: chứa **các giá trị mặc định** điền vào chỗ trống trong `templates/` (số replica, tag image, giới hạn CPU/RAM). Khi triển khai cho từng môi trường, bạn ghi đè bằng cờ `-f` (file riêng) hoặc `--set`.
+
+Cần một cluster nhỏ (kind hoặc minikube) và đã cài `helm`. Thay release `shop-api`, namespace `prod`, thư mục chart `./charts/api` và file `values-prod.yaml` bằng chart của bạn.
 
 ```bash
 $ helm upgrade --install shop-api ./charts/api \
@@ -236,6 +244,8 @@ Service biết phải gửi traffic tới những Pod nào hoàn toàn nhờ **l
 | **`LoadBalancer`** | Tự tạo Load Balancer trên cloud (NLB/CLB) có IP riêng | Mở dịch vụ TCP/UDP hoặc HTTP ra ngoài cluster trên môi trường cloud. |
 | **`ExternalName`** | Không cấp IP ảo; trả về bản ghi **DNS CNAME** | Trỏ tên Service nội bộ tới một tên miền bên ngoài cluster (ví dụ một RDS database). |
 | **Headless (`clusterIP: None`)** | **Không có IP ảo**; DNS trả về **danh sách IP của từng Pod** | Dùng với **StatefulSet** khi client cần kết nối trực tiếp tới từng Pod cụ thể, ví dụ `db-0.db.prod.svc`. |
+
+Cần một cluster nhỏ (kind hoặc minikube). Thay tên service `api` và namespace `prod` bằng service của bạn.
 
 ```bash
 $ kubectl get svc,endpoints api -n prod
@@ -408,6 +418,8 @@ Khi chạy `drain`, ta gần như luôn phải thêm cờ **`--ignore-daemonsets
 
 Để việc `drain` hay nâng cấp cluster (gọi là **voluntary disruption**, gián đoạn có chủ đích) không làm sập toàn bộ dịch vụ cùng lúc, ta khai báo **PodDisruptionBudget (PDB)** (ví dụ `minAvailable: 2` hoặc `maxUnavailable: 1`). Kubernetes sẽ chờ Pod mới chạy ổn trên node khác rồi mới đuổi tiếp Pod tiếp theo. Lưu ý: PDB **không thể** ngăn các sự cố bất ngờ (involuntary disruption) như node mất điện hay container bị `OOMKilled`.
 
+Cần một cluster nhỏ có ít nhất 1 worker node riêng (ví dụ `kind` nhiều node). Thay `node-wk-01` bằng tên worker node của bạn (và chạy `kubectl uncordon` sau khi thử); không nên chạy trên cluster chỉ có 1 node.
+
 ```bash
 $ kubectl drain node-wk-01 --ignore-daemonsets --delete-emptydir-data
 node/node-wk-01 cordoned
@@ -465,6 +477,8 @@ Cả `Role` và `ClusterRole` đều có thể gắn cho người thật lẫn `
 
 Để kiểm tra nhanh một danh tính có quyền làm việc gì đó hay không mà không cần thử thao tác thật, hãy dùng **`kubectl auth can-i`** cùng cờ `--as` (tên đầy đủ của ServiceAccount luôn có định dạng `system:serviceaccount:<namespace>:<tên>`):
 
+Cần một cluster nhỏ (kind hoặc minikube). Thay namespace `prod` và ServiceAccount `app-sa` bằng tên của bạn nếu muốn kiểm tra quyền thực tế.
+
 ```bash
 $ kubectl auth can-i create pods -n prod --as=system:serviceaccount:prod:app-sa
 no
@@ -502,6 +516,8 @@ Giải pháp bắt buộc là bật **IMDSv2** và đặt **`http_put_response_h
 
 ### Ba lệnh tiện ích rất hay dùng khi làm việc hằng ngày
 
+Cần một cluster nhỏ (kind hoặc minikube). Thay `app.yaml`, service `web` và namespace `prod` bằng file manifest, service và namespace của bạn.
+
 ```bash
 # 1. Kiểm thử manifest trên API server (kiểm tra schema, webhook, admission, quota) mà KHÔNG lưu vào cluster
 $ kubectl apply -f app.yaml --dry-run=server
@@ -535,6 +551,8 @@ Hầu hết sự cố trong Kubernetes đều có thể khoanh vùng trong vài 
 | **`Evicted`** | Kubelet chủ động đuổi Pod để cứu node khi node gặp áp lực tài nguyên (`MemoryPressure`, `DiskPressure`, hết `ephemeral-storage`). | `kubectl describe node <node>` (xem mục `Conditions`). |
 | **Kẹt ở `Terminating`** | Đối tượng còn **`metadata.finalizers`** chưa được controller gỡ bỏ, PersistentVolume chưa tháo (detach) xong khỏi node, hoặc node chứa Pod đã mất kết nối. | `kubectl get pod <pod> -o yaml` (kiểm tra `finalizers`) và kiểm tra trạng thái node/volume. |
 | **Pod `Running`, gọi Service bị lỗi / timeout** | Danh sách **Endpoints** của Service bị rỗng do `spec.selector` sai nhãn với Pod, hoặc `readinessProbe` của Pod đang thất bại. | **`kubectl get endpoints <svc>`** (hoặc `kubectl get endpointslices -l kubernetes.io/service-name=<svc>`). |
+
+Cần một cluster nhỏ (kind hoặc minikube). Thay tên pod `api-6c8f9b7d4-k2m9p` và namespace `prod` bằng pod đang gặp sự cố (hoặc đã restart) của bạn.
 
 ```bash
 $ kubectl logs api-6c8f9b7d4-k2m9p -n prod --previous

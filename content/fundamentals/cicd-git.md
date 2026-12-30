@@ -49,20 +49,28 @@ Khác với các hệ thống cũ chỉ lưu phần chênh lệch (diff), Git l�
 - **`HEAD`**: con trỏ cho biết bạn đang đứng ở nhánh nào (thường trỏ tới `ref: refs/heads/main`, hoặc trỏ thẳng vào một commit SHA ở trạng thái *detached HEAD*).
 - **`git reflog`**: nhật ký cục bộ ghi lại **mọi lần `HEAD` di chuyển** (commit, reset, rebase, checkout) trong khoảng 30-90 ngày gần nhất. Nó là "phao cứu sinh" giúp khôi phục các commit tưởng như đã mất sau khi lỡ `reset` hoặc `rebase` sai (nhưng lưu ý: `reflog` **không cứu được** các thay đổi **chưa từng được commit**).
 
+Cách chuẩn bị máy nằm ở đầu [trang Linux](linux.html). Cần cài: `sudo apt install -y git`.
+
 ```bash
+$ mkdir -p ~/lab/git-demo && cd ~/lab/git-demo
+$ git init -q -b main && git config user.name "DevOps Learner" && git config user.email "dev@example.com"
+$ echo "v1" > app.txt && git add app.txt && git commit -q -m "init"
+$ echo "v2" > app.txt && git add app.txt && git commit -q -m "feat: update app"
 $ git cat-file -t HEAD
 commit
-
 $ git cat-file -p HEAD
-tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904
-parent 9a21f3c8e7b10d4a5c6e8f21b3a4d5c6e7f8a9b0
-author DevOps Engineer <dev@example.com> 1765890000 +0700
-committer DevOps Engineer <dev@example.com> 1765890000 +0700
+tree 488921aa03076cfedfb96a3038c11b1f521d1f1e
+parent 578dd314fe748be5e3c8ea0094c239028e5288b2
+author DevOps Learner <dev@example.com> 1798594230 +0000
+committer DevOps Learner <dev@example.com> 1798594230 +0000
 
-feat: add readiness probe to api deployment
+feat: update app
+$ cd ~ && rm -rf ~/lab/git-demo
 ```
 
-Đọc output: commit hiện tại (`HEAD`) liên kết ngược về commit cha `9a21f3c8...` và chụp ảnh thư mục tại `tree 4b825dc6...`. Chỉ cần sửa một ký tự trong commit cha, mã SHA của commit cha đổi, kéo theo mã SHA của mọi commit con phía sau đổi theo. Đây chính là lý do **viết lại lịch sử trên nhánh dùng chung rất nguy hiểm**.
+Mã SHA và dấu thời gian trên máy bạn sẽ khác, nhưng kiểu đối tượng `commit` cùng các dòng `tree`, `parent`, `author`, `committer` và nội dung message sẽ giống nhau.
+
+Đọc output: commit hiện tại (`HEAD`) liên kết ngược về commit cha `578dd314...` và chụp ảnh thư mục tại `tree 488921aa...`. Chỉ cần sửa một ký tự trong commit cha, mã SHA của commit cha đổi, kéo theo mã SHA của mọi commit con phía sau đổi theo. Đây chính là lý do **viết lại lịch sử trên nhánh dùng chung rất nguy hiểm**.
 
 ## 3. Các lệnh và quy trình làm việc Git thiết yếu
 
@@ -88,16 +96,42 @@ feat: add readiness probe to api deployment
 - **`git bisect`**: công cụ tự động chạy **tìm kiếm nhị phân (binary search)** trên lịch sử commit với độ phức tạp **`O(log N)`**. Nếu bộ test từng chạy xanh 200 commit trước nhưng hôm nay bị đỏ, thay vì kiểm tra từng commit (mất 200 lần), `git bisect` chỉ cần tối đa `log2(200) ≈ 8` bước để tìm chính xác thủ phạm. (Phân biệt với `git blame` chỉ xem ai sửa dòng code nào gần nhất).
 
 ```bash
-# Tìm commit gây hỏng test tự động trong 200 commit gần nhất
-$ git bisect start
-$ git bisect bad HEAD              # Commit hiện tại đang lỗi
-$ git bisect good v2.0.0           # Tag cũ chắc chắn chạy đúng
-$ git bisect run pytest tests/     # Git tự checkout và chạy test cho tới khi ra thủ phạm
-a4c91f2e8b... is the first bad commit
-$ git bisect reset                 # Thoát bisect, quay về nhánh cũ
+$ mkdir -p ~/lab/git-bisect && cd ~/lab/git-bisect
+$ git init -q -b main && git config user.name "DevOps Learner" && git config user.email "dev@example.com"
+$ echo "ok" > status.txt && git add status.txt && git commit -q -m "c1: ok" && git tag v2.0.0
+$ echo "ok" >> status.txt && git add status.txt && git commit -q -m "c2: still ok"
+$ echo "fail" > status.txt && git add status.txt && git commit -q -m "c3: break status"
+$ echo "note" >> README.md && git add README.md && git commit -q -m "c4: docs"
+$ echo "more" >> README.md && git add README.md && git commit -q -m "c5: more docs"
+$ git bisect start && git bisect bad HEAD && git bisect good v2.0.0
+status: waiting for both good and bad commits
+status: waiting for good commit(s), bad commit known
+Bisecting: 1 revision left to test after this (roughly 1 step)
+[219d15a2a6ed17b8bd197649ae67617fa83e952b] c3: break status
+$ git bisect run grep -q ok status.txt
+running 'grep' '-q' 'ok' 'status.txt'
+Bisecting: 0 revisions left to test after this (roughly 0 steps)
+[48db6bc08bb972ebd1eb5d1a7d43f9739b5bc4ab] c2: still ok
+running 'grep' '-q' 'ok' 'status.txt'
+219d15a2a6ed17b8bd197649ae67617fa83e952b is the first bad commit
+commit 219d15a2a6ed17b8bd197649ae67617fa83e952b
+Author: DevOps Learner <dev@example.com>
+Date:   Wed Dec 30 01:30:30 2026 +0000
+
+    c3: break status
+
+ status.txt | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+bisect found first bad commit
+$ git bisect reset
+Previous HEAD position was 48db6bc c2: still ok
+Switched to branch 'main'
+$ cd ~ && rm -rf ~/lab/git-bisect
 ```
 
-Đọc output: Git tự động chia đôi khoảng lịch sử, chạy `pytest` ở mỗi điểm giữa, và chỉ ra đúng commit đầu tiên `a4c91f2e8b` làm hỏng test trong vài giây.
+Mã SHA và ngày tháng sẽ khác trên máy bạn, nhưng dòng `is the first bad commit` phải trỏ đúng vào commit `c3: break status`.
+
+Đọc output: Git tự động chia đôi khoảng lịch sử từ `v2.0.0` đến `HEAD`, chạy `grep -q ok status.txt` ở mỗi điểm giữa, và chỉ ra đúng commit đầu tiên `219d15a2...` (`c3: break status`) làm hỏng kiểm tra. Trong dự án thật bạn chỉ cần thay `grep -q ok status.txt` bằng lệnh test như `pytest tests/`.
 
 ### Xử lý sự cố lộ bí mật (Secret) trên Git
 
@@ -164,6 +198,8 @@ Mỗi lần bạn chạy `helm install` hoặc `helm upgrade` cho một release 
 - Chạy **`helm rollback api <revision>`** để quay về bản cũ (Helm sẽ tạo thêm một revision mới với nội dung của bản cũ).
 - **Tránh** chạy `helm uninstall` rồi `install` lại (gây downtime và mất lịch sử), và **tránh** dùng tay `kubectl rollout undo` trên từng Deployment bên trong chart vì sẽ làm trạng thái cluster lệch khỏi lịch sử release của Helm.
 
+**Chỉ đọc, không cần chạy:** cần cụm Kubernetes, công cụ `helm` và release `api` đang chạy trong namespace `prod`.
+
 ```bash
 $ helm history api -n prod
 REVISION  UPDATED                   STATUS      CHART      APP VERSION  DESCRIPTION
@@ -173,6 +209,8 @@ REVISION  UPDATED                   STATUS      CHART      APP VERSION  DESCRIPT
 $ helm rollback api 1 -n prod
 Rollback was a success! Happy Helming!
 ```
+
+Trên máy mới chưa cài Helm hoặc chưa kết nối cluster, lệnh sẽ báo `helm: command not found` hoặc lỗi không kết nối được cluster.
 
 Đọc output: `helm rollback api 1` đưa toàn bộ tài nguyên trong release `api` về đúng trạng thái ở revision `1` và ghi nhận thành revision `3` trong lịch sử.
 

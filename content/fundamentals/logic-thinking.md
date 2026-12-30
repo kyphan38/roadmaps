@@ -290,10 +290,16 @@ n = 6: 0110 & 0101 = 0100 -> False
 2. Nếu ít RAM hoặc làm nhanh trên Linux: sắp xếp, lọc trùng cả hai rồi trộn bằng `comm`.
 
 ```bash
+$ mkdir -p ~/lab/comm-ips && cd ~/lab/comm-ips
+$ printf "10.0.0.1\n10.0.0.2\n10.0.0.3\n10.0.0.2\n" > a
+$ printf "10.0.0.2\n10.0.0.3\n10.0.0.4\n" > b
 $ comm -12 <(sort -u a) <(sort -u b)
 10.0.0.2
 10.0.0.3
+$ cd ~ && rm -r ~/lab/comm-ips
 ```
+
+Output trên máy bạn phải giống hệt hai dòng `10.0.0.2` và `10.0.0.3` theo đúng thứ tự.
 
 Đọc output: `-12` ẩn các dòng chỉ có ở file 1 và chỉ có ở file 2, chỉ in các IP xuất hiện ở cả hai file.
 
@@ -339,7 +345,7 @@ $ comm -12 <(sort -u a) <(sort -u b)
 **Họ có thể hỏi tiếp:** *Làm sao tránh lỗi này lặp lại?* -> Dùng IaC (Terraform/Ansible) và immutable container image với tag cố định.
 **Liên hệ SRE:** Quy trình nền tảng khi xử lý sự cố lệch môi trường (configuration drift).
 
-**Thử ở nhà:** Dùng `diff -u` so sánh 2 file config và chạy thử `comm -12 <(sort -u a) <(sort -u b)` trên hai file IP mẫu ở máy bạn.
+**Thử ở nhà:** Tạo hai file mẫu `a` và `b` trong `~/lab/comm-ips` như mục 4.14, rồi dùng `diff -u a b` và `comm -12 <(sort -u a) <(sort -u b)` để xem sự khác nhau giữa hai lệnh. Xóa `~/lab/comm-ips` khi xong.
 
 ## 5. 15 câu hỏi luyện tập (Practice Questions)
 

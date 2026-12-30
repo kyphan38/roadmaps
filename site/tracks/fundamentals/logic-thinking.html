@@ -309,10 +309,15 @@ n = 6: 0110 &amp; 0101 = 0100 -&gt; False
 <li>Nếu đủ RAM: nạp file nhỏ hơn vào Hash Set, duyệt file kia để tra cứu -&gt; thời gian <code>O(n + m)</code>.</li>
 <li>Nếu ít RAM hoặc làm nhanh trên Linux: sắp xếp, lọc trùng cả hai rồi trộn bằng <code>comm</code>.</li>
 </ol>
-<pre><code class="language-bash">$ comm -12 &lt;(sort -u a) &lt;(sort -u b)
+<pre><code class="language-bash">$ mkdir -p ~/lab/comm-ips &amp;&amp; cd ~/lab/comm-ips
+$ printf &quot;10.0.0.1\n10.0.0.2\n10.0.0.3\n10.0.0.2\n&quot; &gt; a
+$ printf &quot;10.0.0.2\n10.0.0.3\n10.0.0.4\n&quot; &gt; b
+$ comm -12 &lt;(sort -u a) &lt;(sort -u b)
 10.0.0.2
 10.0.0.3
+$ cd ~ &amp;&amp; rm -r ~/lab/comm-ips
 </code></pre>
+<p>Output trên máy bạn phải giống hệt hai dòng <code>10.0.0.2</code> và <code>10.0.0.3</code> theo đúng thứ tự.</p>
 <p>Đọc output: <code>-12</code> ẩn các dòng chỉ có ở file 1 và chỉ có ở file 2, chỉ in các IP xuất hiện ở cả hai file.</p>
 <p><strong>Đáp án:</strong> Hash set của file nhỏ hơn (<code>O(n + m)</code>), hoặc sort và merge bằng <code>comm -12 &lt;(sort -u a) &lt;(sort -u b)</code>.
 <strong>Họ có thể hỏi tiếp:</strong> <em>Nếu file 500 GB vượt RAM một máy?</em> -&gt; Hash partition theo <code>hash(ip) % K</code> ra <code>K</code> bucket rồi tìm giao từng cặp bucket độc lập.
@@ -349,7 +354,7 @@ n = 6: 0110 &amp; 0101 = 0100 -&gt; False
 <p><strong>Đáp án:</strong> Liệt kê các nhóm khác biệt (config, version, network, data, time), thử từng khác biệt một hoặc chặt đôi, rồi xác nhận bản sửa giải thích mọi triệu chứng.
 <strong>Họ có thể hỏi tiếp:</strong> <em>Làm sao tránh lỗi này lặp lại?</em> -&gt; Dùng IaC (Terraform/Ansible) và immutable container image với tag cố định.
 <strong>Liên hệ SRE:</strong> Quy trình nền tảng khi xử lý sự cố lệch môi trường (configuration drift).</p>
-<p><strong>Thử ở nhà:</strong> Dùng <code>diff -u</code> so sánh 2 file config và chạy thử <code>comm -12 &lt;(sort -u a) &lt;(sort -u b)</code> trên hai file IP mẫu ở máy bạn.</p>
+<p><strong>Thử ở nhà:</strong> Tạo hai file mẫu <code>a</code> và <code>b</code> trong <code>~/lab/comm-ips</code> như mục 4.14, rồi dùng <code>diff -u a b</code> và <code>comm -12 &lt;(sort -u a) &lt;(sort -u b)</code> để xem sự khác nhau giữa hai lệnh. Xóa <code>~/lab/comm-ips</code> khi xong.</p>
 <h2 id="5-15-cau-hoi-luyen-tap-practice-questions">5. 15 câu hỏi luyện tập (Practice Questions)</h2>
 <ol>
 <li>64 máy chủ có đúng 1 máy gửi sai dữ liệu. Mỗi lần kiểm tra một nhóm mất 1 phút (trả về lỗi/sạch). Cần ít nhất mấy phút?</li>

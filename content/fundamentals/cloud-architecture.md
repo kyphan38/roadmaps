@@ -51,6 +51,8 @@ Một **AWS Region** là một khu vực địa lý độc lập (ví dụ `ap-s
 
 Kiểm tra các AZ trong Region hiện tại bằng AWS CLI:
 
+**Chỉ đọc, không cần chạy:** cần cài AWS CLI và cấu hình thông tin xác thực của một tài khoản AWS. Trên máy mới sẽ báo không tìm thấy lệnh `aws` (hoặc lỗi thiếu credentials nếu đã cài CLI).
+
 ```bash
 aws ec2 describe-availability-zones \
   --region ap-southeast-1 \
@@ -101,6 +103,8 @@ Trong mỗi VPC, chia 3 lớp subnet trên ít nhất 2 hoặc 3 AZ:
 | **Gateway Endpoint (S3/DynamoDB)** | Chèn trực tiếp route vào Route Table để đi thẳng tới S3/DynamoDB nội bộ AWS. | **Hoàn toàn miễn phí** ($0 giờ chạy, $0/GB), không đi qua NAT Gateway. | **Bắt buộc bật trên mọi VPC** có đọc/ghi S3 hoặc DynamoDB. |
 
 Kiểm tra nhanh danh sách subnet và số IP còn trống bằng AWS CLI:
+
+**Chỉ đọc, không cần chạy:** cần cài AWS CLI, có tài khoản AWS và một VPC ID thật thay cho `vpc-0a1b2c3d4e5f67890`. Trên máy mới sẽ báo không tìm thấy lệnh `aws` (hoặc trả về bảng rỗng/lỗi credentials nếu không có VPC đó).
 
 ```bash
 aws ec2 describe-subnets \
@@ -215,6 +219,8 @@ Khi một yêu cầu API gọi vào AWS, IAM quyết định `Allow` hay `Deny` 
 > **Quy tắc dễ nhớ:** Quyền thực tế là **phần giao (intersection)** của Identity Policy, SCP, Permission Boundary và Session Policy; và **chỉ cần 1 Explicit Deny ở bất kỳ lớp nào là chặn tuyệt đối**. (Ngoại lệ: trong cùng một tài khoản, một Resource-based Policy cho phép trực tiếp có thể đủ để truy cập mà không cần Identity Policy, miễn không bị Explicit Deny hay SCP chặn).
 
 Ví dụ kiểm tra danh tính hiện tại và đóng vai sang tài khoản Production bằng AWS CLI:
+
+**Chỉ đọc, không cần chạy:** cả hai lệnh dưới đây đều cần cài AWS CLI và tài khoản AWS đã cấu hình quyền (lệnh thứ hai cần thêm IAM role `ProdReadOnlyRole` cho phép assume). Trên máy mới sẽ báo không tìm thấy lệnh `aws` (hoặc lỗi thiếu credentials).
 
 ```bash
 aws sts get-caller-identity

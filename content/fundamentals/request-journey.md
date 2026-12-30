@@ -51,30 +51,41 @@ Tiến trình `bash` thức dậy và làm ba bước:
 3. **Nhân bản và thay thế (`fork` và `execve`):** Shell không tự chạy `curl` trong thân xác mình vì khi `curl` thoát, terminal sẽ đóng theo. Nó gọi `clone()` (bản hiện đại của `fork()` trên Linux) tạo tiến trình con bằng kỹ thuật **Copy-on-Write**, rồi con gọi `execve("/usr/bin/curl", ...)` để nạp mã máy của `curl`. Cha (`bash`) gọi `wait4()` ngủ chờ con xong.
 
 ```text
-bash (PID 4120)
-  |-- clone() / fork() ---> child (PID 4891, Copy-on-Write)
-  | wait4(4891)               |-- execve("/usr/bin/curl", ...)
+bash (cha)
+  |-- clone() / fork() ---> child (Copy-on-Write)
+  | wait4(child)              |-- execve("/usr/bin/curl", ...)
   | (ngủ chờ)                 v
-  |                         curl (PID 4891 chạy main)
+  |                         curl (chạy main)
 ```
 
-Quan sát trực tiếp bằng `strace`:
+Cách chuẩn bị máy nằm ở đầu [trang Linux](linux.html).
+
+Quan sát trực tiếp bằng `strace` (thêm `; true` để `bash` phải tạo tiến trình con thay vì tối ưu bằng `execve` trực tiếp):
 
 ```bash
-$ strace -f -e trace=process bash -c 'curl -s -o /dev/null https://example.com'
-clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|SIGCHLD, ...) = 4891
-[pid 4120] wait4(-1,  <unfinished ...>
-[pid 4891] execve("/usr/bin/curl", ["curl", "-s", "-o", "/dev/null", "https://example.com"], ...) = 0
-[pid 4891] exit_group(0) = ?
-[pid 4120] <... wait4 resumed>[{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 4891
+$ strace -f -e trace=clone,execve,wait4 bash -c 'curl -s -o /dev/null https://www.example.com; true'
+execve("/usr/bin/bash", ["bash", "-c", "curl -s -o /dev/null https://www"...], 0xffffdb850948 /* 11 vars */) = 0
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLDstrace: Process 2205 attached
+, child_tidptr=0xffffbdb1e0f0) = 2205
+[pid  2204] wait4(-1,  <unfinished ...>
+[pid  2205] execve("/usr/bin/curl", ["curl", "-s", "-o", "/dev/null", "https://www.example.com"], 0xaaab006545e0 /* 11 vars */) = 0
+strace: Process 2206 attached
+[pid  2206] +++ exited with 0 +++
+[pid  2205] +++ exited with 0 +++
+<... wait4 resumed>[{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 2205
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=2205, si_uid=1001, si_status=0, si_utime=1 /* 0.01 s */, si_stime=1 /* 0.01 s */} ---
+wait4(-1, 0xffffeb409900, WNOHANG, NULL) = -1 ECHILD (No child processes)
++++ exited with 0 +++
 ```
 
-**Đọc output:** `bash` (4120) gọi `clone()` sinh ra PID 4891 rồi chờ ở `wait4()`. PID 4891 gọi `execve()` để biến thành `curl`, chạy xong thì thoát với mã 0 và đánh thức `bash`.
+Số PID, địa chỉ bộ nhớ và `si_uid` trên máy bạn sẽ khác; trình tự `clone()` -> `wait4()` -> `execve("/usr/bin/curl", ...)` -> `wait4 resumed` phải giống hệt.
+
+**Đọc output:** `bash` (2204) gọi `clone()` sinh ra PID 2205 rồi chờ ở `wait4()`. PID 2205 gọi `execve()` để biến thành `curl`, chạy xong thì thoát với mã 0 và đánh thức `bash`.
 
 Xem sâu hơn về tiến trình và Copy-on-Write tại [Operating Systems](operating-systems.html) và [Linux](linux.html).
 
 - **Nếu chỗ này hỏng:** Thiếu `/usr/bin` trong `$PATH` gây `command not found` (exit code 127). Chạm trần `ulimit -u` hoặc `pids.max` làm `clone()` trả `EAGAIN` (`Resource temporarily unavailable`).
-- **Thử ở nhà:** Chạy `strace -f -e trace=clone,execve,wait4 bash -c '/usr/bin/true'` để thấy đúng cặp `clone` và `execve` trên máy bạn.
+- **Thử ở nhà:** Chạy `strace -f -e trace=clone,execve,wait4 bash -c '/usr/bin/true; /usr/bin/true'` để thấy đúng cặp `clone` và `execve` trên máy bạn.
 
 ---
 
@@ -95,27 +106,33 @@ Xem thư viện động và các syscall mạng đầu tiên của `curl`:
 
 ```bash
 $ ldd $(which curl) | head -n 5
-	libcurl.so.4 => /lib/x86_64-linux-gnu/libcurl.so.4
-	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1
-	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6
-	libssl.so.3 => /lib/x86_64-linux-gnu/libssl.so.3
-	libcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3
+	linux-vdso.so.1 (0x0000ffff8953f000)
+	libcurl.so.4 => /lib/aarch64-linux-gnu/libcurl.so.4 (0x0000ffff893e0000)
+	libz.so.1 => /lib/aarch64-linux-gnu/libz.so.1 (0x0000ffff893a0000)
+	libc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff891e0000)
+	/lib/ld-linux-aarch64.so.1 (0x0000ffff89502000)
 
-$ strace -f -e trace=network curl -s -o /dev/null https://example.com
-socket(AF_INET, SOCK_DGRAM|SOCK_NONBLOCK, IPPROTO_IP) = 4
-connect(4, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.53")}, 16) = 0
-sendto(4, "...\x07example\x03com\x00...", 29, MSG_NOSIGNAL, NULL, 0) = 29
-recvfrom(4, "...", 2048, 0, ...) = 45
+$ strace -f -e trace=socket,connect,sendto,sendmmsg,recvfrom curl -s -o /dev/null https://www.example.com 2>&1 | grep -v nscd
+...
+[pid  2173] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 7
+[pid  2173] connect(7, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("192.168.65.7")}, 16) = 0
+[pid  2173] sendmmsg(7, [{msg_hdr={msg_name=NULL, msg_namelen=0, msg_iov=[{iov_base="\26\206\1\0\0\1\0\0\0\0\0\0\3www\7example\3com\0\0\1\0"..., iov_len=33}], msg_iovlen=1, msg_controllen=0, msg_flags=0}, msg_len=33}, {msg_hdr={msg_name=NULL, msg_namelen=0, msg_iov=[{iov_base="\31\207\1\0\0\1\0\0\0\0\0\0\3www\7example\3com\0\0\34\0"..., iov_len=33}], msg_iovlen=1, msg_controllen=0, msg_flags=0}, msg_len=33}], 2, MSG_NOSIGNAL) = 2
+[pid  2173] recvfrom(7, "\31\207\201\200\0\1\0\2\0\0\0\0\3www\7example\3com\0\0\34\0"..., 2048, 0, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("192.168.65.7")}, [28 => 16]) = 119
+[pid  2173] recvfrom(7, "\26\206\201\200\0\1\0\2\0\0\0\0\3www\7example\3com\0\0\1\0"..., 65536, 0, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("192.168.65.7")}, [28 => 16]) = 95
+...
 socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) = 5
-connect(5, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("93.184.215.14")}, 16) = -1 EINPROGRESS
+connect(5, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("172.66.147.243")}, 16) = -1 EINPROGRESS (Operation now in progress)
+...
 ```
 
-**Đọc output:** `curl` mở UDP socket (fd 4) tới `127.0.0.53:53` hỏi DNS, sau đó mở TCP socket (fd 5) nối tới `93.184.215.14:443`. Mã `-1 EINPROGRESS` là bình thường với socket non-blocking: quá trình bắt tay TCP đang chạy ngầm.
+Đường dẫn thư viện (`aarch64-linux-gnu` hay `x86_64-linux-gnu`), số fd, PID, IP DNS (trên Ubuntu thường là `127.0.0.53`) và IP đích trên máy bạn sẽ khác; vẫn phải thấy `libcurl.so.4`, `libc.so.6`, truy vấn DNS cổng `53` và `connect` TCP cổng `443` trả `-1 EINPROGRESS`.
+
+**Đọc output:** Luồng phụ của `curl` mở UDP socket (fd 7) tới `192.168.65.7:53` hỏi DNS (`A` và `AAAA` qua `sendmmsg`), sau đó tiến trình chính mở TCP socket (fd 5) nối tới `172.66.147.243:443`. Mã `-1 EINPROGRESS` là bình thường với socket non-blocking: quá trình bắt tay TCP đang chạy ngầm.
 
 Đọc thêm về chi phí syscall và thanh ghi tại [Operating Systems](operating-systems.html) và [Computer Architecture](computer-architecture.html).
 
 - **Nếu chỗ này hỏng:** Copy file binary biên dịch với `glibc` sang container Alpine dùng `musl` sẽ báo `error while loading shared libraries` hoặc `No such file or directory`.
-- **Thử ở nhà:** Chạy `strace -c curl -s -o /dev/null https://example.com` để xem tổng số syscall và syscall nào tốn thời gian nhất.
+- **Thử ở nhà:** Chạy `strace -c curl -s -o /dev/null https://www.example.com` để xem tổng số syscall và syscall nào tốn thời gian nhất.
 
 ---
 
@@ -134,8 +151,8 @@ Mạng định tuyến bằng địa chỉ IP, không dùng tên miền. Hàm `g
 curl -> /etc/hosts (miss) -> 127.0.0.53 (miss) -> Recursive (8.8.8.8)
                                                       |-- 1. Root (.) -> NS .com
                                                       |-- 2. TLD (.com) -> NS example.com
-                                                      |-- 3. Auth -> A: 93.184.215.14 (TTL 3600)
-curl <----------- IP 93.184.215.14 <------------------+ (lưu cache)
+                                                      |-- 3. Auth -> A: 172.66.147.243
+curl <----------- IP 172.66.147.243 <-----------------+ (lưu cache)
 ```
 
 Trình duyệt và `curl` hiện đại chạy thuật toán **Happy Eyeballs** (hỏi cả `AAAA` và `A`, ưu tiên IPv6 nhưng chuyển sang IPv4 nhanh nếu IPv6 chậm).
@@ -143,18 +160,23 @@ Trình duyệt và `curl` hiện đại chạy thuật toán **Happy Eyeballs** 
 Kiểm tra bằng `dig`:
 
 ```bash
-$ dig +noall +answer +stats example.com A
-example.com.		3599	IN	A	93.184.215.14
-;; Query time: 18 msec
-;; SERVER: 127.0.0.53#53(127.0.0.53) (UDP)
+$ dig +noall +answer +stats www.example.com A
+www.example.com.	17	IN	A	172.66.147.243
+www.example.com.	17	IN	A	104.20.23.154
+;; Query time: 4 msec
+;; SERVER: 192.168.65.7#53(192.168.65.7) (UDP)
+;; WHEN: Wed Dec 30 01:21:37 UTC 2026
+;; MSG SIZE  rcvd: 95
 ```
 
-**Đọc output:** Bản ghi `A` là `93.184.215.14`, TTL còn `3599` giây, thời gian hỏi `18 msec` qua `127.0.0.53:53`.
+Địa chỉ IP, TTL, thời gian hỏi và dòng `SERVER` (trên Ubuntu thường là `127.0.0.53`) trên máy bạn sẽ khác; phải thấy các bản ghi `IN A`.
+
+**Đọc output:** Tên miền trả về hai bản ghi `A` (`172.66.147.243` và `104.20.23.154`), TTL còn `17` giây, thời gian hỏi `4 msec` qua resolver `192.168.65.7:53`.
 
 Xem thêm chuỗi `dig +trace` và bẫy TTL khi cutover tại [Networking Internals](networking-internals.html) và [Networking](networking.html).
 
 - **Nếu chỗ này hỏng:** Tên miền không tồn tại trả ngay `NXDOMAIN` (`Could not resolve host`). DNS server chết hoặc bị chặn cổng 53 sẽ làm lệnh treo 5 giây mỗi lần thử rồi mới báo lỗi. Trong Kubernetes, `ndots:5` dễ làm bùng nổ số lượng truy vấn DNS.
-- **Thử ở nhà:** Chạy `dig +trace example.com` để xem đủ 3 chặng Root, TLD, Authoritative; sau đó chạy `dig example.com` hai lần liên tiếp để thấy số TTL giảm dần.
+- **Thử ở nhà:** Chạy `dig +trace www.example.com` để xem đủ 3 chặng Root, TLD, Authoritative; sau đó chạy `dig www.example.com` hai lần liên tiếp để thấy số TTL giảm dần.
 
 ---
 
@@ -167,7 +189,7 @@ Có IP đích, `curl` gọi `socket()` và `connect()` tới cổng `443`. Kerne
 3. **ACK:** Máy bạn gửi `ACK` với `ack = y + 1` (trạng thái `ESTABLISHED`). Syscall `connect()` hoàn tất.
 
 ```text
-Client (192.168.1.42:54322)           Server (93.184.215.14:443)
+Client (192.168.1.42:54322)           Server (172.66.147.243:443)
   |--- SYN (seq=x, MSS=1460) ----------->|  [SYN_SENT -> SYN_RECV]
   |<-- SYN-ACK (seq=y, ack=x+1) ---------|  (1 RTT trôi qua)
   |--- ACK (seq=x+1, ack=y+1) ---------->|  [ESTABLISHED]
@@ -175,21 +197,31 @@ Client (192.168.1.42:54322)           Server (93.184.215.14:443)
 
 Bắt tay 3 bước tốn trọn **1 RTT** (Round-Trip Time) trước khi byte TLS đầu tiên rời đi.
 
-Quan sát socket đang mở bằng `ss`:
+Mở một kết nối TCP sống ngay trên máy bằng `nc` rồi quan sát socket bằng `ss`:
 
 ```bash
-$ ss -tnpi dst 93.184.215.14
-State  Recv-Q Send-Q Local Address:Port   Peer Address:Port   Process
-ESTAB  0      0      192.168.1.42:54322   93.184.215.14:443   users:(("curl",pid=4891,fd=5))
-	 cubic rto:224 rtt:23.4/2.1 mss:1440 cwnd:10
+$ nc -l 127.0.0.1 8000 >/dev/null &
+$ SRV=$!
+$ sleep 0.3
+$ sleep 2 | nc 127.0.0.1 8000 &
+$ CLI=$!
+$ sleep 0.3
+$ ss -tnpi dst 127.0.0.1 and dport = 8000
+State Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
+ESTAB 0      0          127.0.0.1:57712    127.0.0.1:8000 users:(("nc",pid=2350,fd=3))
+	 cubic wscale:7,7 rto:200 rtt:0.082/0.041 mss:32741 pmtu:65535 rcvmss:536 advmss:65483 cwnd:10 bytes_acked:1 segs_out:2 segs_in:1 send 31942439024bps lastsnd:304 lastrcv:304 lastack:304 pacing_rate 63884878048bps delivered:1 app_limited rcv_space:65495 rcv_ssthresh:65495 minrtt:0.082 snd_wnd:65483
+$ kill $CLI $SRV 2>/dev/null || true
+$ wait $CLI $SRV 2>/dev/null || true
 ```
 
-**Đọc output:** Kết nối `ESTAB` thuộc `curl` (PID 4891, fd 5), dùng kiểm soát tắc nghẽn `cubic`, `rtt:23.4 ms`, kích thước gói tối đa `mss:1440` byte, cửa sổ tắc nghẽn `cwnd:10`.
+Cổng nguồn, PID, fd và `rtt` trên máy bạn sẽ khác; cột `State` phải là `ESTAB` và có các thông số `cubic`, `mss`, `cwnd`. (Trên loopback nên `mss:32741` rất lớn; kết nối Internet qua Ethernet/Wi-Fi thường có `mss:1440` hoặc `1460`.) Nếu muốn xem cột `Process` của tiến trình người dùng khác, thêm `sudo` trước `ss`.
+
+**Đọc output:** Kết nối `ESTAB` thuộc `nc` (PID 2350, fd 3), dùng kiểm soát tắc nghẽn `cubic`, `rtt:0.082 ms`, `mss:32741` byte, cửa sổ tắc nghẽn `cwnd:10`.
 
 Xem chi tiết `seq`/`ack`, `TIME_WAIT`, SYN Cookies và Cubic/BBR tại [Networking Internals](networking-internals.html) và [Linux Networking](linux-networking.html).
 
 - **Nếu chỗ này hỏng:** Cổng 443 không ai lắng nghe -> máy chủ gửi `RST` -> `Connection refused`. Tường lửa âm thầm vứt gói `SYN` (DROP) -> kernel thử lại theo chu kỳ mũ rồi báo `Connection timed out`.
-- **Thử ở nhà:** Mở 2 cửa sổ: cửa sổ 1 chạy `sudo tcpdump -i any -nn 'host example.com and port 443'`, cửa sổ 2 chạy `curl -s -o /dev/null https://example.com`. Bạn sẽ thấy 3 gói đầu có cờ `[S]`, `[S.]`, `[.]`.
+- **Thử ở nhà:** Mở 2 cửa sổ: cửa sổ 1 chạy `sudo tcpdump -i any -nn 'host www.example.com and port 443'`, cửa sổ 2 chạy `curl -s -o /dev/null https://www.example.com`. Bạn sẽ thấy 3 gói đầu có cờ `[S]`, `[S.]`, `[.]`.
 
 ---
 
@@ -197,30 +229,33 @@ Xem chi tiết `seq`/`ack`, `TIME_WAIT`, SYN Cookies và Cubic/BBR tại [Networ
 
 Gói `SYN` đang nằm trong RAM kernel (cấu trúc `sk_buff`). Để đẩy nó ra dây, kernel làm ba việc:
 
-1. **Tra bảng định tuyến (Routing Table):** Tìm tuyến khớp tiền tố dài nhất (**Longest Prefix Match**). Vì `93.184.215.14` không nằm trong `192.168.1.0/24`, gói tin đi theo `default via 192.168.1.1 dev wlan0`.
-2. **Tìm địa chỉ MAC bằng ARP:** Ở Layer 2, card mạng chỉ hiểu địa chỉ vật lý **MAC**. Kernel tra **ARP cache** lấy MAC của gateway `192.168.1.1`. Nếu chưa có, nó phát broadcast ARP hỏi toàn mạng nội bộ và lưu câu trả lời.
-3. **Đóng gói (Encapsulation) và truyền qua NIC:** Kernel bọc TCP trong IP (IP đích vẫn là `93.184.215.14`) rồi bọc trong khung Ethernet/Wi-Fi (MAC đích là của router `192.168.1.1`). Driver đặt gói vào hàng đợi truyền (**TX ring buffer**), báo card mạng (**NIC**) tự kéo dữ liệu qua **DMA** và phát sóng Wi-Fi hoặc xung điện.
+1. **Tra bảng định tuyến (Routing Table):** Tìm tuyến khớp tiền tố dài nhất (**Longest Prefix Match**). Vì IP đích công cộng không nằm trong mạng nội bộ, gói tin đi theo tuyến mặc định (trên laptop Ubuntu thường là `default via 192.168.1.1 dev wlp...` hoặc `enp...`).
+2. **Tìm địa chỉ MAC bằng ARP:** Ở Layer 2, card mạng chỉ hiểu địa chỉ vật lý **MAC**. Kernel tra **ARP cache** lấy MAC của gateway. Nếu chưa có, nó phát broadcast ARP hỏi toàn mạng nội bộ và lưu câu trả lời.
+3. **Đóng gói (Encapsulation) và truyền qua NIC:** Kernel bọc TCP trong IP (IP đích vẫn là IP máy chủ) rồi bọc trong khung Ethernet/Wi-Fi (MAC đích là của router). Driver đặt gói vào hàng đợi truyền (**TX ring buffer**), báo card mạng (**NIC**) tự kéo dữ liệu qua **DMA** và phát sóng Wi-Fi hoặc xung điện.
 
 ```text
 +-----------------------------------------------------------------+
 | L2 Header        | L3 IP Header          | L4 TCP   | Payload   |
 | Dst MAC: router  | Src: 192.168.1.42     | 54322 -> | (SYN)     |
-| Src MAC: laptop  | Dst: 93.184.215.14    | 443      |           |
+| Src MAC: laptop  | Dst: 172.66.147.243   | 443      |           |
 +-----------------------------------------------------------------+
       |  (TX Ring Buffer -> DMA -> NIC -> Wi-Fi / Ethernet)
 ```
 
-Kiểm tra bảng định tuyến và bảng ARP:
+Kiểm tra bảng định tuyến và bảng ARP (tự lấy gateway mặc định thay vì gõ cứng IP):
 
 ```bash
-$ ip route get 93.184.215.14
-93.184.215.14 via 192.168.1.1 dev wlan0 src 192.168.1.42
-
-$ ip neigh show 192.168.1.1
-192.168.1.1 dev wlan0 lladdr a4:2b:8c:11:22:33 REACHABLE
+$ GW=$(ip route show default | awk '{print $3; exit}')
+$ ip route get 1.1.1.1
+1.1.1.1 via 172.17.0.1 dev eth0 src 172.17.0.11 uid 1001 
+    cache 
+$ ip neigh show "$GW"
+172.17.0.1 dev eth0 lladdr 96:b3:69:28:a2:0d REACHABLE 
 ```
 
-**Đọc output:** Gói đi qua gateway `192.168.1.1` trên `wlan0`, và địa chỉ MAC của router là `a4:2b:8c:11:22:33` (trạng thái `REACHABLE`).
+IP gateway, tên card mạng, IP nguồn, `uid` và địa chỉ MAC trên máy bạn sẽ khác (trên laptop Ubuntu thường là `enp...` hoặc `wlp...` cùng gateway như `192.168.1.1`, còn output mẫu hiện `eth0` và `172.17.0.1`); vẫn phải thấy `via ... dev ...` và dòng `lladdr` kèm trạng thái `REACHABLE` (hoặc `DELAY`/`STALE`).
+
+**Đọc output:** Gói tới `1.1.1.1` đi qua gateway `172.17.0.1` trên `eth0`, và địa chỉ MAC của gateway là `96:b3:69:28:a2:0d` (trạng thái `REACHABLE`).
 
 Đọc thêm về `sk_buff`, RX/TX ring, NAPI và SoftIRQ tại [Linux Networking](linux-networking.html).
 
@@ -240,16 +275,20 @@ Router nhà bạn nhận khung Wi-Fi, bóc vỏ Layer 2 và thấy IP nguồn `1
 ```text
 Laptop                  Home Router (conntrack)            Internet
 192.168.1.42:54322 ---> 192.168.1.42:54322 <->        ---> 203.113.45.88:61204
-                        203.113.45.88:61204                (tới 93.184.215.14:443)
+                        203.113.45.88:61204                (tới 172.66.147.243:443)
 ```
 
 Xem bảng conntrack trên một máy Linux làm NAT:
+
+**Chỉ đọc, không cần chạy:** cần gói `conntrack` và một máy Linux đang làm NAT router để thấy hai cặp IP khác nhau (IP riêng và IP công cộng); máy thường không dịch địa chỉ cho thiết bị khác.
 
 ```bash
 $ sudo conntrack -L -p tcp --dport 443 | head -n 1
 tcp  6 431995 ESTABLISHED src=192.168.1.42 dst=93.184.215.14 sport=54322 dport=443 \
      src=93.184.215.14 dst=203.113.45.88 sport=443 dport=61204 [ASSURED]
 ```
+
+Nếu cài `conntrack` và chạy trên máy thường, bạn chỉ thấy kết nối không NAT (hai chiều dùng cùng IP máy bạn) hoặc không có dòng nào nếu chưa mở kết nối cổng 443.
 
 **Đọc output:** Một dòng ghi cả chiều đi (`192.168.1.42:54322`) và chiều về kỳ vọng (`203.113.45.88:61204`). Số `431995` là thời gian sống còn lại (giây) của kết nối `ESTABLISHED`.
 
@@ -262,7 +301,7 @@ tcp  6 431995 ESTABLISHED src=192.168.1.42 dst=93.184.215.14 sport=54322 dport=4
 
 ## 8. Trạm 7: Hành trình trên Internet (ISP, BGP, Anycast và CDN Edge)
 
-Gói tin qua cáp quang tới nhà mạng (**ISP**). Internet gồm hàng chục nghìn mạng độc lập gọi là **Autonomous System (AS)** kết nối với nhau. Giao thức **BGP** (Border Gateway Protocol) giúp các AS quảng bá dải IP để router chọn đường đi tới `93.184.215.14`. Qua mỗi chặng (**hop**), router giảm **IP TTL** đi 1 (chống vòng lặp vô tận) và thay lớp vỏ Layer 2 mới.
+Gói tin qua cáp quang tới nhà mạng (**ISP**). Internet gồm hàng chục nghìn mạng độc lập gọi là **Autonomous System (AS)** kết nối với nhau. Giao thức **BGP** (Border Gateway Protocol) giúp các AS quảng bá dải IP để router chọn đường đi tới `172.66.147.243`. Qua mỗi chặng (**hop**), router giảm **IP TTL** đi 1 (chống vòng lặp vô tận) và thay lớp vỏ Layer 2 mới.
 
 Các dịch vụ lớn dùng **Anycast**: cùng một IP công cộng được quảng bá qua BGP từ hàng trăm trung tâm dữ liệu toàn cầu. Router của ISP tự đưa bạn tới **CDN Edge** gần nhất (ví dụ Việt Nam hoặc Singapore, mất 5-35 ms) thay vì bay sang Mỹ (180-250 ms).
 
@@ -272,17 +311,19 @@ Các dịch vụ lớn dùng **Anycast**: cùng một IP công cộng được q
 
 Xem các chặng thực tế bằng `mtr`:
 
+Cần cài: `sudo apt install -y mtr-tiny`.
+
 ```bash
-$ mtr -r -c 3 -n example.com
-HOST: laptop                      Loss%   Snt   Last   Avg  Best  Wrst StDev
-  1.|-- 192.168.1.1                0.0%     3    1.2   1.3   1.1   1.6   0.2
-  2.|-- 100.64.0.1                 0.0%     3    3.8   4.1   3.7   4.7   0.5
-  3.|-- 113.160.12.5               0.0%     3    6.4   6.2   5.9   6.4   0.2
-  4.|-- 203.162.10.22              0.0%     3   21.5  22.1  21.5  23.0   0.8
-  5.|-- 93.184.215.14              0.0%     3   23.1  23.4  22.9  24.1   0.6
+$ mtr -r -c 3 -n www.example.com
+Start: 2026-12-30T01:23:31+0000
+HOST: lab                         Loss%   Snt   Last   Avg  Best  Wrst StDev
+  1.|-- 172.17.0.1                 0.0%     3    0.1   0.2   0.1   0.2   0.1
+  2.|-- 172.66.147.243             0.0%     3   36.7  36.2  35.4  36.7   0.7
 ```
 
-**Đọc output:** Gói tin qua 5 chặng: router nhà (1.3 ms), CGNAT nhà mạng (4.1 ms), mạng trục và tuyến quốc tế tới Singapore (22.1 ms), chạm đích ở 23.4 ms với 0% mất gói.
+Tên máy (`HOST`), số chặng, địa chỉ IP và độ trễ trên máy bạn sẽ khác (trên mạng gia đình/văn phòng bạn sẽ thấy router nhà như `192.168.1.1` và nhiều chặng ISP trước khi tới đích, còn output mẫu chỉ hiện 2 chặng qua `172.17.0.1`); cột `Loss%` bình thường nên là `0.0%`.
+
+**Đọc output:** Ở output mẫu này, gói đi qua gateway `172.17.0.1` (`0.2 ms`) và chạm đích `172.66.147.243` ở `36.2 ms` với `0.0%` mất gói.
 
 Xem thêm BGP, Anycast và đọc `traceroute` tại [Networking Internals](networking-internals.html) và [Cloud Architecture](cloud-architecture.html).
 
@@ -309,16 +350,17 @@ Client (curl)                             Server (example.com:443)
 Kiểm tra TLS và chứng chỉ bằng `openssl s_client`:
 
 ```bash
-$ openssl s_client -connect example.com:443 -servername example.com -alpn h2 </dev/null 2>/dev/null | grep -E 'Protocol|Cipher|ALPN|Verify|subject=|issuer='
-subject=CN = *.example.com
-issuer=C = US, O = DigiCert Inc, CN = DigiCert Global G2 TLS RSA SHA256 2020 CA1
-    Protocol  : TLSv1.3
-    Cipher    : TLS_AES_256_GCM_SHA384
-    ALPN protocol: h2
-    Verify return code: 0 (ok)
+$ openssl s_client -connect www.example.com:443 -servername www.example.com -alpn h2 </dev/null 2>/dev/null | grep -E 'Protocol|Cipher|ALPN|Verify|subject=|issuer='
+subject=CN = example.com
+issuer=C = US, O = SSL Corporation, CN = Cloudflare TLS Issuing ECC CA 3
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+ALPN protocol: h2
+Verify return code: 0 (ok)
 ```
 
-**Đọc output:** Kết nối dùng `TLSv1.3`, mã `TLS_AES_256_GCM_SHA384`, chọn `h2` (HTTP/2), chứng chỉ cấp bởi DigiCert và `Verify return code: 0 (ok)`.
+Nhà phát hành chứng chỉ (`issuer`) và bộ mã (`Cipher`) có thể đổi khi gia hạn chứng chỉ; phải thấy `TLSv1.3`, `ALPN protocol: h2` và `Verify return code: 0 (ok)`.
+
+**Đọc output:** Kết nối dùng `TLSv1.3`, mã `TLS_AES_256_GCM_SHA384`, chọn `h2` (HTTP/2), chứng chỉ do Cloudflare TLS Issuing ECC CA 3 cấp cho `example.com` và `Verify return code: 0 (ok)`.
 
 Xem chi tiết về mã hóa, PFS và mTLS tại [Security](security.html) và [Networking Internals](networking-internals.html).
 
@@ -344,24 +386,38 @@ Nhờ ALPN ở Trạm 8, hai bên dùng **HTTP/2**. Khác với HTTP/1.1 gửi c
 Xem bằng `curl -v`:
 
 ```bash
-$ curl -v -o /dev/null https://example.com 2>&1 | grep -E '^\* (Connected|SSL|ALPN)|^[><] '
-* Connected to example.com (93.184.215.14) port 443
+$ curl -v -o /dev/null https://www.example.com 2>&1 | grep -E '^\* (Connected|SSL|ALPN)|^[><] '
+* Connected to www.example.com (172.66.147.243) port 443
 * ALPN: curl offers h2,http/1.1
-* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384
+* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / X25519 / id-ecPublicKey
 * ALPN: server accepted h2
 > GET / HTTP/2
-> Host: example.com
-< HTTP/2 200
-< content-type: text/html; charset=UTF-8
-< content-length: 1256
+> Host: www.example.com
+> User-Agent: curl/8.5.0
+> Accept: */*
+> 
+< HTTP/2 200 
+< date: Wed, 30 Dec 2026 01:21:37 GMT
+< content-type: text/html; charset=utf-8
+< server: cloudflare
+< last-modified: Thu, 24 Dec 2026 19:13:32 GMT
+< allow: GET, HEAD
+< accept-ranges: bytes
+< age: 1832
+< cf-cache-status: HIT
+< cf-ray: a71d3a908edff910-SIN
+< alt-svc: h3=":443"; ma=86400
+< 
 ```
 
-**Đọc output:** Hai bên đàm phán `h2`, gửi `GET / HTTP/2` và nhận về `200` với `1256` byte HTML.
+Địa chỉ IP, phiên bản `curl`, `date`, `age` và `cf-ray` trên máy bạn sẽ khác; phải thấy `ALPN: server accepted h2`, `GET / HTTP/2` và `< HTTP/2 200`.
+
+**Đọc output:** Hai bên đàm phán `h2`, gửi `GET / HTTP/2` và nhận về `200` với `content-type: text/html; charset=utf-8` từ `cloudflare`.
 
 So sánh sâu HTTP/1.1, HTTP/2 và HTTP/3 (QUIC/UDP) có ở [Networking Internals](networking-internals.html) và [Networking](networking.html).
 
 - **Nếu chỗ này hỏng:** Sai đường dẫn trả `404`. Proxy không nối được backend trả `502 Bad Gateway`; backend chậm quá hạn trả `504 Gateway Timeout`.
-- **Thử ở nhà:** Chạy `curl -I --http2 https://example.com` rồi so với `curl -I --http1.1 https://example.com` để thấy dòng trạng thái đổi phiên bản.
+- **Thử ở nhà:** Chạy `curl -I --http2 https://www.example.com` rồi so với `curl -I --http1.1 https://www.example.com` để thấy dòng trạng thái đổi phiên bản.
 
 ---
 
@@ -383,6 +439,8 @@ Internet -> [Cloud LB] -> [Ingress Pod] -> [Service DNAT (iptables/IPVS/eBPF)]
 
 Truy vết trên Kubernetes:
 
+**Chỉ đọc, không cần chạy:** cần cụm Kubernetes đang chạy ứng dụng `web` với Ingress, Service và EndpointSlice.
+
 ```bash
 $ kubectl get ingress,svc,endpointslices -l app=web -o wide
 NAME                          CLASS  HOSTS        ADDRESS       PORTS    AGE
@@ -394,6 +452,8 @@ service/web ClusterIP  10.96.10.25  <none>       80/TCP   12d
 NAME                                    ADDRESSTYPE  PORTS  ENDPOINTS
 endpointslice.discovery.k8s.io/web-x9k2 IPv4         8080   10.244.1.8,10.244.2.15,10.244.3.9
 ```
+
+Trên máy mới chưa cài `kubectl` hoặc chưa trỏ tới cluster, lệnh sẽ báo `command not found` hoặc lỗi không kết nối được API server.
 
 **Đọc output:** Ingress đón `example.com` trỏ vào ClusterIP `10.96.10.25:80`, phân tải tới 3 Pod ở cổng `8080`.
 
@@ -427,6 +487,8 @@ epoll_wait() -> App -> [Redis Hash Table, O(1)] -- Hit -> Trả ngay
 
 Xem kế hoạch thực thi và trúng bộ đệm trong PostgreSQL:
 
+**Chỉ đọc, không cần chạy:** cần cơ sở dữ liệu PostgreSQL đã có bảng `pages` và chỉ mục `idx_pages_slug`.
+
 ```sql
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT title, body FROM pages WHERE slug = '/';
@@ -439,12 +501,14 @@ Index Scan using idx_pages_slug on pages (actual time=0.041..0.043 rows=1 loops=
 Execution Time: 0.068 ms
 ```
 
+Máy mới chưa cài PostgreSQL hoặc chưa có dữ liệu bảng `pages` nên không chạy trực tiếp được truy vấn này.
+
 **Đọc output:** Dùng `Index Scan`, đọc đúng `4` trang và cả 4 đều trúng RAM (`shared hit=4`), hoàn tất trong `0.068 ms`.
 
 Đọc sâu hơn tại [Operating Systems](operating-systems.html), [Data Structures](data-structures.html), [Databases & Storage](databases-storage.html) và [Computer Architecture](computer-architecture.html).
 
 - **Nếu chỗ này hỏng:** Thiếu index gây `Seq Scan` đẩy CPU DB lên 100%. Cạn connection pool làm treo dây chuyền. Pod ngốn quá `memory.limit` bị **OOM Killer** giết với exit code **137** (`SIGKILL`).
-- **Thử ở nhà:** Chạy `python3 -m http.server 8000`, ở cửa sổ khác chạy `strace -e trace=accept4,read,write -p <PID>` rồi gọi `curl http://localhost:8000` để thấy tiến trình thức dậy xử lý request.
+- **Thử ở nhà:** Chạy `python3 -m http.server 8000`, ở cửa sổ khác chạy `sudo strace -e trace=accept4,read,write -p <PID>` rồi gọi `curl http://localhost:8000` để thấy tiến trình thức dậy xử lý request.
 
 ---
 
@@ -463,21 +527,23 @@ tcp_connect:   %{time_connect}s\n\
 tls_handshake: %{time_appconnect}s\n\
 ttfb_start:    %{time_starttransfer}s\n\
 total_time:    %{time_total}s\n" \
-https://example.com
-dns_lookup:    0.018420s
-tcp_connect:   0.041910s
-tls_handshake: 0.068350s
-ttfb_start:    0.095120s
-total_time:    0.096400s
+https://www.example.com
+dns_lookup:    0.011503s
+tcp_connect:   0.049365s
+tls_handshake: 0.096427s
+ttfb_start:    0.140289s
+total_time:    0.140352s
 ```
+
+Các con số thời gian trên máy bạn sẽ khác tùy mạng và khoảng cách tới server; 5 mốc từ trên xuống dưới phải luôn tăng dần (cộng dồn từ `t = 0`).
 
 **Đọc output:** Các mốc đều cộng dồn từ `t = 0`:
 
-- DNS: `18.4 ms`.
-- TCP handshake: `41.9 - 18.4 = 23.5 ms` (1 RTT).
-- TLS 1.3: `68.3 - 41.9 = 26.4 ms` (1 RTT + vài ms CPU).
-- Backend + mạng chiều về (TTFB): `95.1 - 68.3 = 26.8 ms`.
-- Tải nốt body: `1.3 ms`. Tổng cộng `96.4 ms`.
+- DNS: `11.5 ms`.
+- TCP handshake: `49.4 - 11.5 = 37.9 ms` (1 RTT).
+- TLS 1.3: `96.4 - 49.4 = 47.0 ms` (1 RTT + vài ms CPU).
+- Backend + mạng chiều về (TTFB): `140.3 - 96.4 = 43.9 ms`.
+- Tải nốt body: `0.1 ms`. Tổng cộng `140.4 ms`.
 
 - **Nếu chỗ này hỏng:** `dns_lookup` cao -> lỗi DNS. `tcp_connect - dns_lookup` cao -> RTT lớn hoặc mất gói. `ttfb_start - tls_handshake` cao -> ứng dụng hoặc database phía sau chậm.
 - **Thử ở nhà:** Chạy lệnh `curl -w` trên với 1 trang trong nước và 1 trang đặt ở châu Âu/Mỹ để thấy chênh lệch RTT cáp quang.

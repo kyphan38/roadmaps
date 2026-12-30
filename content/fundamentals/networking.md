@@ -80,17 +80,21 @@ Khi một máy mới kết nối vào mạng:
 3. Nếu đích **cùng subnet**, máy dùng **ARP** (Address Resolution Protocol) hỏi toàn mạng cục bộ: "Ai giữ IP `10.0.1.20`?" để lấy **địa chỉ MAC** của đích rồi gửi thẳng.
 4. Nếu đích **khác subnet**, máy gửi gói tới **default gateway** (router), và dùng ARP để tìm MAC của gateway đó.
 
+Cách chuẩn bị máy nằm ở đầu [trang Linux](linux.html).
+
 ```bash
 $ ip route
-default via 10.0.1.1 dev eth0 proto dhcp
-10.0.1.0/24 dev eth0 proto kernel scope link src 10.0.1.10
+default via 172.17.0.1 dev eth0
+172.17.0.0/16 dev eth0 proto kernel scope link src 172.17.0.7
 
+# Ping gateway một lần để bảng ARP có sẵn dòng lân cận
+$ GW=$(ip route | awk '/^default/{print $3}')
+$ ping -c 1 -W 1 "$GW" > /dev/null
 $ ip neigh
-10.0.1.1 dev eth0 lladdr 0a:1b:2c:3d:4e:5f REACHABLE
-10.0.1.20 dev eth0 lladdr 0a:9f:8e:7d:6c:5b REACHABLE
+172.17.0.1 dev eth0 lladdr 96:b3:69:28:a2:0d DELAY
 ```
 
-Đọc output: `ip route` cho thấy mọi traffic ngoài `10.0.1.0/24` đi qua gateway `10.0.1.1`. `ip neigh` hiển thị bảng ARP ánh xạ IP cùng subnet sang địa chỉ MAC (`lladdr`). Nếu cấu hình sai gateway, máy vẫn ping được các máy cùng subnet nhưng không ra ngoài được.
+Đọc output: `ip route` cho thấy mọi traffic ngoài subnet cục bộ (`172.17.0.0/16` trong ví dụ trên) đi qua default gateway (`172.17.0.1`). `ip neigh` hiển thị bảng ARP ánh xạ IP cùng subnet sang địa chỉ MAC (`lladdr`). Trên máy Ubuntu của bạn, tên interface thường là `enp...` (Ethernet) hoặc `wlp...` (Wi-Fi), subnet thường là `192.168.1.0/24` (hoặc dải LAN văn phòng), địa chỉ MAC và trạng thái (`REACHABLE` hoặc `DELAY`) sẽ khác, còn cấu trúc `default via`, `proto kernel scope link` và `lladdr` vẫn giữ nguyên. Nếu cấu hình sai gateway, máy vẫn ping được các máy cùng subnet nhưng không ra ngoài được.
 
 Các máy dùng IP private RFC 1918 không được định tuyến trên internet. Để server trong private subnet tải bản vá hoặc gọi API bên ngoài mà không lộ ra internet, ta dùng **NAT** (ví dụ AWS **NAT Gateway**): NAT đổi IP nguồn của gói đi ra thành IP public dùng chung của NAT và ghi nhớ phiên kết nối để chuyển gói trả lời về đúng server. Các kết nối mới khởi tạo từ internet vào trong đều bị chặn vì không có trong bảng theo dõi của NAT.
 
@@ -101,12 +105,45 @@ Các máy dùng IP private RFC 1918 không được định tuyến trên intern
 Bình thường router gửi thông điệp **ICMP "Fragmentation Needed"** báo cho máy gửi tự hạ kích thước gói (cơ chế **Path MTU Discovery**). Nhưng nếu firewall chặn ICMP này, bạn sẽ thấy triệu chứng đặc trưng: **request nhỏ hoạt động bình thường, nhưng upload file lớn hoặc TLS handshake dài bị treo mãi mãi**. Bạn kiểm tra bằng cách gửi gói ping bật cờ "không phân mảnh" (`-M do` trên Linux):
 
 ```bash
+# Trên mạng thường có MTU 1500: 1472 byte payload + 20 byte IP header + 8 byte ICMP header = 1500 byte
+$ ping -c 2 -M do -s 1472 1.1.1.1
+PING 1.1.1.1 (1.1.1.1) 1472(1500) bytes of data.
+1480 bytes from 1.1.1.1: icmp_seq=1 ttl=63 time=36.5 ms
+1480 bytes from 1.1.1.1: icmp_seq=2 ttl=63 time=37.4 ms
+
+--- 1.1.1.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1007ms
+rtt min/avg/max/mdev = 36.477/36.937/37.397/0.460 ms
+```
+
+Thời gian `time` và giá trị `ttl` sẽ khác tùy mạng; trên kết nối Ethernet/Wi-Fi có MTU 1500 bình thường, hai gói phải về đủ với `0% packet loss`. Để thấy lỗi vượt MTU mà không cần đụng card mạng thật, bạn có thể thử trên một network namespace tạm với MTU 1500 rồi xóa ngay:
+
+```bash
+$ sudo ip netns add mtutest
+$ sudo ip netns exec mtutest ip link set lo mtu 1500 up
+$ sudo ip netns exec mtutest ping -c 2 -M do -s 1473 127.0.0.1
+PING 127.0.0.1 (127.0.0.1) 1473(1501) bytes of data.
+ping: local error: message too long, mtu=1500
+ping: local error: message too long, mtu=1500
+
+--- 127.0.0.1 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1013ms
+$ sudo ip netns del mtutest
+```
+
+Trên máy Ubuntu dùng card Ethernet/Wi-Fi (MTU 1500), chạy thẳng `ping -c 2 -M do -s 1473 1.1.1.1` cũng báo đúng dòng `ping: local error: message too long, mtu=1500` tương tự (chỉ khác IP đích và `time`).
+
+**Chỉ đọc, không cần chạy:** máy mới không có đường hầm VPN bị hạ MTU xuống 1420 như sự cố dưới đây.
+
+```bash
 # 1472 byte payload + 20 byte IP header + 8 byte ICMP header = 1500 byte
 $ ping -c 2 -M do -s 1472 10.20.1.5
 ping: local error: message too long, mtu=1420
 ```
 
-Đọc output: gói 1500 byte không đi qua được đường VPN vì MTU tối đa chỉ là `1420`. Cần mở ICMP Fragmentation Needed hoặc hạ MTU/TCP MSS trên tunnel.
+Nếu bạn chạy lệnh trên với một IP không tồn tại trên máy mới, lệnh sẽ treo rồi báo `100% packet loss` thay vì lỗi `mtu=1420`.
+
+Đọc output sự cố: gói 1500 byte không đi qua được đường VPN vì MTU tối đa chỉ là `1420`. Cần mở ICMP Fragmentation Needed hoặc hạ MTU/TCP MSS trên tunnel.
 
 ## 3. TCP, UDP, Port và Firewall
 
@@ -134,14 +171,27 @@ Client                     Server
 Đóng kết nối dùng cờ **`FIN`**. Bên nào **chủ động đóng kết nối trước** sẽ giữ socket ở trạng thái **`TIME_WAIT`** trong khoảng **60 giây** trên Linux (2 lần MSL) để tránh các gói tin đến muộn từ kết nối cũ lẫn vào kết nối mới dùng lại cùng cặp IP và port.
 
 ```bash
-$ ss -tan | head -n 6
-State      Recv-Q Send-Q Local Address:Port  Peer Address:Port
-LISTEN     0      511    0.0.0.0:443         0.0.0.0:*
-ESTAB      0      0      10.0.1.10:443       10.0.1.50:53120
-TIME-WAIT  0      0      10.0.1.10:49210     10.0.2.15:5432
+# --bind 127.0.0.1 để server thử chỉ lắng nghe trên máy cục bộ
+$ python3 -m http.server 8000 --bind 127.0.0.1 > /dev/null 2>&1 &
+$ SRV=$!
+$ sleep 0.5
+# Gửi 1 request ngắn (server đóng kết nối tạo TIME-WAIT) và giữ 1 kết nối mở (tạo ESTAB)
+$ curl -s http://127.0.0.1:8000/ > /dev/null
+$ sleep 2 | nc 127.0.0.1 8000 > /dev/null 2>&1 &
+$ NC=$!
+$ sleep 0.3
+$ ss -tan '( sport = :8000 or dport = :8000 )'
+State     Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+LISTEN    0      5          127.0.0.1:8000       0.0.0.0:*
+TIME-WAIT 0      0          127.0.0.1:8000     127.0.0.1:57988
+ESTAB     0      0          127.0.0.1:57994    127.0.0.1:8000
+ESTAB     0      0          127.0.0.1:8000     127.0.0.1:57994
+$ kill $NC $SRV
 ```
 
-Đọc output: thấy vài nghìn dòng `TIME-WAIT` không phải là lỗi treo hay cần restart app, mà là dấu hiệu app đang mở rồi đóng quá nhiều kết nối ngắn hạn tới backend/DB. Cách sửa đúng là bật **HTTP keep-alive** hoặc dùng **connection pooling**.
+Các số ephemeral port như `57988` và `57994` sẽ khác trên máy bạn, còn ba trạng thái `LISTEN`, `ESTAB` và `TIME-WAIT` sẽ hiện giống vậy.
+
+Đọc output: trên server thực tế, thấy vài nghìn dòng `TIME-WAIT` không phải là lỗi treo hay cần restart app, mà là dấu hiệu app đang mở rồi đóng quá nhiều kết nối ngắn hạn tới backend/DB. Cách sửa đúng là bật **HTTP keep-alive** hoặc dùng **connection pooling**.
 
 Phân biệt hai lỗi mạng quan trọng nhất khi gọi `curl` hoặc `nc`:
 
@@ -201,12 +251,15 @@ Tại sao chuẩn DNS **cấm đặt `CNAME` tại zone apex** (tên gốc `exam
 ```bash
 # Hỏi trực tiếp DNS server 8.8.8.8 và chỉ in kết quả gọn (+short)
 $ dig @8.8.8.8 +short example.com
-93.184.215.14
+104.20.23.154
+172.66.147.243
 
 # Kiểm tra đúng cách ứng dụng trên Linux phân giải tên (tôn trọng /etc/hosts)
-$ getent hosts api.internal
-10.0.5.5        api.internal
+$ getent hosts localhost
+::1             localhost ip6-localhost ip6-loopback
 ```
+
+Các địa chỉ IP trả về cho `example.com` có thể thay đổi theo thời gian, còn `getent hosts localhost` có thể in `127.0.0.1` hoặc `::1` tùy cấu hình `/etc/hosts`.
 
 Đọc output: `dig @8.8.8.8 +short` bỏ qua resolver mặc định của máy, rất tiện để so sánh DNS nội bộ với DNS public.
 
@@ -308,28 +361,71 @@ Các thông số mạng cơ bản khác:
 ### Bộ 3 công cụ debug mạng cần thuộc: `curl`, `traceroute`, `tcpdump`
 
 ```bash
-# 1. curl -I: gửi request HEAD, chỉ xem response header (-v chi tiết TLS, -L theo redirect, -k bỏ kiểm tra cert khi debug, -o lưu file)
-$ curl -I https://example.com
+# 1. curl -I: gửi request HEAD, chỉ xem response header (-sS ẩn thanh tiến độ nhưng vẫn báo lỗi, -v chi tiết TLS, -L theo redirect, -k bỏ kiểm tra cert khi debug, -o lưu file)
+$ curl -I -sS https://www.example.com
 HTTP/2 200
-content-type: text/html; charset=UTF-8
-cache-control: max-age=604800
+date: Wed, 30 Dec 2026 01:37:19 GMT
+content-type: text/html; charset=utf-8
+server: cloudflare
+last-modified: Thu, 24 Dec 2026 19:13:32 GMT
+allow: GET, HEAD
+accept-ranges: bytes
+age: 2774
+cf-cache-status: HIT
+cf-ray: a71d518e1ed9bc24-SIN
+alt-svc: h3=":443"; ma=86400
+```
 
-# 2. traceroute: dò từng router hop bằng cách tăng IP TTL từ 1, 2, 3...
-$ traceroute -n 1.1.1.1
- 1  10.0.1.1   0.812 ms  0.790 ms  0.761 ms
- 2  * * *
- 3  1.1.1.1    8.410 ms  8.392 ms  8.380 ms
+Các dòng `date`, `age`, `last-modified`, `cf-cache-status` và `cf-ray` sẽ khác trên máy bạn, còn `HTTP/2 200`, `content-type` và `server: cloudflare` phải giống.
 
-# 3. tcpdump: bắt gói tin trực tiếp trên interface (-w cap.pcap để mở trong Wireshark)
+```bash
+# 2. traceroute: dò từng router hop bằng cách tăng IP TTL từ 1, 2, 3... (-I dùng ICMP để tránh mạng chặn UDP)
+$ sudo traceroute -I -n 1.1.1.1
+traceroute to 1.1.1.1 (1.1.1.1), 30 hops max, 60 byte packets
+ 1  172.17.0.1  0.168 ms  0.114 ms  0.113 ms
+ 2  1.1.1.1  36.957 ms  36.933 ms  36.924 ms
+```
+
+Trên máy Ubuntu nối mạng nhà/văn phòng, hop 1 thường là router như `192.168.1.1` (thay vì `172.17.0.1` trong môi trường test), số hop và thời gian `ms` sẽ khác tùy nhà mạng. Nếu chạy `traceroute -n 1.1.1.1` mặc định (UDP), nhiều router sẽ hiện `* * *` vì chặn gói thăm dò.
+
+```bash
+# 3. tcpdump: bắt gói tin TCP thực tế trên loopback (-c 4 dừng sau 4 gói, -w cap.pcap để mở trong Wireshark)
+$ python3 -m http.server 8000 --bind 127.0.0.1 > /dev/null 2>&1 &
+$ SRV=$!
+$ sleep 0.5
+$ sudo tcpdump -ni lo -c 4 port 8000 &
+$ TD=$!
+$ sleep 0.5
+$ curl -s http://127.0.0.1:8000/ > /dev/null
+$ wait $TD
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on lo, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+01:37:52.173943 IP 127.0.0.1.48352 > 127.0.0.1.8000: Flags [S], seq 3597334316, win 65495, options [mss 65495,sackOK,TS val 603905758 ecr 0,nop,wscale 7], length 0
+01:37:52.173966 IP 127.0.0.1.8000 > 127.0.0.1.48352: Flags [S.], seq 4223989023, ack 3597334317, win 65483, options [mss 65495,sackOK,TS val 603905758 ecr 603905758,nop,wscale 7], length 0
+01:37:52.173981 IP 127.0.0.1.48352 > 127.0.0.1.8000: Flags [.], ack 1, win 512, options [nop,nop,TS val 603905758 ecr 603905758], length 0
+01:37:52.174051 IP 127.0.0.1.48352 > 127.0.0.1.8000: Flags [P.], seq 1:78, ack 1, win 512, options [nop,nop,TS val 603905758 ecr 603905758], length 77
+4 packets captured
+24 packets received by filter
+0 packets dropped by kernel
+$ kill $SRV
+```
+
+Thời gian, số port tạm (`48352`), số `seq`/`TS val` và số gói filter nhận được sẽ khác trên máy bạn, còn thứ tự cờ bắt tay 3 bước `[S]`, `[S.]`, `[.]` rồi `[P.]` (dữ liệu HTTP GET) phải giống.
+
+**Chỉ đọc, không cần chạy:** máy mới không có firewall âm thầm drop gói tin tới `10.0.1.5:5432` nên sẽ không thấy `Flags [S]` lặp lại.
+
+```bash
 $ sudo tcpdump -ni any host 10.0.1.5 and port 5432
 09:41:10.102 IP 10.0.1.10.51234 > 10.0.1.5.5432: Flags [S], seq 192837
 09:41:11.105 IP 10.0.1.10.51234 > 10.0.1.5.5432: Flags [S], seq 192837
 ```
 
+Nếu bạn chạy lệnh này trên máy mới khi không có kết nối tới `10.0.1.5:5432`, `tcpdump` sẽ đứng chờ không in dòng nào (nhấn `Ctrl+C` để thoát).
+
 Đọc output:
 
-- Với `traceroute`, mỗi hop giảm IP TTL đi 1; khi TTL về 0, router trả về **ICMP Time Exceeded** để lộ IP của nó. Dòng `* * *` ở hop 2 chỉ nghĩa là router đó không trả lời ICMP, đường truyền vẫn thông tới hop 3.
-- Với `tcpdump`, thấy máy mình gửi `Flags [S]` (SYN) lặp lại nhiều lần mà không hề có `[S.]` (SYN-ACK) trả về là bằng chứng chắc chắn gói bị drop trên đường đi hoặc bị firewall/Security Group của đích chặn.
+- Với `traceroute`, mỗi hop giảm IP TTL đi 1; khi TTL về 0, router trả về **ICMP Time Exceeded** để lộ IP của nó. Nếu một hop hiện `* * *`, điều đó chỉ nghĩa là router đó không trả lời gói thăm dò, miễn hop cuối vẫn tới đích.
+- Với `tcpdump`, thấy máy mình gửi `Flags [S]` (SYN) lặp lại nhiều lần mà không hề có `[S.]` (SYN-ACK) trả về như ví dụ sự cố trên là bằng chứng chắc chắn gói bị drop trên đường đi hoặc bị firewall/Security Group của đích chặn.
 
 ### Các tình huống sự cố thường gặp
 

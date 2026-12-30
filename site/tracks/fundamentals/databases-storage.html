@@ -52,7 +52,7 @@ Execution Time: 0.095 ms
 <li><code>Buffers: shared hit=5 read=1</code>: 5 trang (page 8 KB) có sẵn trong RAM (<code>shared_buffers</code>), chỉ phải đọc 1 trang từ đĩa/OS cache.</li>
 </ul>
 <p>Để học sâu về tối ưu index và SQL, xem hướng dẫn miễn phí cực kỳ dễ hiểu tại <a href="https://use-the-index-luke.com/" target="_blank" rel="noopener">use-the-index-luke.com</a>.</p>
-<p><strong>Thử ở nhà:</strong> Chạy PostgreSQL bằng Docker (<code>docker run -d --name pg -e POSTGRES_PASSWORD=pass postgres:16</code>), tạo bảng 100,000 dòng bằng <code>generate_series</code>, rồi chạy <code>EXPLAIN (ANALYZE, BUFFERS)</code> trước và sau khi tạo <code>CREATE INDEX</code> để so sánh <code>Seq Scan</code> với <code>Index Scan</code>. Dọn bằng <code>docker rm -f pg</code>.</p>
+<p><strong>Thử ở nhà:</strong> Cần Docker trên máy. Chạy PostgreSQL bằng Docker (<code>docker run -d --name lab-pg -e POSTGRES_PASSWORD=pass postgres:16</code>), tạo bảng 100,000 dòng bằng <code>generate_series</code>, rồi chạy <code>EXPLAIN (ANALYZE, BUFFERS)</code> trước và sau khi tạo <code>CREATE INDEX</code> để so sánh <code>Seq Scan</code> với <code>Index Scan</code>. Dọn bằng <code>docker rm -f lab-pg</code>.</p>
 <h2 id="3-acid-isolation-levels-mvcc-vacuum-va-deadlock">3. ACID, Isolation Levels, MVCC, <code>VACUUM</code> và Deadlock</h2>
 <p>Một <strong>Transaction</strong> gom nhiều câu SQL thành một đơn vị công việc đảm bảo <strong>ACID</strong>:</p>
 <ul>
@@ -212,24 +212,46 @@ COMMIT;                                      -- balance thành 150
 <li><strong>Throughput (MB/s):</strong> lượng dữ liệu truyền mỗi giây (<code>Throughput = IOPS * Block Size</code>, quan trọng với backup, scan bảng lớn, data analytics).</li>
 <li><strong>Latency (ms):</strong> thời gian chờ xong 1 thao tác I/O (<code>await</code>). Khi hàng đợi I/O đầy, latency tăng vọt trước khi throughput đạt trần.</li>
 </ul>
-<p>Đọc output thực tế của <code>iostat -xz 1</code> khi đĩa đang chịu tải:</p>
-<pre><code class="language-bash">iostat -xz 1 2 | tail -n 5
+<p>Cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>.</p>
+<p>Đọc output thực tế của <code>iostat -xz 1 2</code> trên máy đang rảnh:</p>
+<pre><code class="language-bash">$ iostat -xz 1 2
+Linux 6.10.14-linuxkit (lab)    12/30/26    _aarch64_   (10 CPU)
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           0.03    0.00    0.04    0.00    0.00   99.93
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+vda              0.03      0.49     0.01  18.58    0.34    17.92    3.00     67.17     1.39  31.58    1.11    22.38    0.10   5517.79     0.00   0.00    0.12 52684.46    0.22    0.26    0.00   0.01
+...
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           0.00    0.00    0.00    0.00    0.00  100.00
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
 </code></pre>
-<p>Output:</p>
+<p>Tên thiết bị và số liệu sẽ khác tùy máy (trên laptop/desktop Ubuntu thường là <code>nvme0n1</code> hoặc <code>sda</code>, còn output mẫu này hiện <code>vda</code>); bản báo đầu là trung bình từ lúc khởi động, bản báo sau là 1 giây gần nhất (bỏ trống khi đĩa không có hoạt động).</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> đây là output sự cố khi một ổ đĩa thật đang nghẽn ghi (chạm trần IOPS hoặc bão checkpoint).</p>
 <pre><code class="language-text">Device    r/s     w/s    rkB/s    wkB/s  r_await  w_await  aqu-sz  %util
 nvme0n1  45.0  1820.0   720.0  29120.0     0.85    14.20   26.10   96.4
 </code></pre>
-<p><strong>Đọc output:</strong> Ổ <code>nvme0n1</code> đang nhận <code>1820</code> lệnh ghi/giây (<code>w/s</code>) tương ứng ~<code>29 MB/s</code> (<code>wkB/s</code>). Độ trễ ghi trung bình <code>w_await</code> đã vọt lên <code>14.20 ms</code> (rất chậm với NVMe/gp3 vốn dưới 1 ms), hàng đợi <code>aqu-sz = 26.10</code> và <code>%util = 96.4%</code> chứng tỏ đĩa đang bị nghẽn ghi (thường do chạm trần IOPS của ổ EBS <code>gp3</code> mặc định 3,000 IOPS hoặc bão checkpoint).</p>
-<p>Đo thử sức mạnh đĩa bằng <code>fio</code> (chỉ chạy trong thư mục tạm, tuyệt đối không trỏ thẳng vào device <code>/dev/sdX</code> đang có dữ liệu):</p>
-<pre><code class="language-bash">fio --name=randwrite-test --filename=/tmp/fio-test --size=256M --bs=4k \
-    --ioengine=libaio --iodepth=16 --rw=randwrite --direct=1 --runtime=10 --group_reporting
+<p>Trên máy mới không có tải ghi lớn, <code>w_await</code>, <code>aqu-sz</code> và <code>%util</code> đều sẽ ở mức rất thấp.</p>
+<p><strong>Đo thử sức mạnh đĩa bằng <code>fio</code></strong> (chỉ chạy file test nhỏ trong <code>~/lab</code>, tuyệt đối không trỏ thẳng vào device <code>/dev/sdX</code> đang có dữ liệu; tránh <code>/tmp</code> vì nhiều máy mount <code>/tmp</code> trên <code>tmpfs</code>, nơi <code>--direct=1</code> có thể lỗi ở kernel cũ hoặc đo nhầm RAM thay vì ổ đĩa).</p>
+<p>Cần cài: <code>sudo apt install -y fio</code>.</p>
+<pre><code class="language-bash">$ mkdir -p ~/lab/fio &amp;&amp; cd ~/lab/fio
+$ fio --name=randwrite-test --filename=&quot;$HOME/lab/fio/fio-test&quot; --size=32M --bs=4k \
+    --ioengine=libaio --iodepth=16 --rw=randwrite --direct=1 --time_based --runtime=3 --group_reporting
+randwrite-test: (g=0): rw=randwrite, bs=(R) 4096B-4096B, (W) 4096B-4096B, (T) 4096B-4096B, ioengine=libaio, iodepth=16
+...
+  write: IOPS=162k, BW=632MiB/s (663MB/s)(1898MiB/3001msec); 0 zone resets
+    slat (nsec): min=458, max=1410.9k, avg=1069.64, stdev=2563.69
+    clat (usec): min=14, max=2182, avg=97.53, stdev=70.62
+...
+     | 99.00th=[  297], 99.50th=[  545], 99.90th=[ 1123], 99.95th=[ 1270],
+...
+$ cd ~ &amp;&amp; rm -r ~/lab/fio
 </code></pre>
-<p>Output tóm tắt:</p>
-<pre><code class="language-text">  write: IOPS=2980, BW=11.6MiB/s (12.2MB/s)(116MiB/10004msec)
-    clat (usec): min=120, max=42100, avg=5350.12, stdev=2140.50
-    clat percentiles (usec): | 99.00th=[12400]
-</code></pre>
-<p><strong>Đọc output:</strong> Ghi ngẫu nhiên block <code>4k</code> bỏ qua page cache (<code>--direct=1</code>) đạt <code>2,980 IOPS</code> (~<code>11.6 MiB/s</code>) với p99 latency <code>12.4 ms</code>. Đây là cách chuẩn xác nhất để kiểm chứng ổ đĩa mới có đủ nhanh cho PostgreSQL hay <code>etcd</code> hay không.</p>
+<p>Số <code>IOPS</code>, <code>BW</code> và <code>clat</code> sẽ khác rất nhiều tùy ổ đĩa (trên máy Ubuntu thường là NVMe SSD <code>/dev/nvme0n1</code> hoặc SATA SSD/HDD <code>/dev/sda</code>); định dạng dòng <code>write:</code> và <code>clat percentiles</code> sẽ giống nhau.</p>
+<p><strong>Đọc output:</strong> Ghi ngẫu nhiên block <code>4k</code> bỏ qua page cache (<code>--direct=1</code>) trên máy chụp mẫu đạt <code>162k IOPS</code> (~<code>632 MiB/s</code>) với p99 latency <code>297 usec</code>. Đây là cách chuẩn xác nhất để kiểm chứng ổ đĩa mới có đủ nhanh cho PostgreSQL hay <code>etcd</code> hay không (trên EBS <code>gp3</code> mặc định bạn sẽ thấy gần mức trần <code>3,000 IOPS</code>).</p>
 <h3 id="raid-0-1-5-10-tom-tat">RAID 0 / 1 / 5 / 10 tóm tắt</h3>
 <div class="fx-table"><table>
 <thead>
@@ -272,7 +294,7 @@ nvme0n1  45.0  1820.0   720.0  29120.0     0.85    14.20   26.10   96.4
 </tr>
 </tbody>
 </table></div>
-<p><strong>Thử ở nhà:</strong> Trên máy ảo Linux, cài <code>sysstat</code> và <code>fio</code>, chạy lệnh <code>fio</code> ở trên với <code>--filename=/tmp/fio-test</code>, rồi mở terminal thứ hai chạy <code>iostat -xz 1</code> để xem <code>w/s</code>, <code>w_await</code>, <code>%util</code> nhảy lên theo thời gian thực. Xóa <code>/tmp/fio-test</code> khi xong.</p>
+<p><strong>Thử ở nhà:</strong> Trên máy Ubuntu, cài <code>sysstat</code> và <code>fio</code>, tạo thư mục <code>~/lab/fio</code> rồi chạy lệnh <code>fio</code> ở trên với <code>--filename="$HOME/lab/fio/fio-test"</code> và <code>--size=32M</code>, mở terminal thứ hai chạy <code>iostat -xz 1</code> để xem <code>w/s</code>, <code>w_await</code>, <code>%util</code> nhảy lên theo thời gian thực. Xóa <code>~/lab/fio</code> khi xong.</p>
 <h2 id="7-backup-rpo-rto-pitr-va-nguyen-tac-vang">7. Backup: RPO, RTO, PITR và nguyên tắc vàng</h2>
 <p>Mọi chiến lược sao lưu phải bắt đầu từ hai con số nghiệp vụ:</p>
 <ul>

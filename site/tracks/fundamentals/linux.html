@@ -13,8 +13,16 @@
     <div class="ed-kicker"><a href="index.html">Fundamentals</a> / DevOps & Cloud</div>
     <h1 class="ed-h1">Linux</h1>
     <p class="ed-lead">Cách Linux vận hành process, filesystem, quyền truy cập, bộ nhớ, systemd và các lệnh debug thực chiến trên server.</p>
-    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-process-pid-1-signal-va-exit-code">2. Process, PID 1, Signal và Exit Code</a></li><li><a href="#3-filesystem-inode-link-proc-va-file-descriptor">3. Filesystem, Inode, Link, /proc và File Descriptor</a></li><li><a href="#4-user-quyen-truy-cap-umask-special-bit-va-selinux">4. User, Quyền truy cập, Umask, Special Bit và SELinux</a></li><li><a href="#5-bo-nho-cpu-io-va-chan-oan-hieu-nang">5. Bộ nhớ, CPU, I/O và chẩn đoán hiệu năng</a></li><li><a href="#6-systemd-log-logrotate-cron-va-quan-ly-goi">6. Systemd, Log, Logrotate, Cron và Quản lý gói</a></li><li><a href="#7-cong-cu-mang-va-xu-ly-van-ban-tren-linux">7. Công cụ mạng và xử lý văn bản trên Linux</a></li><li><a href="#8-o-phuc-tap-va-con-so-can-nho">8. Độ phức tạp và con số cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#chuan-bi-may-thu">Chuẩn bị máy thử</a></li><li><a href="#1-buc-tranh-lon">1. Bức tranh lớn</a></li><li><a href="#2-process-pid-1-signal-va-exit-code">2. Process, PID 1, Signal và Exit Code</a></li><li><a href="#3-filesystem-inode-link-proc-va-file-descriptor">3. Filesystem, Inode, Link, /proc và File Descriptor</a></li><li><a href="#4-user-quyen-truy-cap-umask-special-bit-va-selinux">4. User, Quyền truy cập, Umask, Special Bit và SELinux</a></li><li><a href="#5-bo-nho-cpu-io-va-chan-oan-hieu-nang">5. Bộ nhớ, CPU, I/O và chẩn đoán hiệu năng</a></li><li><a href="#6-systemd-log-logrotate-cron-va-quan-ly-goi">6. Systemd, Log, Logrotate, Cron và Quản lý gói</a></li><li><a href="#7-cong-cu-mang-va-xu-ly-van-ban-tren-linux">7. Công cụ mạng và xử lý văn bản trên Linux</a></li><li><a href="#8-o-phuc-tap-va-con-so-can-nho">8. Độ phức tạp và con số cần nhớ</a></li><li><a href="#9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</a></li><li><a href="#10-cau-hoi-phong-van-hay-gap">10. Câu hỏi phỏng vấn hay gặp</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
     <article class="fx-article">
+<h2 id="chuan-bi-may-thu">Chuẩn bị máy thử</h2>
+<p>Mọi ví dụ trên trang này chạy trực tiếp trên máy Ubuntu của bạn bằng user thường có <code>sudo</code>. Cài sẵn bộ công cụ và tạo thư mục thực hành:</p>
+<pre><code class="language-bash">$ sudo apt install -y procps iproute2 iputils-ping curl python3 strace lsof netcat-openbsd dnsutils openssl sysstat tcpdump traceroute psmisc
+$ mkdir -p ~/lab &amp;&amp; cd ~/lab
+</code></pre>
+<p>Mỗi ví dụ tự tạo một thư mục con riêng bên trong <code>~/lab</code> và chỉ xóa thư mục con đó khi xong, nên các file khác của bạn trong <code>~/lab</code> không bị ảnh hưởng.</p>
+<p>Nếu muốn chạy thử trong một hộp sạch dùng xong bỏ (chạy bằng <code>root</code>, không có <code>systemd</code>, tự xóa khi gõ <code>exit</code>), bạn có thể dùng <code>docker run -it --rm --name lab --hostname lab ubuntu:24.04 bash</code>.</p>
+<p>Trên trang này có ba loại ví dụ: ví dụ chạy được trên máy Ubuntu để ra kết quả gần giống nhau, ví dụ có sẵn lệnh tạo tình huống mẫu an toàn rồi tự dọn sau khi chạy, và ví dụ được đánh dấu <strong>"Chỉ đọc, không cần chạy"</strong> khi cần server thật hoặc sự cố thật.</p>
 <h2 id="1-buc-tranh-lon">1. Bức tranh lớn</h2>
 <p>Linux là hệ điều hành chạy phía sau phần lớn server, container và hạ tầng cloud ngày nay. Công việc cốt lõi của Linux là làm người quản lý tài nguyên: chia CPU, RAM, ổ đĩa và card mạng cho hàng trăm chương trình chạy cùng lúc mà không giẫm chân lên nhau.</p>
 <p>Hãy hình dung một nhà hàng lớn:</p>
@@ -49,21 +57,23 @@
 </ol>
 <p>Nếu PID 1 chết, kernel dừng toàn bộ máy (kernel panic). Trong container Docker, tiến trình ứng dụng của bạn thường chạy trực tiếp làm PID 1. Nếu ứng dụng không biết xử lý signal hoặc không thu gom process con, container sẽ chậm tắt hoặc sinh ra nhiều zombie. Khi đó bạn cần thêm init nhẹ như <code>tini</code> hoặc chạy <code>docker run --init</code>.</p>
 <h3 id="trang-thai-process-va-zombie">Trạng thái process và Zombie</h3>
-<p>Bạn tìm process đang chạy bằng <code>ps aux</code> hoặc <code>pgrep -af</code> (<code>-f</code> khớp theo toàn bộ dòng lệnh, <code>-a</code> in cả PID lẫn dòng lệnh đầy đủ trên Linux; lưu ý trên Linux cờ <code>-l</code> chỉ in tên ngắn, còn trên macOS <code>-fl</code> in đầy đủ). Cách cổ điển khác là <code>ps aux | grep [g]unicorn</code> (dấu ngoặc vuông giúp <code>grep</code> không tự khớp chính nó).</p>
-<pre><code class="language-bash">$ pgrep -af gunicorn
-1842 /usr/bin/python3 /usr/bin/gunicorn --workers 4 app:wsgi
-1845 /usr/bin/python3 /usr/bin/gunicorn --workers 4 app:wsgi
-
-$ ps -eo pid,ppid,stat,comm | head -n 6
-  PID  PPID STAT COMMAND
-    1     0 Ss   systemd
-  412     1 Ssl  sshd
- 1842     1 Ss   gunicorn
- 1845  1842 R    gunicorn
- 1901  1842 Z    worker &lt;defunct&gt;
+<p>Bạn tìm process đang chạy bằng <code>ps aux</code> hoặc <code>pgrep -af</code> (<code>-f</code> khớp theo toàn bộ dòng lệnh, <code>-a</code> in cả PID lẫn dòng lệnh đầy đủ trên Linux; lưu ý trên Linux cờ <code>-l</code> chỉ in tên ngắn, còn trên macOS <code>-fl</code> in đầy đủ). Cách cổ điển khác là <code>ps aux | grep [p]ython3</code> (dấu ngoặc vuông giúp <code>grep</code> không tự khớp chính nó).</p>
+<pre><code class="language-bash"># Tạo một process cha giữ một process con đã thoát (zombie) trong 5 giây rồi tự dọn
+$ python3 -c 'import os,time; pid=os.fork(); os._exit(0) if pid==0 else (time.sleep(5), os.wait())' &amp;
+[1] 407
+$ PID=$!
+$ sleep 0.2
+$ pgrep -af '[t]ime.sleep'
+407 python3 -c import os,time; pid=os.fork(); os._exit(0) if pid==0 else (time.sleep(5), os.wait())
+$ ps -o pid,ppid,stat,args -p $PID --ppid $PID
+    PID    PPID STAT COMMAND
+    407     404 S    python3 -c import os,time; pid=os.fork(); os._exit(0) if pid==0 else (time.sleep(5), os.wait())
+    413     407 Z    [python3] &lt;defunct&gt;
+$ wait $PID
 </code></pre>
+<p>Số PID và PPID trên máy bạn sẽ khác, nhưng cột <code>STAT</code> phải có một dòng <code>S</code> (cha đang ngủ) và một dòng <code>Z</code> kèm <code>&lt;defunct&gt;</code> (con đã chết nhưng chưa được thu gom). Sau 5 giây, <code>os.wait()</code> thu gom zombie rồi cả hai biến mất.</p>
 <p>Đọc output: cột <code>STAT</code> cho biết trạng thái của process. <code>R</code> là đang chạy hoặc sẵn sàng chạy trên CPU, <code>S</code> là đang ngủ chờ sự kiện, <code>D</code> là <strong>uninterruptible sleep</strong> (đang kẹt chờ I/O đĩa hoặc NFS, không thể <code>kill</code> được), còn <code>Z</code> là <strong>zombie</strong> (<code>&lt;defunct&gt;</code>).</p>
-<p>Zombie là process <strong>đã kết thúc</strong>, không còn dùng CPU hay RAM. Nó chỉ còn lại một dòng trong bảng process để chờ process cha gọi <code>wait()</code> đọc exit code. Bạn <strong>không thể</strong> dùng <code>kill -9</code> lên zombie vì nó đã chết rồi. Để dọn zombie, bạn phải sửa hoặc khởi động lại process cha (<code>PPID</code>, ở ví dụ trên là <code>1842</code>).</p>
+<p>Zombie là process <strong>đã kết thúc</strong>, không còn dùng CPU hay RAM. Nó chỉ còn lại một dòng trong bảng process để chờ process cha gọi <code>wait()</code> đọc exit code. Bạn <strong>không thể</strong> dùng <code>kill -9</code> lên zombie vì nó đã chết rồi. Để dọn zombie, bạn phải sửa hoặc khởi động lại process cha (giá trị ở cột <code>PPID</code> của dòng <code>Z</code>).</p>
 <h3 id="signal-va-cach-dung-process-ung">Signal và cách dừng process đúng</h3>
 <p><strong>Signal</strong> là thông báo ngắn mà kernel hoặc user gửi tới một process. Lệnh <code>kill &lt;pid&gt;</code> (không ghi số signal) mặc định gửi <strong>SIGTERM (15)</strong>, không phải SIGKILL.</p>
 <div class="fx-table"><table>
@@ -135,32 +145,49 @@ $ ps -eo pid,ppid,stat,comm | head -n 6
 </ul>
 <h3 id="o-uu-tien-cpu-nice-job-control-va-strace">Độ ưu tiên CPU (<code>nice</code>), Job control và <code>strace</code></h3>
 <p>Linux chia CPU cho các process dựa trên giá trị <strong>nice</strong>, chạy từ <strong><code>-20</code> (ưu tiên cao nhất)</strong> tới <strong><code>19</code> (ưu tiên thấp nhất)</strong>, mặc định là <code>0</code>.</p>
-<pre><code class="language-bash">$ nice -n 19 ./backup.sh &amp;
-[1] 2410
+<pre><code class="language-bash">$ nice -n 19 sleep 60 &amp;
+[1] 468
+$ ps -o pid,ni,stat,comm -p $!
+    PID  NI STAT COMMAND
+    468  19 SN   sleep
 $ jobs
-[1]+  Running                 nice -n 19 ./backup.sh &amp;
-$ fg %1
+[1]+  Running                 nice -n 19 sleep 60 &amp;
+$ kill %1
 </code></pre>
-<p>Đọc output: <code>nice -n 19</code> cho job backup độ ưu tiên thấp nhất để nhường CPU cho dịch vụ chính. Lưu ý: <code>nice</code> <strong>không</strong> đặt giới hạn phần trăm CPU cứng; khi máy rảnh, job vẫn dùng được 100% CPU (muốn giới hạn cứng phải dùng cgroups, như <code>CPUQuota=</code> trong systemd). User thường chỉ được tăng số nice (giảm ưu tiên); đặt số âm cần quyền root. Với process đang chạy, dùng <code>renice</code>.</p>
+<p>Số PID sẽ khác, nhưng cột <code>NI</code> phải là <code>19</code> và <code>STAT</code> phải là <code>SN</code> (<code>N</code> là ưu tiên thấp).</p>
+<p>Đọc output: <code>nice -n 19</code> cho tiến trình độ ưu tiên thấp nhất để nhường CPU cho dịch vụ chính. Lưu ý: <code>nice</code> <strong>không</strong> đặt giới hạn phần trăm CPU cứng; khi máy rảnh, job vẫn dùng được 100% CPU (muốn giới hạn cứng phải dùng cgroups, như <code>CPUQuota=</code> trong systemd). User thường chỉ được tăng số nice (giảm ưu tiên); đặt số âm cần quyền root. Với process đang chạy, dùng <code>renice</code>.</p>
 <p>Khi chạy lệnh nền với dấu <code>&amp;</code>, shell quản lý nó như một <strong>job</strong>: <code>jobs</code> liệt kê, <code>fg %1</code> (hoặc <code>fg</code>) đưa job số 1 về foreground, <code>Ctrl+Z</code> tạm dừng job ở foreground, <code>bg %1</code> cho job đang dừng chạy tiếp ở nền. Khác với <code>fg</code>, <code>kill -CONT</code> chỉ cho process chạy tiếp chứ không đưa nó lên foreground. Vì job gắn với terminal, khi bạn thoát SSH nó sẽ nhận <code>SIGHUP</code> và tắt; để job sống qua lúc logout, hãy dùng <code>nohup</code>, <code>tmux</code>, hoặc tạo service systemd.</p>
 <p>Khi một chương trình lỗi mà log không ghi rõ lý do, bạn dùng <strong><code>strace</code></strong> để xem từng system call mà nó gọi tới kernel.</p>
-<pre><code class="language-bash">$ strace -f -e trace=openat ./myapp
+<pre><code class="language-bash">$ strace -f -e trace=openat cat /etc/myapp/config.yaml
+openat(AT_FDCWD, &quot;/etc/ld.so.cache&quot;, O_RDONLY|O_CLOEXEC) = 3
+openat(AT_FDCWD, &quot;/lib/aarch64-linux-gnu/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = 3
+...
 openat(AT_FDCWD, &quot;/etc/myapp/config.yaml&quot;, O_RDONLY) = -1 ENOENT (No such file or directory)
+cat: /etc/myapp/config.yaml: No such file or directory
++++ exited with 1 +++
 </code></pre>
-<p>Đọc output: <code>-f</code> theo dõi cả process con, <code>-e trace=openat</code> lọc riêng lời gọi mở file. Kết quả <code>-1 ENOENT</code> chỉ thẳng rằng app đang tìm <code>/etc/myapp/config.yaml</code> nhưng file không tồn tại. (Để phân biệt công cụ: xem đường đi gói mạng dùng <code>traceroute</code>/<code>mtr</code>, đo tốc độ đĩa dùng <code>iostat</code>/<code>fio</code>, liệt kê kernel module dùng <code>lsmod</code>.)</p>
+<p>Đường dẫn thư viện <code>libc.so.6</code> sẽ khác trên máy x86_64 (<code>x86_64-linux-gnu</code>), nhưng dòng mở <code>/etc/myapp/config.yaml</code> phải trả về <code>-1 ENOENT</code>.</p>
+<p>Đọc output: <code>-f</code> theo dõi cả process con, <code>-e trace=openat</code> lọc riêng lời gọi mở file. Kết quả <code>-1 ENOENT</code> chỉ thẳng rằng lệnh đang tìm <code>/etc/myapp/config.yaml</code> nhưng file không tồn tại. (Để phân biệt công cụ: xem đường đi gói mạng dùng <code>traceroute</code>/<code>mtr</code>, đo tốc độ đĩa dùng <code>iostat</code>/<code>fio</code>, liệt kê kernel module dùng <code>lsmod</code>.)</p>
 <h2 id="3-filesystem-inode-link-proc-va-file-descriptor">3. Filesystem, Inode, Link, <code>/proc</code> và File Descriptor</h2>
 <p>Trên Linux, nguyên tắc "mọi thứ đều là file" nghĩa là file thường, thư mục, thiết bị đĩa và cả socket mạng đều được thao tác qua cùng một giao diện chung.</p>
 <h3 id="inode-va-cau-truc-thu-muc">Inode và cấu trúc thư mục</h3>
 <p>Mỗi file trên đĩa gồm hai phần tách biệt: <strong>dữ liệu</strong> (nằm trong các data block) và <strong>metadata</strong> (nằm trong một cấu trúc gọi là <strong>inode</strong>). Inode lưu kích thước file, owner, group, quyền truy cập, dấu thời gian (<code>atime</code>, <code>mtime</code>, <code>ctime</code>), số hard link và con trỏ (hoặc extent) tới các data block.</p>
 <p>Điểm quan trọng hay bị hỏi phỏng vấn: <strong>tên file KHÔNG nằm trong inode</strong>. Tên file nằm trong thư mục, nơi mỗi mục chỉ là một cặp <code>tên file -&gt; số inode</code>.</p>
-<pre><code class="language-bash">$ stat /var/log/app.log
-  File: /var/log/app.log
-  Size: 5242880         Blocks: 10240      IO Block: 4096   regular file
-Device: 259,1   Inode: 1048592     Links: 1
-Access: (0640/-rw-r-----)  Uid: ( 1001/ appuser)   Gid: (  100/   users)
-Modify: 2026-12-16 09:15:22.104211000 +0700
+<pre><code class="language-bash">$ mkdir -p ~/lab/stat &amp;&amp; cd ~/lab/stat
+$ printf 'hello linux\n' &gt; app.log
+$ stat app.log
+  File: app.log
+  Size: 12          Blocks: 8          IO Block: 4096   regular file
+Device: 0,80    Inode: 141872      Links: 1
+Access: (0664/-rw-rw-r--)  Uid: ( 1001/ learner)   Gid: ( 1001/ learner)
+Access: 2026-12-30 01:34:44.864836013 +0000
+Modify: 2026-12-30 01:34:44.864836013 +0000
+Change: 2026-12-30 01:34:44.864836013 +0000
+ Birth: 2026-12-30 01:34:44.864836013 +0000
+$ cd ~ &amp;&amp; rm -r ~/lab/stat
 </code></pre>
-<p>Đọc output: file có số <code>Inode</code> là <code>1048592</code>, số <code>Links</code> (hard link) là <code>1</code>, kích thước 5 MB.</p>
+<p>Số <code>Device</code>, <code>Inode</code>, <code>Uid</code>, <code>Gid</code> và mốc thời gian trên máy bạn sẽ khác, nhưng <code>Size</code> phải là <code>12</code> và <code>Links</code> phải là <code>1</code>.</p>
+<p>Đọc output: file vừa tạo có kích thước 12 byte, <code>Links</code> (hard link) là <code>1</code>, quyền <code>0664</code> (<code>-rw-rw-r--</code>, do user thường trên Ubuntu có <code>umask</code> mặc định <code>002</code>; với <code>root</code> có <code>umask 022</code> sẽ là <code>0644</code>).</p>
 <h3 id="hard-link-va-symbolic-link">Hard link và Symbolic link</h3>
 <p>Vì tên file tách khỏi inode, Linux hỗ trợ hai loại liên kết:</p>
 <div class="fx-table"><table>
@@ -196,6 +223,17 @@ Modify: 2026-12-16 09:15:22.104211000 +0700
 </table></div>
 <h3 id="dung-luong-ia-het-inode-va-file-a-xoa-nhung-van-mo">Dung lượng đĩa, hết Inode và file đã xóa nhưng vẫn mở</h3>
 <p>Ba lệnh kiểm tra ổ đĩa cần nắm chắc là <code>df</code>, <code>du</code> và <code>lsof</code>.</p>
+<p>Trên máy bình thường, cả phần trăm dung lượng lẫn phần trăm inode đều thấp:</p>
+<pre><code class="language-bash">$ df -h /
+Filesystem      Size  Used Avail Use% Mounted on
+overlay        1007G   16G  941G   2% /
+
+$ df -i /
+Filesystem       Inodes  IUsed    IFree IUse% Mounted on
+overlay        67108864 128445 66980419    1% /
+</code></pre>
+<p>Tên filesystem, tổng dung lượng và số inode sẽ khác tùy ổ đĩa (trên máy Ubuntu thật, cột <code>Filesystem</code> thường là <code>/dev/nvme0n1p2</code> hoặc <code>/dev/sda2</code> thay vì <code>overlay</code>), nhưng cả hai cột <code>Use%</code> và <code>IUse%</code> trên máy còn trống đều thấp.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> ví dụ dưới đây mô phỏng server thật bị cạn inode; không nên tự tạo hàng triệu file để thử trên máy của bạn.</p>
 <pre><code class="language-bash">$ df -h /var
 Filesystem      Size  Used Avail Use% Mounted on
 /dev/nvme0n1p1   50G   30G   20G  60% /var
@@ -204,21 +242,39 @@ $ df -i /var
 Filesystem      Inodes   IUsed   IFree IUse% Mounted on
 /dev/nvme0n1p1 3276800 3276800       0  100% /var
 </code></pre>
+<p>Nếu gõ lệnh này trên máy mới, <code>IUse%</code> sẽ chỉ vài phần trăm thay vì <code>100%</code>.</p>
 <p>Đọc output: <code>df -h</code> cho thấy ổ đĩa còn trống 40% (20G), nhưng tạo file mới vẫn báo <code>No space left on device</code>. Nguyên nhân lộ ra ngay ở <code>df -i</code>: cột <code>IUse%</code> là <code>100%</code>. Số lượng inode thường cố định từ lúc format ổ đĩa (ext4). Hàng triệu file nhỏ (session, cache, mail queue) có thể làm cạn inode trước khi hết GB.</p>
 <p>Để tìm thư mục nào đang chiếm nhiều dung lượng nhất trong thư mục hiện tại, sắp xếp từ nhỏ tới lớn theo đơn vị dễ đọc (K, M, G):</p>
-<pre><code class="language-bash">$ du -sh * | sort -h
+<pre><code class="language-bash">$ mkdir -p ~/lab/du/scripts ~/lab/du/cache ~/lab/du/logs &amp;&amp; cd ~/lab/du
+$ printf 'hi\n' &gt; README.md
+$ printf '#!/bin/sh\necho ok\n' &gt; scripts/run.sh
+$ fallocate -l 2M cache/tmp.bin
+$ fallocate -l 10M logs/app.log
+$ du -sh * | sort -h
 4.0K    README.md
-820K    scripts
-145M    cache
-12G     logs
+8.0K    scripts
+2.1M    cache
+11M logs
+$ cd ~ &amp;&amp; rm -r ~/lab/du
 </code></pre>
-<p>Đọc output: <code>du -sh *</code> tính tổng dung lượng từng mục, <code>sort -h</code> hiểu đúng đơn vị (<code>820K &lt; 145M &lt; 12G</code>), còn <code>sort -n</code> sẽ sắp sai vì chỉ nhìn con số. Thêm <code>-r</code> để đưa mục lớn nhất lên đầu. Lưu ý <code>ls -lhS</code> chỉ cho kích thước bản thân thư mục (khoảng 4K), không tính nội dung bên trong.</p>
+<p>Kích thước có thể lệch nhẹ theo filesystem, nhưng thứ tự phải là <code>README.md</code>, <code>scripts</code>, <code>cache</code>, <code>logs</code> (từ nhỏ đến lớn).</p>
+<p>Đọc output: <code>du -sh *</code> tính tổng dung lượng từng mục, <code>sort -h</code> hiểu đúng đơn vị (<code>8.0K &lt; 2.1M &lt; 11M</code>), còn <code>sort -n</code> sẽ sắp sai vì chỉ nhìn con số. Thêm <code>-r</code> để đưa mục lớn nhất lên đầu. Lưu ý <code>ls -lhS</code> chỉ cho kích thước bản thân thư mục (khoảng 4K), không tính nội dung bên trong.</p>
 <p>Một tình huống kinh điển khác: bạn dùng <code>rm</code> xóa file log 20 GB nhưng <code>df -h</code> vẫn báo đầy 100%, trong khi <code>du</code> lại thấy trống. Lý do: <code>rm</code> chỉ xóa tên file khỏi thư mục. Nếu một process vẫn đang mở file đó, kernel <strong>chưa giải phóng các data block</strong> cho tới khi process đóng file hoặc khởi động lại.</p>
-<pre><code class="language-bash">$ sudo lsof +L1
-COMMAND   PID    USER   FD   TYPE DEVICE    SIZE/OFF NLINK    NODE NAME
-java     3120 appuser    4w   REG  259,1 21474836480     0 2097156 /var/log/app.log (deleted)
+<pre><code class="language-bash">$ mkdir -p ~/lab/lsof &amp;&amp; cd ~/lab/lsof
+$ fallocate -l 5M big.bin
+$ tail -f big.bin &gt; /dev/null &amp;
+[1] 487
+$ PID=$!
+$ sleep 0.2
+$ rm big.bin
+$ lsof +L1
+COMMAND PID    USER   FD   TYPE DEVICE SIZE/OFF NLINK   NODE NAME
+tail    487 learner    3r   REG   0,80  5242880     0 141872 /home/learner/lab/lsof/big.bin (deleted)
+$ kill $PID &amp;&amp; wait $PID 2&gt;/dev/null
+$ cd ~ &amp;&amp; rm -r ~/lab/lsof
 </code></pre>
-<p>Đọc output: <code>lsof +L1</code> liệt kê các file có số link nhỏ hơn 1 (<code>NLINK = 0</code>) nhưng vẫn đang được mở. Process <code>java</code> (PID <code>3120</code>) đang giữ 20 GB ở trạng thái <code>(deleted)</code>. Cách xử lý an toàn là restart hoặc báo app mở lại file log (hoặc cắt rỗng file bằng <code>: &gt; /proc/3120/fd/4</code> nếu thật sự gấp). Không chạy <code>fuser -k /var/log</code> vì cờ <code>-k</code> sẽ giết toàn bộ process đang dùng thư mục đó.</p>
+<p>Số <code>PID</code>, <code>USER</code>, <code>DEVICE</code>, <code>NODE</code> và đường dẫn home sẽ khác, nhưng cột <code>NLINK</code> phải là <code>0</code> và <code>NAME</code> phải có <code>(deleted)</code> ở cuối.</p>
+<p>Đọc output: <code>lsof +L1</code> liệt kê các file có số link nhỏ hơn 1 (<code>NLINK = 0</code>) nhưng vẫn đang được mở (dùng <code>sudo lsof +L1</code> để thấy cả file của user khác). Ở ví dụ trên, <code>tail</code> vẫn đang giữ file 5 MB ở trạng thái <code>(deleted)</code>. Trên server thật, cách xử lý an toàn là restart hoặc báo app mở lại file log (hoặc cắt rỗng file bằng <code>: &gt; /proc/&lt;pid&gt;/fd/&lt;fd&gt;</code> nếu thật sự gấp). Không chạy <code>fuser -k /var/log</code> vì cờ <code>-k</code> sẽ giết toàn bộ process đang dùng thư mục đó.</p>
 <h3 id="filesystem-ao-proc-va-file-descriptor">Filesystem ảo <code>/proc</code> và File Descriptor</h3>
 <p><strong><code>/proc</code></strong> (<code>procfs</code>) là một <strong>filesystem ảo</strong> do kernel dựng lên ngay trong RAM, không lưu trên đĩa. Mỗi khi bạn đọc file trong <code>/proc</code>, kernel trả về trạng thái trực tiếp của hệ thống. Ví dụ: <code>/proc/meminfo</code> cho thông tin RAM, <code>/proc/cpuinfo</code> cho CPU, <code>/proc/&lt;pid&gt;/</code> chứa thông tin từng process. Các lệnh quen thuộc như <code>ps</code>, <code>top</code>, <code>free</code> thực chất đều đọc dữ liệu từ <code>/proc</code>.</p>
 <p>Mỗi process quản lý các file, pipe và socket đang mở thông qua một bảng số nguyên gọi là <strong>file descriptor (fd)</strong>. Ba số đầu tiên luôn cố định:</p>
@@ -231,13 +287,14 @@ java     3120 appuser    4w   REG  259,1 21474836480     0 2097156 /var/log/app.
 <pre><code class="language-bash">$ ulimit -n
 1024
 
-$ grep &quot;Max open files&quot; /proc/3120/limits
-Max open files            4096                 4096                 files
+$ grep &quot;Max open files&quot; /proc/$$/limits
+Max open files            1024                 1048576              files
 
-$ ls /proc/3120/fd | wc -l
-4095
+$ ls /proc/$$/fd | wc -l
+3
 </code></pre>
-<p>Đọc output: process <code>3120</code> bị giới hạn 4096 fd và đang mở 4095 fd, gần chạm trần. Bạn cần vừa kiểm tra xem app có bị rò rỉ fd (mở file/socket mà không đóng) hay không, vừa nâng giới hạn bằng <code>LimitNOFILE=65536</code> trong file unit systemd (hoặc <code>/etc/security/limits.conf</code> cho phiên shell). Lưu ý phân biệt với <code>ulimit -f</code> (giới hạn kích thước tối đa của một file, gây lỗi <code>File size limit exceeded</code>) và disk quota (<code>Disk quota exceeded</code>).</p>
+<p>Giới hạn cứng (<code>hard limit</code>) có thể khác tùy máy và số fd đang mở thường là <code>3</code> hoặc <code>4</code> (tùy shell có giữ thêm fd điều khiển terminal hay không), nhưng trên terminal Ubuntu bình thường <code>ulimit -n</code> là <code>1024</code>.</p>
+<p>Đọc output: shell hiện tại có giới hạn mềm (<code>soft limit</code>) là <code>1024</code> fd (trần cứng <code>1048576</code>) và chỉ đang mở 3 fd (<code>stdin</code>, <code>stdout</code>, <code>stderr</code>). Khi ứng dụng bị rò rỉ fd, bạn sẽ thấy số đếm trong <code>/proc/&lt;pid&gt;/fd</code> tiến sát con số ở <code>/proc/&lt;pid&gt;/limits</code>. Lúc đó cần vừa kiểm tra app có quên đóng file/socket không, vừa nâng giới hạn bằng <code>LimitNOFILE=65536</code> trong file unit systemd (hoặc <code>/etc/security/limits.conf</code> cho phiên shell). Lưu ý phân biệt với <code>ulimit -f</code> (giới hạn kích thước tối đa của một file, gây lỗi <code>File size limit exceeded</code>) và disk quota (<code>Disk quota exceeded</code>).</p>
 <h2 id="4-user-quyen-truy-cap-umask-special-bit-va-selinux">4. User, Quyền truy cập, Umask, Special Bit và SELinux</h2>
 <h3 id="tai-khoan-nguoi-dung-va-sudo">Tài khoản người dùng và <code>sudo</code></h3>
 <p>Linux tách thông tin tài khoản ra hai file chính:</p>
@@ -245,12 +302,13 @@ $ ls /proc/3120/fd | wc -l
 <li><strong><code>/etc/passwd</code></strong>: lưu username, UID, GID, thư mục home và shell. Mọi user đều đọc được vì nhiều công cụ (như <code>ls -l</code>) cần đổi UID sang tên. Cột mật khẩu chỉ ghi chữ <code>x</code>, nghĩa là hash nằm trong file shadow.</li>
 <li><strong><code>/etc/shadow</code></strong>: lưu <strong>hash</strong> mật khẩu và thông tin hết hạn mật khẩu. Chỉ <code>root</code> đọc được để kẻ tấn công không lấy hash về dò offline. (Thông tin group nằm ở <code>/etc/group</code>.)</li>
 </ul>
-<p>Để kiểm tra xem một tài khoản dịch vụ (ví dụ <code>appuser</code>) có đọc được file cấu hình hay không, bạn dùng <code>sudo -u</code>:</p>
-<pre><code class="language-bash">$ sudo -u appuser whoami
-appuser
-$ sudo -u appuser cat /etc/app/config.yaml
+<p>Để kiểm tra xem một tài khoản dịch vụ (ví dụ <code>nobody</code>) có đọc được một file nhạy cảm hay không, bạn dùng <code>sudo -u</code>:</p>
+<pre><code class="language-bash">$ sudo -u nobody whoami
+nobody
+$ sudo -u nobody cat /etc/shadow
+cat: /etc/shadow: Permission denied
 </code></pre>
-<p>Đọc output: <code>sudo -u &lt;user&gt;</code> chạy lệnh với tư cách user được chỉ định (theo quy định trong <code>/etc/sudoers</code>). Nếu bỏ <code>-u</code>, <code>sudo</code> mặc định chạy bằng <code>root</code>.</p>
+<p>Đọc output: <code>sudo -u &lt;user&gt;</code> chạy lệnh với tư cách user được chỉ định (theo quy định trong <code>/etc/sudoers</code>). Nếu bỏ <code>-u</code>, <code>sudo</code> mặc định chạy bằng <code>root</code>. Ở đây <code>nobody</code> không đọc được <code>/etc/shadow</code> nên kernel trả về <code>Permission denied</code>.</p>
 <h3 id="quyen-rwx-chmod-chown-va-umask">Quyền <code>rwx</code>, <code>chmod</code>, <code>chown</code> và <code>umask</code></h3>
 <p>Mỗi file có ba nhóm quyền: <strong>Owner (u)</strong>, <strong>Group (g)</strong> và <strong>Others (o)</strong>. Mỗi quyền ứng với một giá trị số: <code>r = 4</code> (đọc), <code>w = 2</code> (ghi), <code>x = 1</code> (chạy file, hoặc đi vào thư mục).</p>
 <p>Ví dụ <code>chmod 750 deploy.sh</code>:</p>
@@ -260,22 +318,34 @@ $ sudo -u appuser cat /etc/app/config.yaml
 <li><code>0</code> = <code>---</code> (Others không có quyền gì).</li>
 </ul>
 <p>Đổi chủ sở hữu đệ quy cho cả thư mục và mọi file bên trong dùng <code>chown -R</code> (lưu ý <code>-R</code> viết <strong>hoa</strong> và dùng dấu <code>:</code> giữa user và group):</p>
-<pre><code class="language-bash">$ sudo chown -R appuser:www-data /var/www/app
-$ chmod 750 /var/www/app/deploy.sh
-$ ls -ld /var/www/app/deploy.sh
--rwxr-x--- 1 appuser www-data 1420 Dec 16 09:00 /var/www/app/deploy.sh
+<pre><code class="language-bash">$ mkdir -p ~/lab/perm/app &amp;&amp; cd ~/lab/perm
+$ touch app/deploy.sh
+$ sudo chown -R nobody:nogroup app
+$ sudo chmod 750 app/deploy.sh
+$ ls -ld app/deploy.sh
+-rwxr-x--- 1 nobody nogroup 0 Dec 30 01:34 app/deploy.sh
+$ cd ~ &amp;&amp; sudo rm -r ~/lab/perm
 </code></pre>
-<p>Đọc output: <code>-rwxr-x---</code> khớp chính xác với <code>750</code>, chủ sở hữu là <code>appuser</code>, nhóm là <code>www-data</code>. (Để thêm một user vào group phụ, dùng <code>sudo usermod -aG www-data appuser</code>.)</p>
-<p>Khi tạo file hoặc thư mục mới, quyền mặc định do <strong><code>umask</code></strong> quyết định. Umask là danh sách các bit quyền bị <strong>bỏ đi</strong> (không phải quyền được cho):</p>
+<p>Ngày giờ có thể khác, nhưng cột quyền phải là <code>-rwxr-x---</code>, owner là <code>nobody</code> và group là <code>nogroup</code> (cần <code>sudo rm</code> khi xóa vì thư mục <code>app</code> đã đổi chủ sang <code>nobody</code>).</p>
+<p>Đọc output: <code>-rwxr-x---</code> khớp chính xác với <code>750</code>, chủ sở hữu là <code>nobody</code>, nhóm là <code>nogroup</code>. (Trên server thật bạn thay bằng user/group dịch vụ như <code>appuser:www-data</code>; để thêm một user vào group phụ, dùng <code>sudo usermod -aG www-data appuser</code>.)</p>
+<p>Khi tạo file hoặc thư mục mới, quyền mặc định do <strong><code>umask</code></strong> quyết định. Umask là mặt nạ các bit quyền bị <strong>bỏ đi</strong> theo phép toán bit (<code>mode &amp; ~umask</code>), không phải phép trừ số học thông thường:</p>
 <ul>
-<li>File thường bắt đầu từ <code>666</code> (Linux không bao giờ tự cấp bit chạy <code>x</code> cho file mới). Với <code>umask 022</code>: <code>666 - 022 = 644</code> (<code>rw-r--r--</code>). Với <code>umask 077</code>: <code>666 - 077 = 600</code> (<code>rw-------</code>).</li>
-<li>Thư mục bắt đầu từ <code>777</code>. Với <code>umask 022</code>: <code>777 - 022 = 755</code> (<code>rwxr-xr-x</code>).</li>
+<li>File thường bắt đầu từ <code>666</code> (Linux không bao giờ tự cấp bit chạy <code>x</code> cho file mới). Với <code>umask 022</code>: <code>666 &amp; ~022 = 644</code> (<code>rw-r--r--</code>). Với <code>umask 077</code>: <code>666 &amp; ~077 = 600</code> (<code>rw-------</code>).</li>
+<li>Thư mục bắt đầu từ <code>777</code>. Với <code>umask 022</code>: <code>777 &amp; ~022 = 755</code> (<code>rwxr-xr-x</code>).</li>
 </ul>
 <h3 id="quyen-chat-cho-ssh-key">Quyền chặt cho SSH key</h3>
 <p>Dịch vụ <code>sshd</code> kiểm tra rất kỹ quyền thư mục và file khóa. Nếu thư mục home, <code>~/.ssh</code>, hoặc <code>authorized_keys</code> cho người khác ghi được, server sẽ từ chối đăng nhập và ghi log <code>Authentication refused: bad ownership or modes</code>. Cách sửa chuẩn:</p>
-<pre><code class="language-bash">chmod 700 ~/.ssh
-chmod 600 ~/.ssh/authorized_keys
+<pre><code class="language-bash"># Thử trên ~/lab/ssh/.ssh để không động vào khóa thật; trên server thay bằng ~/.ssh
+$ mkdir -p ~/lab/ssh/.ssh &amp;&amp; cd ~/lab/ssh
+$ touch .ssh/authorized_keys
+$ chmod 700 .ssh
+$ chmod 600 .ssh/authorized_keys
+$ ls -ld .ssh .ssh/authorized_keys
+drwx------ 2 learner learner 4096 Dec 30 01:34 .ssh
+-rw------- 1 learner learner    0 Dec 30 01:34 .ssh/authorized_keys
+$ cd ~ &amp;&amp; rm -r ~/lab/ssh
 </code></pre>
+<p>Owner và ngày giờ sẽ khác, nhưng thư mục <code>.ssh</code> phải là <code>drwx------</code> (<code>700</code>) và <code>authorized_keys</code> phải là <code>-rw-------</code> (<code>600</code>).</p>
 <p>Trên máy client, private key (ví dụ <code>~/.ssh/id_ed25519</code>) cũng phải là <code>600</code>, và owner phải đúng user đăng nhập.</p>
 <h3 id="sticky-bit-va-setuid-bit">Sticky bit và Setuid bit</h3>
 <p>Ngoài <code>rwx</code>, Linux có các bit đặc biệt hay gặp:</p>
@@ -285,6 +355,7 @@ chmod 600 ~/.ssh/authorized_keys
 </ul>
 <h3 id="selinux-tren-ho-red-hat-rhel-rocky-alma">SELinux trên họ Red Hat (RHEL, Rocky, Alma)</h3>
 <p>Trên các distro họ Red Hat, <strong>SELinux</strong> (Security-Enhanced Linux) là lớp kiểm soát truy cập bắt buộc (<strong>MAC</strong> - Mandatory Access Control) nằm trên lớp quyền <code>rwx</code> truyền thống. Ngay cả khi <code>ls -l</code> cho thấy quyền đọc hoàn toàn hợp lệ, web server như <code>httpd</code>/<code>nginx</code> vẫn có thể bị <code>Permission denied</code> nếu file mang nhãn (context) sai, chẳng hạn khi bạn <code>mv</code> hoặc copy file từ <code>/home</code> sang <code>/var/www/html</code>.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần distro họ Red Hat (RHEL, Rocky, Alma) bật SELinux; Ubuntu dùng AppArmor thay vì SELinux.</p>
 <pre><code class="language-bash">$ ls -Z /var/www/html/index.html
 unconfined_u:object_r:user_home_t:s0 /var/www/html/index.html
 
@@ -294,31 +365,46 @@ type=AVC msg=audit(1734321001.120:412): avc:  denied  { read } for  pid=910 comm
 $ sudo restorecon -Rv /var/www/html
 Relabeled /var/www/html/index.html from unconfined_u:object_r:user_home_t:s0 to unconfined_u:object_r:httpd_sys_content_t:s0
 </code></pre>
+<p>Trên máy Ubuntu/Debian mới, <code>ls -Z</code> chỉ in dấu <code>?</code> thay cho nhãn, còn <code>ausearch</code> và <code>restorecon</code> chưa được cài.</p>
 <p>Đọc output: <code>ls -Z</code> cho thấy file mang nhãn <code>user_home_t</code> thay vì <code>httpd_sys_content_t</code>, nên <code>ausearch -m avc</code> ghi nhận <code>avc: denied</code>. Lệnh <code>restorecon -Rv</code> khôi phục đúng nhãn mặc định mà không cần tắt SELinux.</p>
 <h2 id="5-bo-nho-cpu-io-va-chan-oan-hieu-nang">5. Bộ nhớ, CPU, I/O và chẩn đoán hiệu năng</h2>
 <h3 id="oc-ung-ram-trong-free-h-va-oom-killer">Đọc đúng RAM trong <code>free -h</code> và OOM Killer</h3>
 <p>Linux tận dụng phần RAM còn nhàn rỗi làm <strong>page cache</strong> (<code>buff/cache</code>) để lưu tạm dữ liệu đọc từ đĩa giúp tăng tốc. Khi ứng dụng cần thêm RAM, kernel lập tức thu hồi phần cache này. Vì thế cột <code>free</code> thường rất nhỏ dù máy hoàn toàn khỏe mạnh.</p>
 <pre><code class="language-bash">$ free -h
                total        used        free      shared  buff/cache   available
-Mem:            15Gi       5.2Gi       420Mi       110Mi       9.8Gi        9.9Gi
-Swap:          2.0Gi          0B       2.0Gi
+Mem:           7.7Gi       756Mi       4.5Gi       9.0Mi       2.6Gi       6.9Gi
+Swap:          1.0Gi       268Ki       1.0Gi
 </code></pre>
-<p>Đọc output: đừng nhìn <code>free</code> (420Mi) mà hoảng. Hãy nhìn cột <strong><code>available</code></strong> (<code>9.9Gi</code>): đây là ước lượng chính xác nhất lượng RAM còn cấp được cho process mới mà <strong>không cần swap</strong>. Cột <code>shared</code> chủ yếu là bộ nhớ dùng chung (<code>tmpfs</code>, shared memory).</p>
-<p>Khi hệ thống cạn cả RAM khả dụng lẫn swap, kernel kích hoạt <strong>OOM killer</strong> (Out Of Memory killer) để giết một process bằng <code>SIGKILL</code> (exit code 137) nhằm cứu cả máy. Lịch sử OOM nằm trong <strong>kernel ring buffer</strong>, đọc bằng <code>dmesg -T</code> (<code>-T</code> đổi sang giờ dễ đọc) hoặc <code>journalctl -k</code>:</p>
-<pre><code class="language-bash">$ dmesg -T | grep -i oom
+<p>Tổng RAM và mức sử dụng trên máy bạn sẽ khác, nhưng <code>available</code> luôn lớn hơn hoặc gần bằng <code>free</code> vì đã tính cả phần <code>buff/cache</code> thu hồi được.</p>
+<p>Đọc output: đừng nhìn <code>free</code> mà hoảng khi máy đã chạy lâu. Hãy nhìn cột <strong><code>available</code></strong> (<code>6.9Gi</code> ở ví dụ trên): đây là ước lượng chính xác nhất lượng RAM còn cấp được cho process mới mà <strong>không cần swap</strong>. Cột <code>shared</code> chủ yếu là bộ nhớ dùng chung (<code>tmpfs</code>, shared memory).</p>
+<p>Khi hệ thống cạn cả RAM khả dụng lẫn swap, kernel kích hoạt <strong>OOM killer</strong> (Out Of Memory killer) để giết một process bằng <code>SIGKILL</code> (exit code 137) nhằm cứu cả máy. Lịch sử OOM nằm trong <strong>kernel ring buffer</strong>, đọc bằng <code>sudo dmesg -T</code> (<code>-T</code> đổi sang giờ dễ đọc) hoặc <code>journalctl -k</code>:</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> máy khỏe chưa từng bị OOM kill nên không có dòng này trong log kernel.</p>
+<pre><code class="language-bash">$ sudo dmesg -T | grep -i oom
 [Wed Dec 16 08:42:11 2026] Out of memory: Killed process 4821 (java) total-vm:6124800kB, anon-rss:3982100kB
 </code></pre>
+<p>Trên máy Ubuntu khỏe, lệnh này thường không in gì.</p>
 <p>Đọc output: vào lúc 08:42:11, kernel đã giết process <code>java</code> (PID <code>4821</code>) đang dùng gần 4 GB RAM thật (<code>anon-rss</code>).</p>
 <h3 id="load-average-vmstat-va-iostat">Load average, <code>vmstat</code> và <code>iostat</code></h3>
 <p><strong>Load average</strong> (xem trong <code>uptime</code> hoặc dòng đầu của <code>top</code>) gồm 3 con số cho cửa sổ <strong>1 phút, 5 phút và 15 phút</strong>. Trên Linux, load average là số lượng task trung bình đang chạy trên CPU, đang chờ CPU, <strong>cộng thêm</strong> số task đang chờ I/O ở trạng thái <code>D</code>.</p>
 <p>Luôn so sánh load average với số lõi CPU (<code>nproc</code>). Ví dụ máy có 4 CPU core mà load average là <code>8.00, 7.50, 7.20</code>: hàng đợi đang gấp đôi năng lực xử lý (quá tải) và tình trạng này đã kéo dài ít nhất 15 phút.</p>
-<p>Để biết máy đang nghẽn ở CPU, RAM hay ổ đĩa, chạy <code>vmstat 1</code> (lấy mẫu mỗi 1 giây):</p>
+<p>Để biết máy đang nghẽn ở CPU, RAM hay ổ đĩa, chạy <code>vmstat 1</code> (lấy mẫu mỗi 1 giây). Trên máy rảnh:</p>
+<pre><code class="language-bash">$ vmstat 1 4
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 2  0    268 4760828 195324 2504596    0    0     1    51  121    0  0  0 100  0  0  0
+ 1  0    268 4759924 195376 2504560    0    0     0   180 2893 2880  4  8 88  0  0  0
+ 1  0    268 4759924 195376 2504560    0    0     0     0 1657 1314  3  7 90  0  0  0
+ 1  0    268 4759924 195388 2504548    0    0     0    68 2157 3336  1  2 96  0  0  0
+</code></pre>
+<p>Các con số bộ nhớ, ngắt (<code>in</code>) và chuyển ngữ cảnh (<code>cs</code>) sẽ khác, nhưng trên máy khỏe thì <code>si</code>, <code>so</code> và <code>wa</code> đều quanh <code>0</code> còn <code>id</code> (nhàn rỗi) rất cao.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> đây là output mẫu khi server thực sự thiếu RAM và nghẽn đĩa; không nên tự tạo tải swap thrashing để tránh treo máy của bạn.</p>
 <pre><code class="language-bash">$ vmstat 1 4
 procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
  r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st
  6  1 1980416 112400  18200 412000  420  680  1840  2120 3100 5400 22 10 18 50  0
  7  2 1991200 108100  18100 408200  510  740  2210  2490 3420 5900 20 12 15 53  0
 </code></pre>
+<p>Trên máy rảnh mới cài, bạn sẽ không thấy <code>si</code>, <code>so</code> hay <code>wa</code> tăng cao như hai dòng trên.</p>
 <p>Đọc output: bỏ dòng đầu tiên (là trung bình từ lúc boot), nhìn các dòng sau:</p>
 <ul>
 <li><strong><code>r</code> cao hơn số core</strong>: nhiều process đang xếp hàng chờ CPU.</li>
@@ -353,13 +439,40 @@ LimitNOFILE=65536
 WantedBy=multi-user.target
 </code></pre>
 <p>Đọc config: <code>Restart=on-failure</code> yêu cầu systemd tự khởi động lại dịch vụ khi nó crash (exit code khác 0), bị kill bởi signal hoặc quá thời gian chờ, nhưng <strong>không</strong> tự bật lại khi bạn chủ động chạy <code>systemctl stop</code> hoặc khi app thoát sạch (exit 0). <code>RestartSec=5</code> giúp chờ 5 giây giữa các lần restart, kết hợp với giới hạn <code>StartLimitBurst</code> mặc định để tránh vòng lặp restart vô tận.</p>
-<h3 id="xem-log-voi-journalctl-tail-f-va-xoay-log-voi-logrotate">Xem log với <code>journalctl</code>, <code>tail -F</code> và xoay log với <code>logrotate</code></h3>
-<p>Log của các service systemd được gom tập trung trong <strong>journal</strong> (không nằm ở <code>/var/log/systemd/*.log</code>). Để theo dõi trực tiếp log của <code>nginx</code> từ 10 phút gần nhất:</p>
-<pre><code class="language-bash">$ journalctl -u nginx -f --since &quot;10 min ago&quot;
-Dec 16 09:20:01 web01 nginx[1120]: 2026/12/16 09:20:01 [error] 1120#0: *41 connect() failed (111: Connection refused)
+<p>Ví dụ kiểm tra trạng thái dịch vụ <code>cron</code> đang chạy trên Ubuntu:</p>
+<pre><code class="language-bash">$ systemctl status cron --no-pager
+● cron.service - Regular background program processing daemon
+     Loaded: loaded (/usr/lib/systemd/system/cron.service; enabled; preset: enabled)
+     Active: active (running) since Wed 2026-12-30 01:34:32 UTC; 315ms ago
+...
+   Main PID: 886 (cron)
+      Tasks: 1 (limit: 9397)
+...
+Dec 30 01:34:32 web01 systemd[1]: Started cron.service - Regular background program processing daemon.
+Dec 30 01:34:32 web01 cron[886]: (CRON) INFO (pidfile fd = 3)
+Dec 30 01:34:32 web01 cron[886]: (CRON) INFO (Running @reboot jobs)
 </code></pre>
-<p>Đọc output: <code>-u nginx</code> lọc theo unit, <code>-f</code> theo dõi liên tục, <code>--since</code> lọc theo mốc thời gian. Thêm <code>-p err</code> nếu chỉ muốn xem từ mức lỗi trở lên.</p>
+<p>Hostname, PID và mốc thời gian sẽ khác, nhưng <code>Active: active (running)</code> cho thấy <code>cron</code> đang hoạt động.</p>
+<h3 id="xem-log-voi-journalctl-tail-f-va-xoay-log-voi-logrotate">Xem log với <code>journalctl</code>, <code>tail -F</code> và xoay log với <code>logrotate</code></h3>
+<p>Log của các service systemd được gom tập trung trong <strong>journal</strong> (không nằm ở <code>/var/log/systemd/*.log</code>). Xem 5 dòng gần nhất của <code>cron</code>:</p>
+<pre><code class="language-bash">$ journalctl -u cron -n 5 --no-pager
+Dec 30 01:34:32 web01 systemd[1]: Started cron.service - Regular background program processing daemon.
+Dec 30 01:34:32 web01 cron[886]: (CRON) INFO (pidfile fd = 3)
+Dec 30 01:34:32 web01 cron[886]: (CRON) INFO (Running @reboot jobs)
+</code></pre>
+<p>Hostname, PID và timestamp sẽ khác, nhưng từng dòng luôn theo cấu trúc <code>thời gian hostname tiến-trình[PID]: nội dung</code>.</p>
+<p>Đọc output: <code>-u</code> lọc theo unit (ví dụ <code>-u cron</code> hoặc <code>-u nginx</code>), <code>-n 5</code> lấy 5 dòng cuối, <code>--no-pager</code> in thẳng ra terminal. Để theo dõi trực tiếp lỗi mới của một service, dùng <code>journalctl -u cron -f --since "10 min ago"</code> (thêm <code>-p err</code> nếu chỉ muốn xem từ mức lỗi trở lên, hoặc xem lỗi toàn bộ lần boot hiện tại bằng <code>journalctl -b -p err -n 5</code>).</p>
 <p>Với các ứng dụng tự ghi log ra file trên đĩa (như <code>/var/log/app.log</code>), dịch vụ <strong><code>logrotate</code></strong> (cấu hình trong <code>/etc/logrotate.d/</code>) chạy định kỳ để đổi tên file cũ (<code>app.log.1</code>), nén (<code>.gz</code>) và xóa file quá hạn nhằm tránh đầy ổ đĩa. Lưu ý: sau khi đổi tên file, ứng dụng vẫn giữ fd của file cũ, nên cấu hình logrotate phải có bước <code>postrotate</code> gửi signal cho app mở lại file mới (hoặc dùng <code>copytruncate</code>).</p>
+<p>Bạn có thể chạy thử cấu hình <code>logrotate</code> của <code>apt</code> ở chế độ debug (<code>-d</code>, không sửa file thật):</p>
+<pre><code class="language-bash">$ logrotate -d /etc/logrotate.d/apt
+warning: logrotate in debug mode does nothing except printing debug messages!  Consider using verbose mode (-v) instead if this is not what you want.
+...
+rotating pattern: /var/log/apt/term.log monthly empty log files are not rotated, (12 rotations), old logs are removed
+considering log /var/log/apt/term.log
+...
+  log does not need rotating (log has already been rotated)
+</code></pre>
+<p>Thời điểm xoay log sẽ khác, nhưng dòng <code>rotating pattern:</code> cho bạn kiểm tra lịch xoay log và số bản giữ lại (<code>12 rotations</code>) trước khi áp dụng thật.</p>
 <p>Chính vì cơ chế xoay log này, khi theo dõi trực tiếp file log, hãy dùng <strong><code>tail -F app.log</code></strong> thay vì <code>tail -f</code>:</p>
 <ul>
 <li><code>tail -f</code> bám theo <strong>file descriptor</strong>. Khi logrotate đổi tên file cũ và tạo file mới, <code>tail -f</code> tiếp tục nhìn vào file cũ và im lặng.</li>
@@ -419,39 +532,83 @@ Dec 16 09:20:01 web01 nginx[1120]: 2026/12/16 09:20:01 [error] 1120#0: *41 conne
 <h2 id="7-cong-cu-mang-va-xu-ly-van-ban-tren-linux">7. Công cụ mạng và xử lý văn bản trên Linux</h2>
 <h3 id="kiem-tra-socket-ia-chi-bind-port-va-tls">Kiểm tra socket, địa chỉ bind, port và TLS</h3>
 <p>Để xem tất cả socket TCP đang lắng nghe kèm tiến trình và PID trên máy hiện tại, dùng <code>ss -tlnp</code> (thay thế cho <code>netstat -tlnp</code> cũ):</p>
-<pre><code class="language-bash">$ sudo ss -tlnp
-State   Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
-LISTEN  0      511    0.0.0.0:80          0.0.0.0:*         users:((&quot;nginx&quot;,pid=1120,fd=6))
-LISTEN  0      128    127.0.0.1:8080      0.0.0.0:*         users:((&quot;java&quot;,pid=3120,fd=42))
+<pre><code class="language-bash">$ python3 -m http.server 8000 &gt; /dev/null 2&gt;&amp;1 &amp;
+[1] 504
+$ P1=$!
+$ python3 -m http.server 8080 --bind 127.0.0.1 &gt; /dev/null 2&gt;&amp;1 &amp;
+[2] 505
+$ P2=$!
+$ sleep 0.3
+$ ss -tlnp
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                          
+LISTEN 0      5          127.0.0.1:8080      0.0.0.0:*    users:((&quot;python3&quot;,pid=505,fd=3))
+LISTEN 0      5            0.0.0.0:8000      0.0.0.0:*    users:((&quot;python3&quot;,pid=504,fd=3))
+$ kill $P1 $P2 &amp;&amp; wait $P1 $P2 2&gt;/dev/null
 </code></pre>
-<p>Đọc output: <code>-t</code> TCP, <code>-l</code> listening, <code>-n</code> hiện số port thay vì tên dịch vụ, <code>-p</code> hiện tên process và PID (cần <code>sudo</code> để thấy process của user khác). Nhìn cột <code>Local Address:Port</code>: <code>nginx</code> bind <code>0.0.0.0:80</code> nên mọi interface đều truy cập được. Trong khi đó <code>java</code> chỉ bind <strong><code>127.0.0.1:8080</code></strong> (loopback): <code>curl localhost:8080</code> ngay trên máy sẽ thành công, nhưng mọi server khác bên ngoài đều không kết nối vào được.</p>
+<p>Số PID sẽ khác, nhưng phải thấy hai dòng <code>LISTEN</code>: một ở <code>127.0.0.1:8080</code> và một ở <code>0.0.0.0:8000</code>.</p>
+<p>Đọc output: <code>-t</code> TCP, <code>-l</code> listening, <code>-n</code> hiện số port thay vì tên dịch vụ, <code>-p</code> hiện tên process và PID của chính bạn (dùng <code>sudo ss -tlnp</code> để thấy cả process của user khác). Nhìn cột <code>Local Address:Port</code>: server cổng <code>8000</code> bind <code>0.0.0.0:8000</code> nên mọi interface đều truy cập được. Trong khi đó server cổng <code>8080</code> chỉ bind <strong><code>127.0.0.1:8080</code></strong> (loopback): <code>curl localhost:8080</code> ngay trên máy sẽ thành công, nhưng mọi server khác bên ngoài đều không kết nối vào được.</p>
 <p>Để kiểm tra nhanh từ máy hiện tại xem một máy khác có mở port TCP không (không gửi HTTP), dùng <strong><code>nc -zv</code></strong> (Netcat: <code>-z</code> chỉ quét không gửi dữ liệu, <code>-v</code> in chi tiết). Lưu ý <code>ping</code> dùng ICMP không hiểu port TCP, còn <code>dig</code> chỉ hỏi DNS.</p>
-<pre><code class="language-bash">$ nc -zv db.internal 443
-Connection to db.internal (10.0.2.15) 443 port [tcp/https] succeeded!
+<pre><code class="language-bash">$ python3 -m http.server 8080 --bind 127.0.0.1 &gt; /dev/null 2&gt;&amp;1 &amp;
+[1] 510
+$ PID=$!
+$ sleep 0.3
+$ nc -zv 127.0.0.1 8080
+Connection to 127.0.0.1 8080 port [tcp/http-alt] succeeded!
+$ kill $PID &amp;&amp; wait $PID 2&gt;/dev/null
 </code></pre>
+<p>Số PID sẽ khác, nhưng dòng cuối phải kết thúc bằng <code>succeeded!</code>.</p>
 <p>Để kiểm tra chuỗi chứng chỉ TLS và ngày hết hạn của một domain có dùng <strong>SNI</strong> (Server Name Indication, khi một IP phục vụ nhiều domain), dùng <code>openssl s_client</code>:</p>
-<pre><code class="language-bash">$ echo | openssl s_client -connect api.example.com:443 -servername api.example.com 2&gt;/dev/null \
+<pre><code class="language-bash">$ mkdir -p ~/lab/tls &amp;&amp; cd ~/lab/tls
+$ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 365 -subj &quot;/CN=lab.local&quot; 2&gt;/dev/null
+$ openssl s_server -accept 8443 -cert cert.pem -key key.pem -quiet &gt; /dev/null 2&gt;&amp;1 &amp;
+[1] 520
+$ PID=$!
+$ sleep 0.3
+$ echo | openssl s_client -connect 127.0.0.1:8443 -servername lab.local 2&gt;/dev/null \
   | openssl x509 -noout -dates
-notBefore=Oct 01 00:00:00 2026 GMT
-notAfter=Dec 30 23:59:59 2026 GMT
+notBefore=Dec 30 01:34:43 2026 GMT
+notAfter=Dec 30 01:34:43 2027 GMT
+$ kill $PID &amp;&amp; wait $PID 2&gt;/dev/null
+$ cd ~ &amp;&amp; rm -r ~/lab/tls
 </code></pre>
+<p>Hai mốc thời gian sẽ khác (hôm nay và 1 năm sau), nhưng định dạng luôn là <code>notBefore=...</code> và <code>notAfter=...</code>. Với domain thật, bạn thay <code>127.0.0.1:8443</code> và <code>lab.local</code> bằng tên miền cần kiểm tra (bỏ phần tạo cert và <code>openssl s_server</code>).</p>
 <p>Đọc output: <code>-servername</code> gửi tên miền qua SNI để server trả đúng chứng chỉ, rồi <code>openssl x509 -noout -dates</code> trích xuất ngày bắt đầu và hết hạn.</p>
 <h3 id="find-xargs-tar-grep-awk-sed-va-nen-tang-bash"><code>find</code>, <code>xargs</code>, <code>tar</code>, <code>grep</code>, <code>awk</code>, <code>sed</code> và nền tảng Bash</h3>
 <p>Các thao tác dọn file, nén backup và lọc log hằng ngày:</p>
-<pre><code class="language-bash"># Tìm file thường dưới /var lớn hơn 100 MB và sửa cách đây hơn 7 ngày
-$ find /var -type f -size +100M -mtime +7 -exec ls -lh {} \;
--rw-r--r-- 1 appuser appuser 240M Dec 01 03:00 /var/log/old-access.log
+<pre><code class="language-bash">$ mkdir -p ~/lab/find/app &amp;&amp; cd ~/lab/find
+$ fallocate -l 2M old.bin &amp;&amp; touch -d '10 days ago' old.bin
+$ touch a.log &quot;b c.log&quot;
+$ printf 'hello\n' &gt; app/index.txt
+
+# Tìm file thường lớn hơn 1 MB và sửa cách đây hơn 7 ngày
+$ find . -type f -size +1M -mtime +7 -exec ls -lh {} \;
+-rw-rw-r-- 1 learner learner 2.0M Dec 20 01:34 ./old.bin
 
 # Truyền danh sách file cho rm qua xargs (an toàn với dấu cách nhờ -print0 và -0)
-$ find /tmp -name '*.log' -print0 | xargs -0 rm -f
+$ find . -name '*.log' -print0 | xargs -0 rm -f
+$ ls
+app
+old.bin
 
 # Tạo file nén tar.gz (-c create, -z gzip, -f file; giải nén -x, xem danh sách -t)
-$ tar -czf backup.tar.gz app/
+$ tar -czf backup.tar.gz app
+$ tar -tzf backup.tar.gz
+app/
+app/index.txt
+$ cd ~ &amp;&amp; rm -r ~/lab/find
 </code></pre>
-<p>Đọc output: trong <code>find</code>, dấu <code>+</code> ở <code>+100M</code> và <code>+7</code> có nghĩa là "lớn hơn"; bỏ dấu <code>+</code> sẽ thành "đúng bằng". <code>-type f</code> là file thường, <code>-type d</code> là thư mục. Với <code>xargs</code>, nếu dùng <code>find /tmp -name '*.log' | xargs rm</code>, nó biến từng dòng stdin thành tham số cho <code>rm</code>, nhưng sẽ lỗi nếu tên file chứa khoảng trắng; thêm <code>-print0 | xargs -0</code> (hoặc dùng thẳng <code>find ... -delete</code>) sẽ an toàn tuyệt đối.</p>
+<p>Ngày giờ và owner có thể khác, nhưng hai file <code>.log</code> (gồm cả <code>b c.log</code> có khoảng trắng) phải biến mất và <code>backup.tar.gz</code> phải chứa <code>app/index.txt</code>.</p>
+<p>Đọc output: trong <code>find</code>, dấu <code>+</code> ở <code>+1M</code> và <code>+7</code> có nghĩa là "lớn hơn"; bỏ dấu <code>+</code> sẽ thành "đúng bằng". <code>-type f</code> là file thường, <code>-type d</code> là thư mục. Với <code>xargs</code>, nếu dùng <code>find . -name '*.log' | xargs rm</code>, nó biến từng dòng stdin thành tham số cho <code>rm</code>, nhưng sẽ lỗi nếu tên file chứa khoảng trắng; thêm <code>-print0 | xargs -0</code> (hoặc dùng thẳng <code>find ... -delete</code>) sẽ an toàn tuyệt đối.</p>
 <p>Ba công cụ xử lý text cốt lõi trên Linux:</p>
-<pre><code class="language-bash"># grep -v: đảo ngược, in các dòng KHÔNG chứa ERROR (-i bỏ hoa thường, -n số dòng, -c đếm)
+<pre><code class="language-bash">$ mkdir -p ~/lab/text &amp;&amp; cd ~/lab/text
+$ printf 'INFO start\nERROR timeout\nINFO ok\n' &gt; app.log
+$ printf 'GET / 200\nGET /api 502\n' &gt; access.log
+$ printf 'port=8080\nbackup_port=8080\n' &gt; app.conf
+
+# grep -v: đảo ngược, in các dòng KHÔNG chứa ERROR (-i bỏ hoa thường, -n số dòng, -c đếm)
 $ grep -v ERROR app.log
+INFO start
+INFO ok
 
 # awk: tách theo khoảng trắng thành $1, $2, $3... In cột 3 (status code)
 $ awk '{print $3}' access.log
@@ -460,6 +617,10 @@ $ awk '{print $3}' access.log
 
 # sed -i: thay thế mọi 8080 thành 9090 ngay trong file (g: mọi lần trên mỗi dòng)
 $ sed -i 's/8080/9090/g' app.conf
+$ cat app.conf
+port=9090
+backup_port=9090
+$ cd ~ &amp;&amp; rm -r ~/lab/text
 </code></pre>
 <p>Đọc output: <code>awk '{print $3}'</code> lấy trường thứ 3 (khác với <code>cut -c3</code> lấy ký tự thứ 3, hay <code>sed -n '3p'</code> in dòng thứ 3). Với <code>sed</code>, chạy thử không có <code>-i</code> trước khi ghi thẳng vào file; trên macOS cú pháp sửa tại chỗ là <code>sed -i ''</code>.</p>
 <p>Một vài quy tắc nền tảng của shell Bash hay dùng kèm lệnh Linux (xem chi tiết hơn ở trang Scripting):</p>
@@ -493,7 +654,7 @@ $ sed -i 's/8080/9090/g' app.conf
 <tr>
 <td style="text-align: left;">Umask mặc định</td>
 <td style="text-align: left;"><code>022</code> (hoặc <code>077</code>)</td>
-<td style="text-align: left;">File: <code>666 - umask</code> (<code>644</code>). Thư mục: <code>777 - umask</code> (<code>755</code>).</td>
+<td style="text-align: left;">File: <code>666 &amp; ~umask</code> (<code>644</code>). Thư mục: <code>777 &amp; ~umask</code> (<code>755</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;">Signal phổ biến</td>

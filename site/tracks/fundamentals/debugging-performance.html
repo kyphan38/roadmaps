@@ -80,74 +80,105 @@
 <tr>
 <td style="text-align: left;"><strong>Network</strong></td>
 <td style="text-align: left;"><code>sar -n DEV</code> (<code>rxkB/s</code>, <code>txkB/s</code>)</td>
-<td style="text-align: left;"><code>sar -n DEV</code> (<code>rxdrop/s</code>), socket buffer</td>
+<td style="text-align: left;"><code>sar -n EDEV</code> (<code>rxdrop/s</code>), socket buffer</td>
 <td style="text-align: left;"><code>sar -n TCP,ETCP</code> (<code>retrans/s</code>)</td>
 </tr>
 </tbody>
 </table></div>
 <p><strong>Đọc bảng:</strong> Rất nhiều người chỉ nhìn Utilization mà quên <strong>Saturation</strong>. Một ổ đĩa NVMe có thể báo <code>%util</code> 90% nhưng <code>r_await</code> vẫn 0.3ms (chưa bão hòa), ngược lại CPU mới 60% nhưng trong container bị giới hạn quota vẫn đang bị throttle nặng.</p>
-<p><strong>Thử ở nhà:</strong> Trên một máy Linux bất kỳ, chạy <code>nproc</code> để biết số vCPU, rồi chạy <code>vmstat 1 5</code>. Kiểm tra xem cột <code>r</code> (CPU saturation) có lớn hơn số vCPU và cột <code>si</code>/<code>so</code> (memory saturation) có khác <code>0</code> hay không. Kết quả mong đợi trên máy nhàn rỗi: <code>r</code> bằng <code>0</code> hoặc <code>1</code>, <code>si</code> và <code>so</code> đều bằng <code>0</code>.</p>
+<p><strong>Thử ở nhà:</strong> Cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>. Trên máy Ubuntu của bạn, chạy <code>nproc</code> để biết số vCPU, rồi chạy <code>vmstat 1 5</code>. Kiểm tra xem cột <code>r</code> (CPU saturation) có lớn hơn số vCPU và cột <code>si</code>/<code>so</code> (memory saturation) có khác <code>0</code> hay không. Kết quả mong đợi trên máy nhàn rỗi: <code>r</code> bằng <code>0</code> hoặc <code>1</code>, <code>si</code> và <code>so</code> đều bằng <code>0</code>.</p>
 <hr />
 <h2 id="3-phan-tich-linux-trong-60-giay-brendan-gregg">3. Phân tích Linux trong 60 giây (Brendan Gregg)</h2>
 <p>Khi vừa SSH vào một server Linux đang có sự cố, thay vì mở ngay <code>htop</code> rồi nhìn chằm chằm, hãy chạy lần lượt <strong>10 lệnh kinh điển trong 60 giây</strong> của Brendan Gregg để quét toàn bộ hệ thống theo phương pháp USE:</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> Đây là output minh họa từ một server production đang gặp sự cố (tải cao, I/O nghẽn, có OOM kill và mất gói TCP). Nếu gõ trên máy Ubuntu bình thường, CPU sẽ gần như rảnh hoàn toàn, <code>retrans/s</code> bằng <code>0</code>, và <code>sudo dmesg</code> có thể không có dòng OOM nào.</p>
 <pre><code class="language-bash"># 1. Xem load average 1m, 5m, 15m (đang tăng hay giảm?)
-uptime
-# 10:15:02 up 42 days,  3:11,  1 user,  load average: 8.42, 6.10, 3.25
+$ uptime
+10:15:02 up 42 days,  3:11,  1 user,  load average: 8.42, 6.10, 3.25
 
 # 2. Xem lỗi kernel gần nhất (OOM killer, disk error, TCP drop)
-dmesg -T | tail -n 5
-# [Thu May  7 10:12:41 2026] Out of memory: Killed process 4812 (java) total-vm:4210540kB, anon-rss:2091200kB
+$ sudo dmesg -T | tail -n 5
+[Thu May  7 10:12:41 2026] Out of memory: Killed process 4812 (java) total-vm:4210540kB, anon-rss:2091200kB
 
 # 3. Tổng quan CPU, memory, swap, context switch mỗi 1 giây
-vmstat 1 3
-# procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
-#  r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st
-#  6  2      0 312400  48120 982100    0    0    12  4200 1820 9400 72 14  8  6  0
+# (dòng 1 của vmstat là trung bình từ lúc boot; các dòng sau mới là mẫu 1 giây)
+$ vmstat 1 3
+procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st
+ 6  2      0 312400  48120 982100    0    0    12  4200 1820 9400 72 14  8  6  0
 
 # 4. Kiểm tra cân bằng CPU từng core (tìm lỗi single-threaded bottleneck)
-mpstat -P ALL 1 1
-# CPU    %usr   %sys %iowait   %steal  %idle
-# all   41.20   8.10    4.50     0.10  46.10
-#   0   98.00   2.00    0.00     0.00   0.00
-#   1   12.00   4.00    2.00     0.00  82.00
+$ mpstat -P ALL 1 1
+CPU    %usr   %sys %iowait   %steal  %idle
+all   41.20   8.10    4.50     0.10  46.10
+  0   98.00   2.00    0.00     0.00   0.00
+  1   12.00   4.00    2.00     0.00  82.00
 
 # 5. Xem tiến trình nào đang ăn CPU nhiều nhất theo từng giây
-pidstat 1 1
-#   UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
-#  1000      2314   89.00    6.00    0.00    1.00   95.00     0  worker-app
+$ pidstat 1 1
+  UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+ 1000      2314   89.00    6.00    0.00    1.00   95.00     0  worker-app
 
-# 6. Hiệu năng từng ổ đĩa (latency và độ dài hàng đợi)
-iostat -xz 1 1
-# Device   r/s   w/s   rkB/s   wkB/s  r_await  w_await  aqu-sz  %util
-# nvme0n1  4.0 320.0    64.0 18420.0     0.40    28.50    9.12  96.40
+# 6. Hiệu năng từng ổ đĩa (báo cáo 1 là trung bình từ lúc boot, đọc báo cáo 2)
+$ iostat -xz 1 2
+Device   r/s   w/s   rkB/s   wkB/s  r_await  w_await  aqu-sz  %util
+nvme0n1  4.0 320.0    64.0 18420.0     0.40    28.50    9.12  96.40
 
 # 7. Bộ nhớ trống thực sự (đọc cột available, KHÔNG đọc cột free)
-free -m
-#               total   used   free  shared  buff/cache  available
-# Mem:          16000   6200    420     120        9380       9410
+$ free -m
+              total   used   free  shared  buff/cache  available
+Mem:          16000   6200    420     120        9380       9410
 
-# 8. Lưu lượng mạng và gói bị drop theo card mạng
-sar -n DEV 1 1
-# IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxdrop/s
-# eth0    12400.0   11950.0   14200.5   13800.2       0.00
+# 8. Lưu lượng mạng theo card mạng (gói drop nằm ở sar -n EDEV 1 1, cột rxdrop/s)
+$ sar -n DEV 1 1
+IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+eth0    12400.0   11950.0   14200.5   13800.2       0.00      0.00      0.00      0.00
 
-# 9. Sức khỏe TCP: kết nối mới và tỷ lệ gửi lại gói (retransmits)
-sar -n TCP,ETCP 1 1
-# active/s  passive/s  retrans/s
-#    42.00     185.00      18.50
+# 9. Sức khỏe TCP: kết nối mới (TCP) và tỷ lệ gửi lại gói (ETCP) in thành 2 bảng riêng
+$ sar -n TCP,ETCP 1 1
+active/s passive/s    iseg/s    oseg/s
+   42.00    185.00  14210.00  13890.00
+
+atmptf/s  estres/s retrans/s isegerr/s   orsts/s
+    0.50      0.20     18.50      0.00      1.10
 
 # 10. Ảnh tổng quan tiến trình và tài nguyên
-top -bn1 | head -n 12
+$ top -bn1 | head -n 12
 </code></pre>
 <p><strong>Đọc output:</strong></p>
 <ul>
 <li>Ở lệnh 1 (<code>uptime</code>), load tăng dần từ <code>3.25</code> (15m) lên <code>8.42</code> (1m) cho thấy vấn đề đang <strong>nặng lên</strong>.</li>
 <li>Ở lệnh 3 (<code>vmstat</code>), cột <code>r = 6</code> (tiến trình chờ CPU) và <code>b = 2</code> (tiến trình bị chặn chờ I/O ở trạng thái <code>D</code>); cột <code>st</code> (steal time) bằng <code>0</code> chứng tỏ hypervisor không cướp CPU.</li>
 <li>Ở lệnh 4 (<code>mpstat</code>), CPU 0 đạt <code>100%</code> trong khi CPU 1 rảnh <code>82%</code>: dấu hiệu điển hình của một tiến trình đơn luồng (single-threaded) bị nghẽn.</li>
-<li>Ở lệnh 6 (<code>iostat -xz</code>), <code>w_await = 28.50ms</code> và <code>aqu-sz = 9.12</code> cho thấy ổ đĩa đang ghi nặng và hàng đợi I/O dài.</li>
-<li>Ở lệnh 9 (<code>sar -n TCP,ETCP</code>), <code>retrans/s = 18.50</code> báo hiệu mạng có mất gói hoặc nghẽn kết nối.</li>
+<li>Ở lệnh 6 (<code>iostat -xz 1 2</code>), ở báo cáo thứ 2 (1 giây gần nhất), <code>w_await = 28.50ms</code> và <code>aqu-sz = 9.12</code> cho thấy ổ đĩa đang ghi nặng và hàng đợi I/O dài.</li>
+<li>Ở lệnh 8 (<code>sar -n DEV</code>), xem lưu lượng gói và dung lượng; khi nghi có gói bị drop hãy chạy thêm <code>sar -n EDEV 1 1</code> để đọc cột <code>rxdrop/s</code>.</li>
+<li>Ở lệnh 9 (<code>sar -n TCP,ETCP</code>), <code>retrans/s = 18.50</code> ở bảng <code>ETCP</code> báo hiệu mạng có mất gói hoặc nghẽn kết nối.</li>
 </ul>
-<p><strong>Thử ở nhà:</strong> Chạy lần lượt 5 lệnh có sẵn trên hầu hết máy Linux (<code>uptime</code>, <code>dmesg -T | tail -n 10</code>, <code>vmstat 1 3</code>, <code>free -m</code>, <code>top -bn1 | head -n 12</code>) và ghi lại các chỉ số bình thường (baseline) của máy bạn.</p>
+<p><strong>Thử trên máy Ubuntu của bạn (tạo tải CPU vô hại để tự đọc <code>uptime</code>, <code>vmstat</code>, <code>top</code>):</strong></p>
+<pre><code class="language-bash">$ yes &gt; /dev/null &amp;
+$ PID=$!
+$ sleep 1
+$ uptime
+ 01:40:50 up 2 days,  7:16,  0 user,  load average: 0.47, 0.56, 0.54
+$ vmstat 1 3
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 3  0    268 3848952 245776 3363520    0    0     1    77  131    0  0  0 100  0  0  0
+ 2  0    268 3848952 245776 3363520    0    0     0     0 1801  345  8  7 85  0  0  0
+ 2  0    268 3848952 245776 3363520    0    0     0     0 1764  268  8  7 85  0  0  0
+$ top -bn1 | head -n 12
+top - 01:40:52 up 2 days,  7:16,  0 user,  load average: 0.47, 0.56, 0.54
+Tasks:  15 total,   2 running,   5 sleeping,   0 stopped,   8 zombie
+%Cpu(s):  8.0 us,  8.0 sy,  0.0 ni, 82.0 id,  1.0 wa,  0.0 hi,  1.0 si,  0.0 st 
+MiB Mem :   7837.3 total,   3781.0 free,    738.9 used,   3524.7 buff/cache     
+MiB Swap:   1024.0 total,   1023.7 free,      0.3 used.   7098.4 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+    382 learner   20   0    2696   1404   1404 R 100.0   0.0   0:03.20 yes
+      1 root      20   0    2268   1140   1140 S   0.0   0.0   0:00.00 sleep
+...
+$ kill $PID
+</code></pre>
+<p>Thời gian chạy máy, số RAM, PID, tên user, load average và phần trăm <code>%id</code> sẽ khác tùy số vCPU trên máy bạn; điểm giống nhau là tiến trình <code>yes</code> sẽ chiếm khoảng <code>100.0%</code> CPU (1 core) trong <code>top</code> và cột <code>r</code> của <code>vmstat</code> ít nhất bằng <code>1</code> (trên máy Ubuntu sạch sẽ không có các tiến trình zombie <code>sadc</code> như mẫu trên).</p>
 <hr />
 <h2 id="4-truy-vet-system-call-va-tai-nguyen-tien-trinh-strace-ltrace-lsof-proc">4. Truy vết System Call và Tài nguyên tiến trình: <code>strace</code>, <code>ltrace</code>, <code>lsof</code>, <code>/proc</code></h2>
 <p>Khi đã khoanh vùng được một PID cụ thể đang chạy chậm hoặc bị treo, bạn cần nhìn xem nó đang gọi nhân Linux làm gì và đang mở những kết nối/file nào.</p>
@@ -159,69 +190,92 @@ top -bn1 | head -n 12
 <blockquote>
 <p><strong>Cảnh báo:</strong> <code>strace</code> dừng tiến trình hai lần cho mỗi syscall, nên có thể làm chậm tiến trình nặng I/O từ 10 đến 50 lần. Trên production, chỉ chạy trong vài giây hoặc ưu tiên <code>perf</code>/eBPF.</p>
 </blockquote>
-<p>Ví dụ thống kê thời gian tiêu tốn ở từng syscall bằng <code>strace -c -p &lt;pid&gt;</code> và lọc riêng syscall mạng bằng <code>strace -f -e trace=network</code>:</p>
-<pre><code class="language-bash"># Tổng hợp syscall trong 5 giây
-timeout 5 strace -c -p 2314
-</code></pre>
-<p>Output:</p>
-<pre><code class="language-text">% time     seconds  usecs/call     calls    errors syscall
+<p>Ví dụ dưới đây tự mở một HTTP server nhỏ bằng <code>python3</code> trong thư mục trống <code>~/lab/dbg</code>, gửi request bằng <code>curl</code>, rồi thống kê syscall bằng <code>strace -c -p $PID</code> và lọc riêng syscall mạng bằng <code>strace -f -T -e trace=network</code> (trên Ubuntu mặc định bật <code>ptrace_scope=1</code>, nên cần <code>sudo</code> khi gắn <code>strace -p</code> vào tiến trình đang chạy nền):</p>
+<pre><code class="language-bash">$ mkdir -p ~/lab/dbg &amp;&amp; cd ~/lab/dbg
+$ python3 -m http.server 8000 --bind 127.0.0.1 &gt;/dev/null 2&gt;&amp;1 &amp;
+$ PID=$!
+$ sleep 0.5
+$ (sleep 0.3; curl -s http://127.0.0.1:8000/ &gt;/dev/null) &amp;
+$ sudo timeout 2 strace -c -p $PID
+strace: Process 398 attached
+strace: Process 398 detached
+% time     seconds  usecs/call     calls    errors syscall
 ------ ----------- ----------- --------- --------- ----------------
- 81.40    0.421500       42150        10           poll
- 11.20    0.058000         290       200        40 connect
-  4.80    0.024800          62       400           sendto
-  2.60    0.013500          33       400           recvfrom
+ 66.90    0.000962          96        10         1 futex
+ 30.18    0.000434          86         5           ppoll
+  1.25    0.000018           6         3           rt_sigprocmask
+  0.49    0.000007           7         1           mmap
+  0.49    0.000007           7         1           clone3
+  0.21    0.000003           3         1           mprotect
+  0.21    0.000003           3         1           accept4
+  0.14    0.000002           2         1           rt_sigaction
+  0.14    0.000002           2         1           getsockname
 ------ ----------- ----------- --------- --------- ----------------
-100.00    0.517800                  1010        40 total
+100.00    0.001438          59        24         1 total
+$ kill $PID
+$ cd ~ &amp;&amp; rm -r ~/lab/dbg
 </code></pre>
-<pre><code class="language-bash"># Theo dõi cả các thread con (-f) chỉ riêng syscall mạng
-strace -f -T -e trace=network -p 2314 2&gt;&amp;1 | head -n 4
+<p>PID, thời gian và thứ tự phần trăm sẽ khác trên máy bạn (trên x86_64 hoặc kernel cũ hơn có thể hiện <code>poll</code> thay vì <code>ppoll</code>); điểm giống nhau là <code>ppoll</code>/<code>poll</code>, <code>futex</code> và <code>accept4</code> xuất hiện khi <code>curl</code> gửi request.</p>
+<pre><code class="language-bash">$ mkdir -p ~/lab/dbg &amp;&amp; cd ~/lab/dbg
+$ python3 -m http.server 8000 --bind 127.0.0.1 &gt;/dev/null 2&gt;&amp;1 &amp;
+$ PID=$!
+$ sleep 0.5
+$ (sleep 0.3; curl -s http://127.0.0.1:8000/ &gt;/dev/null) &amp;
+$ sudo timeout 2 strace -f -T -e trace=network -p $PID 2&gt;&amp;1 | head -n 8
+strace: Process 411 attached
+accept4(3, {sa_family=AF_INET, sin_port=htons(34748), sin_addr=inet_addr(&quot;127.0.0.1&quot;)}, [16], SOCK_CLOEXEC) = 4 &lt;0.000059&gt;
+getsockname(4, {sa_family=AF_INET, sin_port=htons(8000), sin_addr=inet_addr(&quot;127.0.0.1&quot;)}, [128 =&gt; 16]) = 0 &lt;0.000049&gt;
+strace: Process 421 attached
+[pid   421] recvfrom(4, &quot;GET / HTTP/1.1\r\nHost: 127.0.0.1:&quot;..., 8192, 0, NULL, NULL) = 77 &lt;0.000050&gt;
+[pid   421] sendto(4, &quot;HTTP/1.0 200 OK\r\nServer: SimpleH&quot;..., 155, 0, NULL, 0) = 155 &lt;0.000131&gt;
+[pid   421] sendto(4, &quot;&lt;!DOCTYPE HTML&gt;\n&lt;html lang=\&quot;en\&quot;&gt;&quot;..., 187, 0, NULL, 0) = 187 &lt;0.000064&gt;
+[pid   421] shutdown(4, SHUT_WR)        = 0 &lt;0.000098&gt;
+$ kill $PID
+$ cd ~ &amp;&amp; rm -r ~/lab/dbg
 </code></pre>
-<p>Output:</p>
-<pre><code class="language-text">[pid  2319] connect(12, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr(&quot;10.96.0.10&quot;)}, 16) = 0 &lt;0.000041&gt;
-[pid  2319] sendto(12, &quot;\xab\x12...db.prod.svc.cluster.local...&quot;, 54, 0, NULL, 0) = 54 &lt;0.000028&gt;
-[pid  2319] recvfrom(12, 0x7f8b1c001020, 2048, 0, NULL, NULL) = -1 EAGAIN (Resource temporarily unavailable) &lt;5.001204&gt;
-</code></pre>
-<p><strong>Đọc output:</strong> Dòng <code>recvfrom</code> ở port 53 (DNS) mất tới <code>5.001204</code> giây (<code>&lt;5.001204&gt;</code> từ cờ <code>-T</code>) rồi báo timeout. Chỉ sau 2 lệnh <code>strace</code>, bạn đã chứng minh app bị treo do truy vấn DNS chứ không phải do code tính toán chậm.</p>
+<p>Số PID, cổng nguồn (<code>34748</code>) và thời gian trong dấu <code>&lt;...&gt;</code> sẽ khác trên máy bạn; cấu trúc <code>accept4</code> -&gt; <code>recvfrom</code> (<code>GET / HTTP/1.1</code>) -&gt; <code>sendto</code> (<code>HTTP/1.0 200 OK</code>) -&gt; <code>shutdown</code> phải giống nhau.</p>
+<p><strong>Đọc output:</strong> Cờ <code>-T</code> in thời gian thực thi của từng syscall ở cuối dòng (ví dụ <code>&lt;0.000050&gt;</code> giây), còn <code>-f</code> theo cả thread con (<code>[pid 421]</code>). Ở máy bình thường mọi syscall chỉ tốn vài chục microsecond. Trên production, nếu ứng dụng bị treo do DNS, bạn sẽ thấy <code>recvfrom</code> ở port <code>53</code> kẹt tới <code>&lt;5.001204&gt;</code> giây rồi trả <code>-1 EAGAIN</code>: chỉ 2 lệnh <code>strace</code> đủ chứng minh app đang chờ DNS chứ không phải tính toán chậm.</p>
 <h3 id="lsof-va-he-thong-file-ao-procpid"><code>lsof</code> và hệ thống file ảo <code>/proc/&lt;pid&gt;/</code></h3>
-<p>Mọi socket mạng, file log, pipe trên Linux đều là <strong>file descriptor (FD)</strong>. Khi ứng dụng báo lỗi <code>Too many open files</code>, hãy kiểm tra ngay giới hạn FD và danh sách FD đang mở:</p>
-<pre><code class="language-bash"># Kiểm tra giới hạn cứng/mềm (Max open files, Max processes)
-grep -E &quot;Max open files|Max processes&quot; /proc/2314/limits
-
-# Kiểm tra bộ nhớ RSS, số thread, voluntary/nonvoluntary context switches
-grep -E &quot;VmRSS|Threads|ctxt_switches&quot; /proc/2314/status
-
-# Đếm tổng số FD và liệt kê các kết nối mạng đang mở của PID 2314
-lsof -p 2314 | wc -l
-lsof -nP -iTCP -p 2314 | head -n 5
+<p>Mọi socket mạng, file log, pipe trên Linux đều là <strong>file descriptor (FD)</strong>. Khi ứng dụng báo lỗi <code>Too many open files</code>, hãy kiểm tra ngay giới hạn FD và danh sách FD đang mở (chú ý cờ <code>-a</code> trong <code>lsof</code> để nối điều kiện bằng AND; thiếu <code>-a</code>, <code>lsof</code> sẽ nối bằng OR và in cả file thường lẫn socket):</p>
+<pre><code class="language-bash">$ mkdir -p ~/lab/dbg &amp;&amp; cd ~/lab/dbg
+$ python3 -m http.server 8000 --bind 127.0.0.1 &gt;/dev/null 2&gt;&amp;1 &amp;
+$ PID=$!
+$ sleep 0.5
+$ grep -E &quot;Max open files|Max processes&quot; /proc/$PID/limits
+Max processes             unlimited            unlimited            processes 
+Max open files            1024                 1048576              files     
+$ grep -E &quot;VmRSS|Threads|ctxt_switches&quot; /proc/$PID/status
+VmRSS:     18576 kB
+Threads:    1
+voluntary_ctxt_switches:    1
+nonvoluntary_ctxt_switches: 1
+$ ls /proc/$PID/fd | wc -l
+4
+$ lsof -p $PID | wc -l
+22
+$ lsof -nP -a -iTCP -p $PID
+COMMAND PID    USER   FD   TYPE DEVICE SIZE/OFF NODE NAME
+python3 424 learner    3u  IPv4 372055      0t0  TCP 127.0.0.1:8000 (LISTEN)
+$ kill $PID
+$ cd ~ &amp;&amp; rm -r ~/lab/dbg
 </code></pre>
-<p>Output:</p>
-<pre><code class="language-text">Max processes             62987                62987                processes
-Max open files            1024                 4096                 files
-VmRSS:    245120 kB
-Threads:    24
-voluntary_ctxt_switches:    184201
-nonvoluntary_ctxt_switches: 412
-1019
-COMMAND    PID USER   FD   TYPE DEVICE SIZE/OFF NODE NAME
-worker-ap 2314 app    18u  IPv4  91240      0t0  TCP 10.244.1.8:48210-&gt;10.96.12.5:5432 (CLOSE_WAIT)
-worker-ap 2314 app    19u  IPv4  91245      0t0  TCP 10.244.1.8:48212-&gt;10.96.12.5:5432 (CLOSE_WAIT)
-</code></pre>
-<p><strong>Đọc output:</strong> <code>Max open files</code> soft limit là <code>1024</code>, trong khi <code>lsof</code> đếm được <code>1019</code> FD đang mở, và hàng loạt socket tới Postgres (<code>:5432</code>) nằm kẹt ở trạng thái <code>CLOSE_WAIT</code> (phía server đã đóng kết nối nhưng code app quên gọi <code>close()</code>). Đây là bằng chứng rõ ràng của <strong>socket/FD leak</strong>.</p>
+<p>PID, tên <code>USER</code>, <code>VmRSS</code>, <code>DEVICE</code>/<code>NODE</code>, <code>Max processes</code> (Ubuntu thường in giới hạn số cụ thể thay vì <code>unlimited</code>) và số dòng <code>lsof</code> có thể khác trên máy bạn; phần <code>Max open files</code> (<code>1024</code> soft / <code>1048576</code> hard) và <code>python3 ... TCP 127.0.0.1:8000 (LISTEN)</code> sẽ giống nhau.</p>
+<p><strong>Đọc output:</strong> <code>ls /proc/$PID/fd | wc -l</code> đếm đúng <strong>4</strong> FD đang mở (stdin, stdout, stderr và socket <code>3u</code>), còn <code>lsof -p $PID | wc -l</code> ra <strong>22</strong> vì tính thêm dòng tiêu đề, <code>cwd</code>, <code>rtd</code>, binary và các thư viện động (<code>mem</code>). Khi điều tra <strong>socket/FD leak</strong> trên production, bạn sẽ thấy số FD tiến sát soft limit <code>Max open files</code> (mặc định thường là <code>1024</code> trên terminal Ubuntu) và <code>lsof -nP -a -iTCP -p $PID</code> đầy kết nối kẹt ở trạng thái <code>CLOSE_WAIT</code> (phía server đã đóng kết nối nhưng code app quên gọi <code>close()</code>). Nếu kiểm tra tiến trình của user khác, thêm <code>sudo</code> trước <code>lsof</code>.</p>
 <p><strong>Thử ở nhà:</strong> Chạy <code>strace -c ls /tmp</code> trên Linux để xem <code>ls</code> gọi những syscall nào (thường thấy <code>openat</code>, <code>getdents64</code>, <code>write</code>, <code>close</code>), sau đó chạy <code>grep -E "VmRSS|Threads" /proc/$$/status</code> để đọc thông tin của chính shell hiện tại.</p>
 <hr />
 <h2 id="5-profiling-cpu-voi-perf-va-oc-flame-graph">5. Profiling CPU với <code>perf</code> và đọc Flame Graph</h2>
 <p>Khi <code>pidstat</code> hoặc <code>top</code> cho thấy một tiến trình ngốn 100% CPU ở user space (<code>%usr</code>), <code>strace</code> sẽ không giúp ích nhiều vì tiến trình đang tính toán chứ không gọi syscall. Lúc này bạn dùng <strong><code>perf</code></strong>, công cụ lấy mẫu (sampling profiler) của nhân Linux với chi phí rất thấp (thường dưới 2% CPU).</p>
+<p>Cần cài: <code>sudo apt install -y linux-tools-generic</code> (hoặc <code>linux-tools-$(uname -r)</code> nếu báo thiếu đúng phiên bản kernel).</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> Output bên dưới trích từ một tiến trình Go (<code>worker-app</code>) đang tải nặng trên production. Trên máy Ubuntu bình thường không có tiến trình này nên <code>perf report</code> sẽ hiện hàm khác.</p>
 <pre><code class="language-bash"># Xem nhanh hàm nào đang ăn CPU nhiều nhất theo thời gian thực
-sudo perf top -p 2314
+$ sudo perf top -p &lt;pid&gt;
 
 # Ghi mẫu stack trace ở tần số 99 Hz (-F 99) kèm call graph (-g) trong 30 giây
-sudo perf record -F 99 -g -p 2314 -- sleep 30
+$ sudo perf record -F 99 -g -p &lt;pid&gt; -- sleep 30
 
 # Xem báo cáo dạng text ngay trong terminal
-sudo perf report --stdio --no-children | head -n 12
-</code></pre>
-<p>Output (<code>perf report</code>):</p>
-<pre><code class="language-text"># Overhead  Command     Shared Object      Symbol
+$ sudo perf report --stdio --no-children | head -n 12
+# Overhead  Command     Shared Object      Symbol
 # ........  ..........  .................  ....................................
     46.20%  worker-app  worker-app         [.] encoding/json.(*decodeState).object
     24.80%  worker-app  worker-app         [.] regexp.(*Regexp).FindAllString
@@ -241,7 +295,7 @@ sudo perf report --stdio --no-children | head -n 12
 <li><strong>Chiều rộng của mỗi ô (width)</strong> tỷ lệ thuận với <strong>phần trăm tổng thời gian CPU</strong> mà hàm đó (và các hàm con của nó) tiêu tốn. Hãy tìm các <strong>mặt phẳng rộng ở đỉnh (wide plateaus)</strong>.</li>
 <li><strong>Trục ngang (X-axis) KHÔNG phải là thời gian!</strong> Các khung được sắp xếp theo <strong>thứ tự bảng chữ cái</strong> để gộp các stack giống nhau lại cho dễ nhìn.</li>
 </ol>
-<p><strong>Thử ở nhà:</strong> Trên một máy Linux có gói <code>linux-tools-common</code> (hoặc <code>perf</code>), chạy một vòng lặp Python nhỏ tốn CPU (<code>python3 -c 'sum(i*i for i in range(50_000_000))' &amp;</code>) rồi đo bằng <code>sudo perf stat -p $!</code> để xem số chu kỳ CPU (<code>cycles</code>), số lệnh thực thi (<code>instructions</code>) và chỉ số <code>IPC</code> (instructions per cycle).</p>
+<p><strong>Thử ở nhà:</strong> Sau khi cài <code>sudo apt install -y linux-tools-generic</code> (hoặc <code>linux-tools-$(uname -r)</code>), chạy một vòng lặp Python nhỏ tốn CPU (<code>python3 -c 'sum(i*i for i in range(50_000_000))' &amp;</code>) rồi đo bằng <code>sudo perf stat -p $!</code> để xem số chu kỳ CPU (<code>cycles</code>), số lệnh thực thi (<code>instructions</code>) và chỉ số <code>IPC</code> (instructions per cycle).</p>
 <hr />
 <h2 id="6-phan-vi-o-tre-memory-leak-vs-cache-growth-va-cpu-throttling">6. Phân vị độ trễ, Memory Leak vs Cache Growth và CPU Throttling</h2>
 <h3 id="phan-vi-o-tre-p50-p99-va-coordinated-omission">Phân vị độ trễ (p50, p99) và Coordinated Omission</h3>
@@ -256,10 +310,8 @@ sudo perf report --stdio --no-children | head -n 12
 <h3 id="cpu-throttling-trong-container-cgroup-v2">CPU Throttling trong Container (cgroup v2)</h3>
 <p>Một trong những nguyên nhân gây tăng đột biến p99 trên Kubernetes mà ít người để ý là <strong>CPU throttling</strong> do đặt <code>resources.limits.cpu</code> quá chặt.</p>
 <p>Kubernetes dùng <strong>CFS (Completely Fair Scheduler) quota</strong> trong Linux cgroup (mặc định chu kỳ <code>100ms</code>). Nếu bạn đặt <code>limits.cpu: 500m</code>, container chỉ được dùng tối đa <code>50ms</code> CPU trong mỗi chu kỳ <code>100ms</code>. Nếu một ứng dụng đa luồng (ví dụ 4 thread) chạy cùng lúc trong <code>12.5ms</code> đầu tiên, nó tiêu sạch <code>4 * 12.5 = 50ms</code> quota và bị kernel <strong>đóng băng hoàn toàn trong 87.5ms còn lại</strong>, khiến độ trễ request nhảy vọt dù biểu đồ CPU trung bình trên Grafana chỉ báo 40%!</p>
-<p>Kiểm tra trực tiếp bên trong container (cgroup v2 trên Linux 5.x/6.x):</p>
-<pre><code class="language-bash">cat /sys/fs/cgroup/cpu.stat
-</code></pre>
-<p>Output:</p>
+<p>Kiểm tra trực tiếp bên trong container (cgroup v2 trên Linux 5.x/6.x). Lưu ý: trên máy Ubuntu thật, file <code>/sys/fs/cgroup/cpu.stat</code> ở <strong>root cgroup</strong> thường chỉ có <code>usage_usec</code>, <code>user_usec</code>, <code>system_usec</code> (không có <code>nr_periods</code>, <code>nr_throttled</code>, <code>throttled_usec</code>). Ba dòng thống kê throttling đó chỉ xuất hiện trong <strong>cgroup con</strong> như bên trong container Docker/Kubernetes hoặc một systemd slice/scope có giới hạn CPU.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> Output dưới đây trích từ một container production đang bị đặt <code>limits.cpu</code> chặt và gặp throttling.</p>
 <pre><code class="language-text">usage_usec 1482910420
 user_usec 1291042100
 system_usec 191868320
@@ -268,55 +320,72 @@ nr_throttled 4912
 throttled_usec 312480000
 </code></pre>
 <p><strong>Đọc output:</strong> Trong <code>18,420</code> chu kỳ (<code>nr_periods</code>), container bị ép dừng tới <code>4,912</code> lần (<code>nr_throttled</code>), tương đương <strong>26.7% số chu kỳ bị throttle</strong>, tổng thời gian bị đóng băng là <code>312.48</code> giây (<code>throttled_usec</code>). Tỷ lệ <code>nr_throttled / nr_periods &gt; 5%</code> là dấu hiệu rõ ràng cần tăng <code>limits.cpu</code> (hoặc bỏ CPU limit và chỉ giữ <code>requests.cpu</code> tùy chính sách cụm).</p>
-<p><strong>Thử ở nhà:</strong> Chạy một container Docker giới hạn nửa core CPU và tạo tải CPU, sau đó đọc <code>cpu.stat</code>:</p>
-<pre><code class="language-bash">docker run --rm --cpus=&quot;0.5&quot; alpine sh -c 'timeout 3 yes &gt; /dev/null 2&gt;&amp;1; cat /sys/fs/cgroup/cpu.stat'
+<p><strong>Thử ở nhà:</strong> Tạo một container giới hạn nửa core CPU và tạo tải CPU, sau đó đọc <code>cpu.stat</code>.</p>
+<p>Cần Docker trên máy.</p>
+<pre><code class="language-bash">$ docker run --rm --cpus=&quot;0.5&quot; alpine sh -c 'timeout 3 yes &gt; /dev/null 2&gt;&amp;1; cat /sys/fs/cgroup/cpu.stat'
+usage_usec 1535912
+user_usec 1496915
+system_usec 38997
+nr_periods 30
+nr_throttled 30
+throttled_usec 1474129
+nr_bursts 0
+burst_usec 0
 </code></pre>
-<p>Kết quả mong đợi: thấy <code>nr_throttled</code> lớn hơn <code>0</code> và <code>throttled_usec</code> tăng rõ rệt.</p>
+<p>Các số <code>*_usec</code> sẽ khác trên máy bạn; điểm giống nhau là <code>nr_throttled</code> lớn hơn <code>0</code> (ở đây bị throttle cả <code>30/30</code> chu kỳ trong 3 giây chạy <code>yes</code>) và <code>throttled_usec</code> tăng rõ rệt.</p>
 <hr />
 <h2 id="7-ba-case-study-thuc-chien">7. Ba Case Study thực chiến</h2>
-<h3 id="case-1-load-average-rat-cao-120-nhung-cpu-ranh-95">Case 1: Load Average rất cao (12.0) nhưng CPU rảnh 95%</h3>
+<h3 id="case-1-load-average-rat-cao-120-nhung-cpu-ranh-85">Case 1: Load Average rất cao (12.0) nhưng CPU rảnh 85%</h3>
 <ul>
-<li><strong>Triệu chứng:</strong> Alert load average nổ trên node 4 vCPU, ứng dụng chậm, nhưng <code>top</code> báo <code>%id</code> (CPU idle) tới 95%.</li>
-<li><strong>Truy vết:</strong>
-  <code>bash
-  vmstat 1 3
-  # r=0, b=11, us=3, sy=2, id=85, wa=10
-  ps -eo pid,stat,comm,wchan:20 | grep ' D'
-  # 4120 D    postgres        blk_mq_get_tag
-  # 4121 D    postgres        nfs_wait_bit_uninterruptible
-  iostat -xz 1 1
-  # nvme0n1 ... w_await=480.20ms, aqu-sz=12.4, %util=100.0</code></li>
+<li><strong>Triệu chứng:</strong> Alert load average nổ trên node 4 vCPU, ứng dụng chậm, nhưng <code>vmstat</code>/<code>top</code> báo <code>%id</code> là 85% và <code>%wa</code> là 10% (chỉ 5% CPU thực sự bận ở user/sys).</li>
+<li><strong>Truy vết:</strong></li>
+</ul>
+<p><strong>Chỉ đọc, không cần chạy:</strong> Output trích từ server có disk/NFS I/O bị nghẽn. Trên máy Ubuntu bình thường, cột <code>b</code> của <code>vmstat</code> bằng <code>0</code> và <code>grep ' D'</code> không in ra dòng nào.</p>
+<pre><code class="language-bash">$ vmstat 1 3
+# r=0, b=11, us=3, sy=2, id=85, wa=10
+$ ps -eo pid,stat,comm,wchan:20 | grep ' D'
+4120 D    postgres        blk_mq_get_tag
+4121 D    postgres        nfs_wait_bit_uninterruptible
+$ iostat -xz 1 2
+# nvme0n1 ... w_await=480.20ms, aqu-sz=12.4, %util=100.0
+</code></pre>
+<ul>
 <li><strong>Kết luận:</strong> Trên Linux, <strong>Load Average tính cả tiến trình đang chạy CPU (<code>R</code>) VÀ tiến trình đang ngủ không thể ngắt chờ I/O (<code>D</code> - uninterruptible sleep)</strong>. Ở đây 11 tiến trình nằm ở trạng thái <code>D</code> chờ ổ đĩa/NFS bị nghẽn (<code>w_await = 480ms</code>). Tăng CPU không giải quyết được gì; phải xử lý tắc nghẽn lưu trữ (tăng IOPS, giảm checkpoint ghi đồng loạt, hoặc sửa NFS mount bị treo).</li>
 </ul>
 <h3 id="case-2-http-api-cuc-cham-p99-51-giay-nhung-cpu-chi-15">Case 2: HTTP API cực chậm (p99 = 5.1 giây) nhưng CPU chỉ 15%</h3>
 <ul>
 <li><strong>Triệu chứng:</strong> Dịch vụ gọi nội bộ trên Kubernetes thỉnh thoảng bị chậm đúng bội số 5 giây, CPU và RAM đều rất thấp.</li>
 <li><strong>Truy vết:</strong>
-  1. Kiểm tra <code>strace -f -T -e trace=network -p &lt;pid&gt;</code> thấy <code>recvfrom</code> tới CoreDNS (<code>:53</code>) bị timeout đúng <code>5.001s</code> (hiện tượng tương tự lỗi conntrack race của UDP DNS hoặc <code>ndots:5</code> trong <code>/etc/resolv.conf</code> làm mỗi tên miền bị thử nối thêm 4 search domain trước khi phân giải đúng).
-  2. Một kịch bản phổ biến khác của "HTTP chậm, CPU thấp" là <strong>cạn DB connection pool</strong>: app dành 99% thời gian ngồi chờ (<code>futex</code>/channel wait) để mượn 1 kết nối từ pool, nên CPU gần như không làm gì. Kiểm tra bằng metric <code>db_pool_wait_duration_seconds</code> hoặc <code>lsof -iTCP:5432</code> đếm số kết nối <code>ESTABLISHED</code>.</li>
+  1. Kiểm tra <code>sudo strace -f -T -e trace=network -p &lt;pid&gt;</code> thấy <code>recvfrom</code> tới CoreDNS (<code>:53</code>) bị timeout đúng <code>5.001s</code> (hiện tượng tương tự lỗi conntrack race của UDP DNS hoặc <code>ndots:5</code> trong <code>/etc/resolv.conf</code> làm mỗi tên miền bị thử nối thêm 4 search domain trước khi phân giải đúng).
+  2. Một kịch bản phổ biến khác của "HTTP chậm, CPU thấp" là <strong>cạn DB connection pool</strong>: app dành 99% thời gian ngồi chờ (<code>futex</code>/channel wait) để mượn 1 kết nối từ pool, nên CPU gần như không làm gì. Kiểm tra bằng metric <code>db_pool_wait_duration_seconds</code> hoặc <code>sudo lsof -iTCP:5432</code> đếm số kết nối <code>ESTABLISHED</code>.</li>
 <li><strong>Cách xử lý:</strong> Dùng <strong>NodeLocal DNSCache</strong> hoặc thêm dấu chấm cuối tên miền (FQDN) / giảm <code>ndots:2</code> nếu do DNS; tối ưu query chậm và chỉnh kích thước connection pool hợp lý nếu do DB pool.</li>
 </ul>
 <h3 id="case-3-pod-lien-tuc-bi-oomkilled-exit-code-137">Case 3: Pod liên tục bị <code>OOMKilled</code> (Exit Code 137)</h3>
 <ul>
 <li><strong>Triệu chứng:</strong> <code>kubectl get pods</code> báo <code>CrashLoopBackOff</code>, <code>Last State: Terminated (Reason: OOMKilled, Exit Code: 137)</code>.</li>
 <li><strong>Giải thích nhanh:</strong> Exit code <code>137 = 128 + 9</code> (<code>SIGKILL</code>). Khi tổng bộ nhớ tiêu thụ của container (bao gồm heap + stack + <strong>page cache bên trong cgroup</strong>) vượt <code>resources.limits.memory</code>, kernel OOM killer bắn <code>SIGKILL</code> vào tiến trình trong container đó.</li>
-<li><strong>Truy vết:</strong>
-  ```bash
-  kubectl describe pod payment-6f9c -n prod | grep -A 6 "Last State"
-  # Last State:     Terminated
-  #   Reason:       OOMKilled
-  #   Exit Code:    137</li>
+<li><strong>Truy vết:</strong></li>
 </ul>
-<p># Trên node (hoặc trong cgroup nếu còn sống):
-  dmesg -T | grep -i -E "oom|killed process" | tail -n 2
-  # [Thu May  7 11:04:12 2026] Memory cgroup out of memory: Killed process 9120 (node) total-vm:1820400kB, anon-rss:524100kB
-  <code>``
-- **Cách xử lý:** Kiểm tra heap limit của runtime (ví dụ</code>GOMEMLIMIT<code>cho Go,</code>-XX:MaxRAMPercentage<code>cho JVM,</code>--max-old-space-size<code>cho Node.js) sao cho nằm dưới</code>limits.memory` khoảng 15% đến 20%; chụp heap profile để kiểm tra có memory leak thật hay chỉ vì limit đặt quá nhỏ so với tải đỉnh.</p>
-<p><strong>Thử ở nhà:</strong> Tạo một container bị OOMKilled có chủ đích trên Docker để tự mắt thấy exit code 137:</p>
-<pre><code class="language-bash">docker run --rm --memory=&quot;32m&quot; --memory-swap=&quot;32m&quot; python:3.12-alpine python3 -c 'a = bytearray(50 * 1024 * 1024)'
-echo &quot;Exit code: $?&quot;
+<p><strong>Chỉ đọc, không cần chạy:</strong> Cần cụm Kubernetes đang có pod bị <code>OOMKilled</code> và quyền đọc log kernel trên node (<code>sudo dmesg -T</code>). Trên máy Ubuntu bình thường không có <code>kubectl</code> hay pod bị OOM.</p>
+<pre><code class="language-bash">$ kubectl describe pod payment-6f9c -n prod | grep -A 6 &quot;Last State&quot;
+Last State:     Terminated
+  Reason:       OOMKilled
+  Exit Code:    137
+
+# Trên node (hoặc trong cgroup nếu còn sống):
+$ sudo dmesg -T | grep -i -E &quot;oom|killed process&quot; | tail -n 2
+[Thu May  7 11:04:12 2026] Memory cgroup out of memory: Killed process 9120 (node) total-vm:1820400kB, anon-rss:524100kB
 </code></pre>
-<p>Kết quả mong đợi: lệnh bị ngắt ngay lập tức và in ra <code>Exit code: 137</code>.</p>
+<ul>
+<li><strong>Cách xử lý:</strong> Kiểm tra heap limit của runtime (ví dụ <code>GOMEMLIMIT</code> cho Go, <code>-XX:MaxRAMPercentage</code> cho JVM, <code>--max-old-space-size</code> cho Node.js) sao cho nằm dưới <code>limits.memory</code> khoảng 15% đến 20%; chụp heap profile để kiểm tra có memory leak thật hay chỉ vì limit đặt quá nhỏ so với tải đỉnh.</li>
+</ul>
+<p><strong>Thử ở nhà:</strong> Tạo một container bị OOMKilled có chủ đích trên Docker để tự mắt thấy exit code 137.</p>
+<p>Cần Docker trên máy.</p>
+<pre><code class="language-bash">$ docker run --rm --memory=&quot;32m&quot; --memory-swap=&quot;32m&quot; python:3.12-alpine python3 -c 'a = bytearray(50 * 1024 * 1024)'
+$ echo &quot;Exit code: $?&quot;
+Exit code: 137
+</code></pre>
+<p>Lần đầu chạy Docker sẽ tải image <code>python:3.12-alpine</code> trước; khi container chạy, lệnh bị kernel kết liễu ngay và luôn in ra <code>Exit code: 137</code>.</p>
 <hr />
 <h2 id="8-con-so-va-cot-quan-trong-can-nho">8. Con số và Cột quan trọng cần nhớ</h2>
 <div class="fx-table"><table>

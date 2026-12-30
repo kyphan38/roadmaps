@@ -51,45 +51,41 @@ Mỗi namespace có một số inode duy nhất hiển thị tại `/proc/<pid>/
 Ví dụ tạo một shell trong `pid`, `uts`, `mnt` namespace mới bằng `unshare`:
 
 ```bash
-sudo unshare --pid --fork --mount-proc --uts bash
-hostname mini-box && hostname
-ps aux
-```
-
-Output bên trong namespace mới:
-
-```text
+$ sudo unshare --pid --fork --mount-proc --uts sh -c 'hostname mini-box; hostname; ps -ef'
 mini-box
-USER  PID %CPU %MEM   VSZ  RSS TTY   STAT TIME COMMAND
-root    1  0.0  0.1  8560 4120 pts/0 S    0:00 bash
-root    6  0.0  0.0 10068 3380 pts/0 R+   0:00 ps aux
+UID          PID    PPID  C STIME TTY          TIME CMD
+root           1       0  0 01:27 ?        00:00:00 sh -c hostname mini-box; hostname; ps -ef
+root           4       1  0 01:27 ?        00:00:00 ps -ef
 ```
 
-Từ terminal khác trên máy host, kiểm tra tiến trình `bash` (giả sử PID trên host là `18422`):
+Tiếp theo, chạy `sleep 30` trong `pid`, `uts`, `mnt` namespace mới rồi kiểm tra số inode namespace của nó từ bên ngoài:
 
 ```bash
-sudo ls -l /proc/18422/ns/
-sudo lsns -p 18422
-```
-
-Output trên host:
-
-```text
-lrwxrwxrwx 1 root root 0 Dec 17 10:15 cgroup -> 'cgroup:[4026531835]'
-lrwxrwxrwx 1 root root 0 Dec 17 10:15 mnt -> 'mnt:[4026532510]'
-lrwxrwxrwx 1 root root 0 Dec 17 10:15 net -> 'net:[4026531840]'
-lrwxrwxrwx 1 root root 0 Dec 17 10:15 pid -> 'pid:[4026532512]'
-lrwxrwxrwx 1 root root 0 Dec 17 10:15 uts -> 'uts:[4026532511]'
-
+$ sudo unshare --pid --fork --mount-proc --uts sleep 30 >/dev/null 2>&1 &
+$ sleep 0.5
+$ PID=$(pgrep -nf '^sleep 30$')
+$ sudo ls -l /proc/"$PID"/ns/ | grep -E ' (cgroup|mnt|net|pid|uts) ->'
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 cgroup -> cgroup:[4026534045]
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 mnt -> mnt:[4026534176]
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 net -> net:[4026534046]
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 pid -> pid:[4026534179]
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 uts -> uts:[4026534177]
+$ sudo lsns -p "$PID"
         NS TYPE   NPROCS   PID USER COMMAND
-4026531835 cgroup    118     1 root /sbin/init
-4026531840 net       118     1 root /sbin/init
-4026532510 mnt         1 18422 root bash
-4026532511 uts         1 18422 root bash
-4026532512 pid         1 18422 root bash
+4026531834 time        9     1 root sleep infinity
+4026531837 user       10     1 root sleep infinity
+4026534043 ipc         9     1 root sleep infinity
+4026534045 cgroup      9     1 root sleep infinity
+4026534046 net         9     1 root sleep infinity
+4026534176 mnt         2   159 root unshare --pid --fork --mount-proc --uts sleep 30
+4026534177 uts         2   159 root unshare --pid --fork --mount-proc --uts sleep 30
+4026534179 pid         1   160 root └─sleep 30
+$ sudo kill "$PID"
 ```
 
-**Đọc output:** `bash` thấy mình là PID 1 với hostname `mini-box`, nhưng host thấy nó là PID `18422`. Các inode của `mnt`, `uts`, `pid` tách riêng khỏi `/sbin/init`, còn `net` và `cgroup` vẫn dùng chung với host. Cờ `--mount-proc` gắn lại `/proc` mới; thiếu cờ này, `ps` sẽ vẫn đọc `/proc` của host.
+PID, thời điểm, số inode namespace và lệnh của PID 1 trên máy bạn sẽ khác (`systemd` hoặc `/sbin/init` trên Ubuntu thay vì `sleep infinity` trong container thử nghiệm). Điểm phải giống là `mnt`, `uts`, `pid` có số inode tách riêng khỏi PID 1, còn `cgroup` và `net` vẫn dùng chung.
+
+**Đọc output:** Ở khối đầu, tiến trình bên trong thấy mình là PID 1 với hostname `mini-box`. Ở khối sau, bên ngoài thấy `sleep 30` là một PID thường (`$PID`) có `mnt`, `uts`, `pid` tách riêng, còn `net` và `cgroup` vẫn dùng chung với host. Cờ `--mount-proc` gắn lại `/proc` mới; thiếu cờ này, `ps` sẽ vẫn đọc `/proc` của host.
 
 **Thử ở nhà:** Chạy `sudo unshare --uts --pid --fork --mount-proc bash`, đổi hostname rồi chạy `ps aux`. Ở terminal thứ hai chạy `sudo lsns -t pid` để thấy hai `pid` namespace song song. Gõ `exit` để thoát.
 
@@ -97,38 +93,33 @@ lrwxrwxrwx 1 root root 0 Dec 17 10:15 uts -> 'uts:[4026532511]'
 
 Namespaces chỉ ẩn tài nguyên, không ngăn tiến trình ăn hết RAM/CPU host. Linux hiện đại (Ubuntu 22.04+, RHEL 9+, Kubernetes 1.25+) dùng **cgroup v2** với một cây phân cấp duy nhất tại `/sys/fs/cgroup`.
 
-Khi bạn chạy:
+Các lệnh `docker` trên trang này chạy trực tiếp trên máy Ubuntu đã cài Docker (cách chuẩn bị máy nằm ở đầu [trang Linux](linux.html)).
+
+Khi bạn chạy container với `--memory` và `--cpus`, runtime tạo một thư mục cgroup v2 cho container, ghi PID của container vào `cgroup.procs` và ghi hạn mức vào các file điều khiển. Với cgroup v2 private namespace, bạn đọc thẳng `/sys/fs/cgroup` **bên trong container** nên chạy đúng với cả hai cgroup driver (`systemd` và `cgroupfs`):
 
 ```bash
-docker run -d --name demo-mem --memory 256m --cpus 0.5 alpine sleep 3600
-```
-
-Runtime tạo một thư mục cgroup v2 cho container, ghi PID của container vào `cgroup.procs` và ghi hạn mức vào các file điều khiển:
-
-```bash
-CID=$(docker inspect -f '{{.Id}}' demo-mem)
-CG="/sys/fs/cgroup/system.slice/docker-${CID}.scope"
-cat "$CG/cgroup.procs" "$CG/memory.max" "$CG/cpu.max"
-grep -E '^(oom|oom_kill) ' "$CG/memory.events"
-```
-
-Output thực tế:
-
-```text
-19204
+$ docker run -d --name lab-mem --memory 256m --cpus 0.5 alpine sleep 3600
+1db9af230f5d506b0ad72f8a2cdf646da0e8fd6df14cb9e9012a37a80fb7f545
+$ docker inspect -f '{{.State.Pid}}' lab-mem
+42639
+$ docker exec lab-mem sh -c 'cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max; grep -E "^(oom|oom_kill) " /sys/fs/cgroup/memory.events'
 268435456
 50000 100000
 oom 0
 oom_kill 0
+$ docker rm -f lab-mem
+lab-mem
 ```
+
+Container ID và PID trên host (`42639`) sẽ khác trên máy bạn. Bốn dòng giới hạn `268435456`, `50000 100000`, `oom 0`, `oom_kill 0` phải giống hệt.
 
 **Đọc output:**
 
-- `cgroup.procs` chứa `19204` (PID trên host của `sleep`). Mọi tiến trình con sinh ra tự động kế thừa cgroup này.
+- PID trên host của `sleep` (trong ví dụ là `42639`) được runtime ghi vào `cgroup.procs` trên host. Trên máy Ubuntu dùng `systemd` driver, thư mục đó nằm tại `/sys/fs/cgroup/system.slice/docker-<CID>.scope`; với `cgroupfs` driver, nó nằm tại `/sys/fs/cgroup/docker/<CID>`. Mọi tiến trình con sinh ra tự động kế thừa cgroup này.
 - `memory.max` là `268435456` byte (`256 MiB`). Khi tiến trình vượt ngưỡng và nhân không thu hồi kịp page cache, cgroup OOM killer giết tiến trình (exit code `137` = `128 + 9`), tăng `oom_kill` trong `memory.events`. Ngưỡng mềm `memory.high` giúp nhân ép thu hồi bộ nhớ và làm chậm tiến trình trước khi chạm ngưỡng cứng `memory.max`.
 - `cpu.max` là `50000 100000` (`<quota> <period>` theo microsecond): tiến trình được chạy tối đa `50 ms` trong mỗi chu kỳ `100 ms` (`0.5` CPU). Hết quota sớm thì bị nhân tạm dừng (**CFS throttling**) đến chu kỳ sau, ghi nhận trong `cpu.stat` (`nr_throttled`).
 
-**Thử ở nhà:** Chạy `docker run --rm --memory 32m --memory-swap 32m alpine sh -c 'dd if=/dev/zero of=/dev/shm/x bs=1M count=64'`, kiểm tra `echo $?` (ra `137`) và xem `dmesg | tail -n 5` để thấy dòng `Memory cgroup out of memory`.
+**Thử ở nhà:** Chạy `docker run --rm --memory 32m --memory-swap 32m alpine sh -c 'dd if=/dev/zero of=/dev/shm/x bs=1M count=64'`, kiểm tra `echo $?` (ra `137`) và xem `sudo dmesg | tail -n 5` để thấy dòng `Memory cgroup out of memory`.
 
 ## 4. OverlayFS, Image Layers và Copy-up
 
@@ -158,13 +149,10 @@ Cơ chế xử lý file của OverlayFS:
 
 Xem mount OverlayFS của container đang chạy:
 
+**Chỉ đọc, không cần chạy:** đường dẫn mount phụ thuộc storage driver (`overlay2` cổ điển hay `overlayfs` snapshotter của containerd) và cần có container đang chạy trên host.
+
 ```bash
-mount | grep overlay | head -n 1
-```
-
-Output (đã ngắt dòng):
-
-```text
+$ mount | grep overlay | head -n 1
 overlay on /var/lib/docker/overlay2/8a4f.../merged type overlay
 (rw,relatime,
  lowerdir=/var/lib/docker/overlay2/l/AB12...:/var/lib/docker/overlay2/l/CD34...,
@@ -172,18 +160,26 @@ overlay on /var/lib/docker/overlay2/8a4f.../merged type overlay
  workdir=/var/lib/docker/overlay2/8a4f.../work)
 ```
 
+Trên máy Ubuntu mới chưa chạy container thì lệnh này không in gì; nếu dùng `overlay2` có container đang chạy bạn sẽ thấy dòng chứa `/var/lib/docker/overlay2/...`, còn với containerd snapshotter đường dẫn sẽ nằm dưới `/var/lib/containerd/...`. (Output trên đã ngắt dòng cho dễ đọc.)
+
 **Đọc output:** Container thấy thư mục `merged` làm gốc. Mọi file mới ghi hoặc bị copy-up đều nằm trong `diff` (`upperdir`). Khi `docker rm`, chỉ có `diff` và `work` bị xóa, còn các layer trong `lowerdir` giữ nguyên.
 
-**Thử ở nhà:** Dựng OverlayFS thủ công không cần Docker:
+Dựng OverlayFS thủ công không cần Docker (chạy thẳng trên Ubuntu có `/tmp` là `ext4` hoặc `tmpfs`):
+
 ```bash
-mkdir -p /tmp/ovl/{lower,upper,work,merged}
-echo "old" > /tmp/ovl/lower/a.txt
-sudo mount -t overlay overlay -o lowerdir=/tmp/ovl/lower,upperdir=/tmp/ovl/upper,workdir=/tmp/ovl/work /tmp/ovl/merged
-echo "new" >> /tmp/ovl/merged/a.txt
-cat /tmp/ovl/lower/a.txt && cat /tmp/ovl/upper/a.txt
-sudo umount /tmp/ovl/merged && rm -rf /tmp/ovl
+$ mkdir -p /tmp/ovl/lower /tmp/ovl/upper /tmp/ovl/work /tmp/ovl/merged
+$ echo "old" > /tmp/ovl/lower/a.txt
+$ sudo mount -t overlay overlay -o lowerdir=/tmp/ovl/lower,upperdir=/tmp/ovl/upper,workdir=/tmp/ovl/work /tmp/ovl/merged
+$ echo "new" >> /tmp/ovl/merged/a.txt
+$ cat /tmp/ovl/lower/a.txt
+old
+$ cat /tmp/ovl/upper/a.txt
+old
+new
+$ sudo umount /tmp/ovl/merged && sudo rm -rf /tmp/ovl
 ```
-File ở `lower/` vẫn là `old`, còn bản mới xuất hiện ở `upper/` nhờ copy-up.
+
+Nội dung `lower/a.txt` vẫn là `old`, còn `upper/a.txt` chứa cả `old` lẫn `new` nhờ copy-up. Dùng `sudo rm -rf` để chắc chắn xóa được cả thư mục tạm do nhân tạo trong `work/`.
 
 ## 5. `chroot` và `pivot_root`
 
@@ -198,7 +194,7 @@ File ở `lower/` vẫn là `old`, còn bản mới xuất hiện ở `upper/` n
 
 Trong `chroot`, tiến trình có quyền root có thể thoát về `/` của host bằng cách gọi `chroot` vào thư mục con mà không `chdir` rồi đi ngược `cd ../../../..`. Ngược lại, `pivot_root` hoán đổi root mount của toàn bộ mount namespace rồi unmount hẳn rootfs cũ, nên `runc` luôn ưu tiên `pivot_root`.
 
-**Thử ở nhà:** Xuất rootfs Alpine ra `/tmp/alpine-fs` bằng `mkdir -p /tmp/alpine-fs && docker export $(docker create --name tmp-a alpine) | tar -C /tmp/alpine-fs -xf -`, chạy `sudo chroot /tmp/alpine-fs /bin/sh` rồi `ls /`. Xong thì thoát và dọn bằng `docker rm tmp-a && rm -rf /tmp/alpine-fs`.
+**Thử ở nhà:** Xuất rootfs Alpine ra `/tmp/alpine-fs` bằng `mkdir -p /tmp/alpine-fs && docker export $(docker create --name tmp-a alpine) | tar -C /tmp/alpine-fs -xf -`, chạy `sudo chroot /tmp/alpine-fs /bin/sh` rồi `ls /`. Xong thì thoát và dọn bằng `docker rm tmp-a && sudo rm -rf /tmp/alpine-fs`.
 
 ## 6. Capabilities, Seccomp và Rootless
 
@@ -208,14 +204,11 @@ Mặc định container chạy bằng UID 0 (`root`), nhưng vẫn không thể 
 Nhân Linux chia quyền của `root` thành hơn 40 mảnh nhỏ gọi là **capabilities** (ví dụ `CAP_NET_BIND_SERVICE` mở port dưới 1024, `CAP_NET_ADMIN` chỉnh mạng/iptables, `CAP_SYS_ADMIN` quyền rộng gần bằng root). Docker chỉ cấp mặc định ~14 capabilities an toàn.
 
 ```bash
-docker run --rm alpine sh -c 'apk add -q libcap && capsh --print | grep ^Current:'
-```
-
-Output:
-
-```text
+$ docker run --rm alpine sh -c 'apk add -q libcap && capsh --print | grep ^Current:'
 Current: cap_chown,cap_dac_override,cap_fowner,cap_fsetid,cap_kill,cap_setgid,cap_setuid,cap_setpcap,cap_net_bind_service,cap_net_raw,cap_sys_chroot,cap_mknod,cap_audit_write,cap_setfcap=ep
 ```
+
+Lệnh cần kết nối internet để `apk add` tải `libcap`. Danh sách capability có thể khác nhẹ tùy phiên bản Docker, nhưng không có `cap_sys_admin`, `cap_net_admin` hay `cap_sys_module`.
 
 **Đọc output:** Thiếu `cap_net_admin` nên `ip route add` trong container sẽ báo `Operation not permitted`. Chuẩn production là `--cap-drop=ALL` rồi chỉ `--cap-add` đúng quyền cần thiết, tránh `--privileged`.
 
@@ -231,7 +224,7 @@ Ngay cả khi cắt capabilities và bật Seccomp, tiến trình vẫn mang UID
 
 Nếu xảy ra container escape, tiến trình chỉ là user `100000` không có quyền trên host. Đánh đổi là mạng phức tạp hơn (dùng `slirp4netns` hoặc `pasta`).
 
-**Thử ở nhà:** Chạy `docker run --rm --cap-drop=ALL alpine ping -c 1 1.1.1.1` để thấy lỗi `Operation not permitted`, rồi thêm `--cap-add=NET_RAW` để thấy ping thành công.
+**Thử ở nhà:** Chạy `docker run --rm --cap-drop=ALL alpine ip link add dummy0 type dummy` để thấy lỗi `RTNETLINK answers: Operation not permitted`, rồi thêm `--cap-add=NET_ADMIN` để thấy lệnh thành công (exit code `0`). (Không nên dùng `ping` để thử `CAP_NET_RAW`, vì trên nhiều máy Linux/Docker hiện đại `net.ipv4.ping_group_range` cho phép gửi ICMP mà không cần `CAP_NET_RAW`.)
 
 ## 7. Chuỗi Runtime, chuẩn OCI và CRI
 
@@ -246,19 +239,18 @@ docker CLI -> dockerd -> containerd -> containerd-shim -> runc (thoát) -> app (
 - **`runc`:** low-level **OCI runtime**. Đọc `config.json` (OCI Runtime Spec) và `rootfs` (từ OCI Image Spec), gọi `clone()`, thiết lập cgroups/seccomp/`pivot_root`, rồi `execve()` thành tiến trình ứng dụng và biến mất.
 - **`containerd-shim`:** đứng làm cha trực tiếp của tiến trình container để giữ stdin/stdout/stderr và báo exit code. Nhờ `shim`, bạn có thể **restart hoặc nâng cấp `dockerd` và `containerd` mà không làm chết container đang chạy**.
 
-Kiểm tra cây tiến trình thực tế trên host:
+Kiểm tra cây tiến trình thực tế trên máy Ubuntu có cài Docker (tạo container tạm rồi dọn ngay):
 
 ```bash
-pstree -ps $(docker inspect -f '{{.State.Pid}}' demo-mem)
-```
-
-Output:
-
-```text
+$ docker run -d --name lab-tree alpine sleep 120
+$ pstree -ps "$(docker inspect -f '{{.State.Pid}}' lab-tree)"
 systemd(1)───containerd-shim(19183)───sleep(19204)
+$ docker rm -f lab-tree
 ```
 
-**Đọc output:** Cha của `sleep(19204)` là `containerd-shim(19183)`, không phải `dockerd` hay `containerd`.
+Số PID (`19183`, `19204`) và tiến trình gốc (`systemd` hay `init`) trên máy bạn sẽ khác, nhưng cha trực tiếp của `sleep` phải là `containerd-shim` (hoặc `containerd-shim-runc-v2`).
+
+**Đọc output:** Cha của `sleep` là `containerd-shim`, không phải `dockerd` hay `containerd`.
 
 ### Chuẩn OCI và lý do Kubernetes bỏ `dockershim`
 **OCI (Open Container Initiative)** gồm **Image Spec** (định dạng tar layer và manifest chuẩn) và **Runtime Spec** (`config.json` cho `runc`, `crun`, `gVisor`). **CRI (Container Runtime Interface)** là chuẩn gRPC của Kubernetes để `kubelet` gọi runtime.
@@ -270,7 +262,7 @@ Từ K8s 1.24+:   kubelet -> (CRI gRPC) -> containerd -> shim -> runc
 
 Kubernetes bỏ `dockershim` từ bản 1.24 vì `dockerd` nằm giữa là thừa: `containerd` và `CRI-O` đã hỗ trợ CRI trực tiếp. Bỏ `dockershim` không làm mất khả năng chạy Docker image, vì mọi image do `docker build` tạo ra đều tuân thủ OCI Image Spec.
 
-**Thử ở nhà:** Chạy `docker run -d --name tree-demo alpine sleep 120`, rồi chạy `ps -ef | grep -E 'containerd-shim|sleep'` để thấy PPID của `sleep` trỏ về `containerd-shim`. Dọn bằng `docker rm -f tree-demo`.
+**Thử ở nhà:** Chạy `docker run -d --name lab-tree alpine sleep 120`, rồi chạy `ps -ef | grep -E 'containerd-shim|sleep'` để thấy PPID của `sleep` trỏ về `containerd-shim`. Dọn bằng `docker rm -f lab-tree`.
 
 ## 8. PID 1 trong container: Tín hiệu và Zombie
 
@@ -292,7 +284,7 @@ CMD ["python3", "app.py"]
 
 Khi dùng shell form, `docker stop` gửi `SIGTERM` cho `/bin/sh` (PID 1), `/bin/sh` phớt lờ, Docker chờ đúng 10 giây rồi gửi `SIGKILL` (exit code `137`) làm rơi request đang xử lý. Dùng `tini` (hoặc cờ `docker run --init`) giải quyết triệt để cả hai vấn đề.
 
-**Thử ở nhà:** So sánh thời gian dừng giữa `docker run -d --name slow alpine sh -c 'sleep 300' && time docker stop slow` (~10s) và `docker run -d --init --name fast alpine sh -c 'sleep 300' && time docker stop fast` (<1s). Dọn bằng `docker rm slow fast`.
+**Thử ở nhà:** So sánh thời gian dừng và exit code giữa `docker run -d --name slow alpine sh -c 'sleep 300' && time docker stop slow` (~10s, exit code `137`) và `docker run -d --init --name fast alpine sh -c 'sleep 300' && time docker stop fast` (<1s, exit code `143`). Dọn bằng `docker rm slow fast`.
 
 ## 9. Tự dựng mini container trong ~60 dòng Go
 
@@ -377,21 +369,25 @@ func must(err error) {
 ## 11. Lỗi hay gặp và cách debug
 
 ### 1. Container chết với Exit Code 137 (OOM Killed)
+
 - **Triệu chứng:** `docker ps -a` báo `Exited (137)`.
-- **Kiểm tra:** `docker inspect -f '{{.State.OOMKilled}}' <cid>` và `dmesg -T | grep -i oom | tail -n 5`.
+- **Kiểm tra:** `docker inspect -f '{{.State.OOMKilled}}' <cid>` và `sudo dmesg -T | grep -i oom | tail -n 5`.
 - **Ý nghĩa:** Nếu `OOMKilled` là `true`, container vượt `memory.max`. Chú ý các runtime cũ (JVM/Node) có thể đọc nhầm RAM của host thay vì cgroup v2.
 
 ### 2. CPU thấp nhưng p99 latency tăng vọt (CFS Throttling)
+
 - **Triệu chứng:** Biểu đồ CPU dưới 60% nhưng request bị chậm từng nhịp.
-- **Kiểm tra:** `cat /sys/fs/cgroup/system.slice/docker-<cid>.scope/cpu.stat`.
+- **Kiểm tra:** `docker exec <cid> cat /sys/fs/cgroup/cpu.stat` (chạy đúng với cả `systemd` lẫn `cgroupfs` driver; với image không có shell như `distroless`, đọc trực tiếp trên host tại `/sys/fs/cgroup/system.slice/docker-<cid>.scope/cpu.stat` hoặc `/sys/fs/cgroup/docker/<cid>/cpu.stat`).
 - **Ý nghĩa:** Nếu `nr_throttled` và `throttled_usec` tăng nhanh, ứng dụng nhiều thread đang tiêu hết quota sớm trong chu kỳ 100 ms rồi bị nhân đóng băng phần thời gian còn lại.
 
 ### 3. Đĩa đầy bất thường ở `/var/lib/docker/overlay2`
+
 - **Triệu chứng:** `No space left on device` dù ảnh nhỏ.
 - **Kiểm tra:** `docker system df -v` và `sudo lsof +L1 | grep deleted`.
 - **Ý nghĩa:** Ứng dụng ghi file lớn vào `upperdir` (gây copy-up hoặc phình writable layer), hoặc giữ file descriptor tới file đã xóa khiến nhân chưa trả dung lượng đĩa.
 
 ### 4. `docker stop` treo đúng 10 giây hoặc nhiều tiến trình `<defunct>`
+
 - **Triệu chứng:** Rolling update chậm, lỗi 502 lúc tắt container.
 - **Kiểm tra:** `docker exec <cid> ps -ef`.
 - **Ý nghĩa:** PID 1 là `/bin/sh` (shell form) hoặc app không xử lý `SIGTERM`/không `wait()` zombie. Chuyển sang exec form và thêm `tini`.

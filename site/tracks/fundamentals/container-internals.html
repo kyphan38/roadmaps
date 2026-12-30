@@ -95,61 +95,61 @@
 </table></div>
 <p>Mỗi namespace có một số inode duy nhất hiển thị tại <code>/proc/&lt;pid&gt;/ns/</code>. Hai tiến trình có cùng số inode ở một loại namespace nghĩa là đang dùng chung namespace đó.</p>
 <p>Ví dụ tạo một shell trong <code>pid</code>, <code>uts</code>, <code>mnt</code> namespace mới bằng <code>unshare</code>:</p>
-<pre><code class="language-bash">sudo unshare --pid --fork --mount-proc --uts bash
-hostname mini-box &amp;&amp; hostname
-ps aux
+<pre><code class="language-bash">$ sudo unshare --pid --fork --mount-proc --uts sh -c 'hostname mini-box; hostname; ps -ef'
+mini-box
+UID          PID    PPID  C STIME TTY          TIME CMD
+root           1       0  0 01:27 ?        00:00:00 sh -c hostname mini-box; hostname; ps -ef
+root           4       1  0 01:27 ?        00:00:00 ps -ef
 </code></pre>
-<p>Output bên trong namespace mới:</p>
-<pre><code class="language-text">mini-box
-USER  PID %CPU %MEM   VSZ  RSS TTY   STAT TIME COMMAND
-root    1  0.0  0.1  8560 4120 pts/0 S    0:00 bash
-root    6  0.0  0.0 10068 3380 pts/0 R+   0:00 ps aux
-</code></pre>
-<p>Từ terminal khác trên máy host, kiểm tra tiến trình <code>bash</code> (giả sử PID trên host là <code>18422</code>):</p>
-<pre><code class="language-bash">sudo ls -l /proc/18422/ns/
-sudo lsns -p 18422
-</code></pre>
-<p>Output trên host:</p>
-<pre><code class="language-text">lrwxrwxrwx 1 root root 0 Dec 17 10:15 cgroup -&gt; 'cgroup:[4026531835]'
-lrwxrwxrwx 1 root root 0 Dec 17 10:15 mnt -&gt; 'mnt:[4026532510]'
-lrwxrwxrwx 1 root root 0 Dec 17 10:15 net -&gt; 'net:[4026531840]'
-lrwxrwxrwx 1 root root 0 Dec 17 10:15 pid -&gt; 'pid:[4026532512]'
-lrwxrwxrwx 1 root root 0 Dec 17 10:15 uts -&gt; 'uts:[4026532511]'
-
+<p>Tiếp theo, chạy <code>sleep 30</code> trong <code>pid</code>, <code>uts</code>, <code>mnt</code> namespace mới rồi kiểm tra số inode namespace của nó từ bên ngoài:</p>
+<pre><code class="language-bash">$ sudo unshare --pid --fork --mount-proc --uts sleep 30 &gt;/dev/null 2&gt;&amp;1 &amp;
+$ sleep 0.5
+$ PID=$(pgrep -nf '^sleep 30$')
+$ sudo ls -l /proc/&quot;$PID&quot;/ns/ | grep -E ' (cgroup|mnt|net|pid|uts) -&gt;'
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 cgroup -&gt; cgroup:[4026534045]
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 mnt -&gt; mnt:[4026534176]
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 net -&gt; net:[4026534046]
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 pid -&gt; pid:[4026534179]
+lrwxrwxrwx 1 root root 0 Dec 30 01:27 uts -&gt; uts:[4026534177]
+$ sudo lsns -p &quot;$PID&quot;
         NS TYPE   NPROCS   PID USER COMMAND
-4026531835 cgroup    118     1 root /sbin/init
-4026531840 net       118     1 root /sbin/init
-4026532510 mnt         1 18422 root bash
-4026532511 uts         1 18422 root bash
-4026532512 pid         1 18422 root bash
+4026531834 time        9     1 root sleep infinity
+4026531837 user       10     1 root sleep infinity
+4026534043 ipc         9     1 root sleep infinity
+4026534045 cgroup      9     1 root sleep infinity
+4026534046 net         9     1 root sleep infinity
+4026534176 mnt         2   159 root unshare --pid --fork --mount-proc --uts sleep 30
+4026534177 uts         2   159 root unshare --pid --fork --mount-proc --uts sleep 30
+4026534179 pid         1   160 root └─sleep 30
+$ sudo kill &quot;$PID&quot;
 </code></pre>
-<p><strong>Đọc output:</strong> <code>bash</code> thấy mình là PID 1 với hostname <code>mini-box</code>, nhưng host thấy nó là PID <code>18422</code>. Các inode của <code>mnt</code>, <code>uts</code>, <code>pid</code> tách riêng khỏi <code>/sbin/init</code>, còn <code>net</code> và <code>cgroup</code> vẫn dùng chung với host. Cờ <code>--mount-proc</code> gắn lại <code>/proc</code> mới; thiếu cờ này, <code>ps</code> sẽ vẫn đọc <code>/proc</code> của host.</p>
+<p>PID, thời điểm, số inode namespace và lệnh của PID 1 trên máy bạn sẽ khác (<code>systemd</code> hoặc <code>/sbin/init</code> trên Ubuntu thay vì <code>sleep infinity</code> trong container thử nghiệm). Điểm phải giống là <code>mnt</code>, <code>uts</code>, <code>pid</code> có số inode tách riêng khỏi PID 1, còn <code>cgroup</code> và <code>net</code> vẫn dùng chung.</p>
+<p><strong>Đọc output:</strong> Ở khối đầu, tiến trình bên trong thấy mình là PID 1 với hostname <code>mini-box</code>. Ở khối sau, bên ngoài thấy <code>sleep 30</code> là một PID thường (<code>$PID</code>) có <code>mnt</code>, <code>uts</code>, <code>pid</code> tách riêng, còn <code>net</code> và <code>cgroup</code> vẫn dùng chung với host. Cờ <code>--mount-proc</code> gắn lại <code>/proc</code> mới; thiếu cờ này, <code>ps</code> sẽ vẫn đọc <code>/proc</code> của host.</p>
 <p><strong>Thử ở nhà:</strong> Chạy <code>sudo unshare --uts --pid --fork --mount-proc bash</code>, đổi hostname rồi chạy <code>ps aux</code>. Ở terminal thứ hai chạy <code>sudo lsns -t pid</code> để thấy hai <code>pid</code> namespace song song. Gõ <code>exit</code> để thoát.</p>
 <h2 id="3-cgroups-v2-gioi-han-cpu-va-ram-duoi-nen">3. Cgroups v2: Giới hạn CPU và RAM dưới nền</h2>
 <p>Namespaces chỉ ẩn tài nguyên, không ngăn tiến trình ăn hết RAM/CPU host. Linux hiện đại (Ubuntu 22.04+, RHEL 9+, Kubernetes 1.25+) dùng <strong>cgroup v2</strong> với một cây phân cấp duy nhất tại <code>/sys/fs/cgroup</code>.</p>
-<p>Khi bạn chạy:</p>
-<pre><code class="language-bash">docker run -d --name demo-mem --memory 256m --cpus 0.5 alpine sleep 3600
-</code></pre>
-<p>Runtime tạo một thư mục cgroup v2 cho container, ghi PID của container vào <code>cgroup.procs</code> và ghi hạn mức vào các file điều khiển:</p>
-<pre><code class="language-bash">CID=$(docker inspect -f '{{.Id}}' demo-mem)
-CG=&quot;/sys/fs/cgroup/system.slice/docker-${CID}.scope&quot;
-cat &quot;$CG/cgroup.procs&quot; &quot;$CG/memory.max&quot; &quot;$CG/cpu.max&quot;
-grep -E '^(oom|oom_kill) ' &quot;$CG/memory.events&quot;
-</code></pre>
-<p>Output thực tế:</p>
-<pre><code class="language-text">19204
+<p>Các lệnh <code>docker</code> trên trang này chạy trực tiếp trên máy Ubuntu đã cài Docker (cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>).</p>
+<p>Khi bạn chạy container với <code>--memory</code> và <code>--cpus</code>, runtime tạo một thư mục cgroup v2 cho container, ghi PID của container vào <code>cgroup.procs</code> và ghi hạn mức vào các file điều khiển. Với cgroup v2 private namespace, bạn đọc thẳng <code>/sys/fs/cgroup</code> <strong>bên trong container</strong> nên chạy đúng với cả hai cgroup driver (<code>systemd</code> và <code>cgroupfs</code>):</p>
+<pre><code class="language-bash">$ docker run -d --name lab-mem --memory 256m --cpus 0.5 alpine sleep 3600
+1db9af230f5d506b0ad72f8a2cdf646da0e8fd6df14cb9e9012a37a80fb7f545
+$ docker inspect -f '{{.State.Pid}}' lab-mem
+42639
+$ docker exec lab-mem sh -c 'cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max; grep -E &quot;^(oom|oom_kill) &quot; /sys/fs/cgroup/memory.events'
 268435456
 50000 100000
 oom 0
 oom_kill 0
+$ docker rm -f lab-mem
+lab-mem
 </code></pre>
+<p>Container ID và PID trên host (<code>42639</code>) sẽ khác trên máy bạn. Bốn dòng giới hạn <code>268435456</code>, <code>50000 100000</code>, <code>oom 0</code>, <code>oom_kill 0</code> phải giống hệt.</p>
 <p><strong>Đọc output:</strong></p>
 <ul>
-<li><code>cgroup.procs</code> chứa <code>19204</code> (PID trên host của <code>sleep</code>). Mọi tiến trình con sinh ra tự động kế thừa cgroup này.</li>
+<li>PID trên host của <code>sleep</code> (trong ví dụ là <code>42639</code>) được runtime ghi vào <code>cgroup.procs</code> trên host. Trên máy Ubuntu dùng <code>systemd</code> driver, thư mục đó nằm tại <code>/sys/fs/cgroup/system.slice/docker-&lt;CID&gt;.scope</code>; với <code>cgroupfs</code> driver, nó nằm tại <code>/sys/fs/cgroup/docker/&lt;CID&gt;</code>. Mọi tiến trình con sinh ra tự động kế thừa cgroup này.</li>
 <li><code>memory.max</code> là <code>268435456</code> byte (<code>256 MiB</code>). Khi tiến trình vượt ngưỡng và nhân không thu hồi kịp page cache, cgroup OOM killer giết tiến trình (exit code <code>137</code> = <code>128 + 9</code>), tăng <code>oom_kill</code> trong <code>memory.events</code>. Ngưỡng mềm <code>memory.high</code> giúp nhân ép thu hồi bộ nhớ và làm chậm tiến trình trước khi chạm ngưỡng cứng <code>memory.max</code>.</li>
 <li><code>cpu.max</code> là <code>50000 100000</code> (<code>&lt;quota&gt; &lt;period&gt;</code> theo microsecond): tiến trình được chạy tối đa <code>50 ms</code> trong mỗi chu kỳ <code>100 ms</code> (<code>0.5</code> CPU). Hết quota sớm thì bị nhân tạm dừng (<strong>CFS throttling</strong>) đến chu kỳ sau, ghi nhận trong <code>cpu.stat</code> (<code>nr_throttled</code>).</li>
 </ul>
-<p><strong>Thử ở nhà:</strong> Chạy <code>docker run --rm --memory 32m --memory-swap 32m alpine sh -c 'dd if=/dev/zero of=/dev/shm/x bs=1M count=64'</code>, kiểm tra <code>echo $?</code> (ra <code>137</code>) và xem <code>dmesg | tail -n 5</code> để thấy dòng <code>Memory cgroup out of memory</code>.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>docker run --rm --memory 32m --memory-swap 32m alpine sh -c 'dd if=/dev/zero of=/dev/shm/x bs=1M count=64'</code>, kiểm tra <code>echo $?</code> (ra <code>137</code>) và xem <code>sudo dmesg | tail -n 5</code> để thấy dòng <code>Memory cgroup out of memory</code>.</p>
 <h2 id="4-overlayfs-image-layers-va-copy-up">4. OverlayFS, Image Layers và Copy-up</h2>
 <p>Container image gồm nhiều <strong>layer chỉ đọc (read-only)</strong> xếp chồng nhau. Nhiều container từ cùng một image dùng chung các layer này trên đĩa và trong page cache. Nhân Linux ghép chúng thành một cây thư mục bằng <strong>OverlayFS</strong> gồm 4 thành phần:</p>
 <ul>
@@ -174,25 +174,29 @@ upperdir/     lowerdir/ (nhiều lớp read-only)
 <li><strong>Xóa file ở <code>lowerdir</code> (Whiteout):</strong> nhân tạo một character device <code>0/0</code> cùng tên trong <code>upperdir</code> để che file ở dưới.</li>
 </ul>
 <p>Xem mount OverlayFS của container đang chạy:</p>
-<pre><code class="language-bash">mount | grep overlay | head -n 1
-</code></pre>
-<p>Output (đã ngắt dòng):</p>
-<pre><code class="language-text">overlay on /var/lib/docker/overlay2/8a4f.../merged type overlay
+<p><strong>Chỉ đọc, không cần chạy:</strong> đường dẫn mount phụ thuộc storage driver (<code>overlay2</code> cổ điển hay <code>overlayfs</code> snapshotter của containerd) và cần có container đang chạy trên host.</p>
+<pre><code class="language-bash">$ mount | grep overlay | head -n 1
+overlay on /var/lib/docker/overlay2/8a4f.../merged type overlay
 (rw,relatime,
  lowerdir=/var/lib/docker/overlay2/l/AB12...:/var/lib/docker/overlay2/l/CD34...,
  upperdir=/var/lib/docker/overlay2/8a4f.../diff,
  workdir=/var/lib/docker/overlay2/8a4f.../work)
 </code></pre>
+<p>Trên máy Ubuntu mới chưa chạy container thì lệnh này không in gì; nếu dùng <code>overlay2</code> có container đang chạy bạn sẽ thấy dòng chứa <code>/var/lib/docker/overlay2/...</code>, còn với containerd snapshotter đường dẫn sẽ nằm dưới <code>/var/lib/containerd/...</code>. (Output trên đã ngắt dòng cho dễ đọc.)</p>
 <p><strong>Đọc output:</strong> Container thấy thư mục <code>merged</code> làm gốc. Mọi file mới ghi hoặc bị copy-up đều nằm trong <code>diff</code> (<code>upperdir</code>). Khi <code>docker rm</code>, chỉ có <code>diff</code> và <code>work</code> bị xóa, còn các layer trong <code>lowerdir</code> giữ nguyên.</p>
-<p><strong>Thử ở nhà:</strong> Dựng OverlayFS thủ công không cần Docker:</p>
-<pre><code class="language-bash">mkdir -p /tmp/ovl/{lower,upper,work,merged}
-echo &quot;old&quot; &gt; /tmp/ovl/lower/a.txt
-sudo mount -t overlay overlay -o lowerdir=/tmp/ovl/lower,upperdir=/tmp/ovl/upper,workdir=/tmp/ovl/work /tmp/ovl/merged
-echo &quot;new&quot; &gt;&gt; /tmp/ovl/merged/a.txt
-cat /tmp/ovl/lower/a.txt &amp;&amp; cat /tmp/ovl/upper/a.txt
-sudo umount /tmp/ovl/merged &amp;&amp; rm -rf /tmp/ovl
+<p>Dựng OverlayFS thủ công không cần Docker (chạy thẳng trên Ubuntu có <code>/tmp</code> là <code>ext4</code> hoặc <code>tmpfs</code>):</p>
+<pre><code class="language-bash">$ mkdir -p /tmp/ovl/lower /tmp/ovl/upper /tmp/ovl/work /tmp/ovl/merged
+$ echo &quot;old&quot; &gt; /tmp/ovl/lower/a.txt
+$ sudo mount -t overlay overlay -o lowerdir=/tmp/ovl/lower,upperdir=/tmp/ovl/upper,workdir=/tmp/ovl/work /tmp/ovl/merged
+$ echo &quot;new&quot; &gt;&gt; /tmp/ovl/merged/a.txt
+$ cat /tmp/ovl/lower/a.txt
+old
+$ cat /tmp/ovl/upper/a.txt
+old
+new
+$ sudo umount /tmp/ovl/merged &amp;&amp; sudo rm -rf /tmp/ovl
 </code></pre>
-<p>File ở <code>lower/</code> vẫn là <code>old</code>, còn bản mới xuất hiện ở <code>upper/</code> nhờ copy-up.</p>
+<p>Nội dung <code>lower/a.txt</code> vẫn là <code>old</code>, còn <code>upper/a.txt</code> chứa cả <code>old</code> lẫn <code>new</code> nhờ copy-up. Dùng <code>sudo rm -rf</code> để chắc chắn xóa được cả thư mục tạm do nhân tạo trong <code>work/</code>.</p>
 <h2 id="5-chroot-va-pivot_root">5. <code>chroot</code> và <code>pivot_root</code></h2>
 <p>Để ép tiến trình coi <code>merged</code> là <code>/</code>, Linux có hai system call:</p>
 <div class="fx-table"><table>
@@ -227,16 +231,15 @@ sudo umount /tmp/ovl/merged &amp;&amp; rm -rf /tmp/ovl
 </tbody>
 </table></div>
 <p>Trong <code>chroot</code>, tiến trình có quyền root có thể thoát về <code>/</code> của host bằng cách gọi <code>chroot</code> vào thư mục con mà không <code>chdir</code> rồi đi ngược <code>cd ../../../..</code>. Ngược lại, <code>pivot_root</code> hoán đổi root mount của toàn bộ mount namespace rồi unmount hẳn rootfs cũ, nên <code>runc</code> luôn ưu tiên <code>pivot_root</code>.</p>
-<p><strong>Thử ở nhà:</strong> Xuất rootfs Alpine ra <code>/tmp/alpine-fs</code> bằng <code>mkdir -p /tmp/alpine-fs &amp;&amp; docker export $(docker create --name tmp-a alpine) | tar -C /tmp/alpine-fs -xf -</code>, chạy <code>sudo chroot /tmp/alpine-fs /bin/sh</code> rồi <code>ls /</code>. Xong thì thoát và dọn bằng <code>docker rm tmp-a &amp;&amp; rm -rf /tmp/alpine-fs</code>.</p>
+<p><strong>Thử ở nhà:</strong> Xuất rootfs Alpine ra <code>/tmp/alpine-fs</code> bằng <code>mkdir -p /tmp/alpine-fs &amp;&amp; docker export $(docker create --name tmp-a alpine) | tar -C /tmp/alpine-fs -xf -</code>, chạy <code>sudo chroot /tmp/alpine-fs /bin/sh</code> rồi <code>ls /</code>. Xong thì thoát và dọn bằng <code>docker rm tmp-a &amp;&amp; sudo rm -rf /tmp/alpine-fs</code>.</p>
 <h2 id="6-capabilities-seccomp-va-rootless">6. Capabilities, Seccomp và Rootless</h2>
 <p>Mặc định container chạy bằng UID 0 (<code>root</code>), nhưng vẫn không thể format đĩa host hay tải kernel module nhờ ba lớp khóa:</p>
 <h3 id="linux-capabilities">Linux Capabilities</h3>
 <p>Nhân Linux chia quyền của <code>root</code> thành hơn 40 mảnh nhỏ gọi là <strong>capabilities</strong> (ví dụ <code>CAP_NET_BIND_SERVICE</code> mở port dưới 1024, <code>CAP_NET_ADMIN</code> chỉnh mạng/iptables, <code>CAP_SYS_ADMIN</code> quyền rộng gần bằng root). Docker chỉ cấp mặc định ~14 capabilities an toàn.</p>
-<pre><code class="language-bash">docker run --rm alpine sh -c 'apk add -q libcap &amp;&amp; capsh --print | grep ^Current:'
+<pre><code class="language-bash">$ docker run --rm alpine sh -c 'apk add -q libcap &amp;&amp; capsh --print | grep ^Current:'
+Current: cap_chown,cap_dac_override,cap_fowner,cap_fsetid,cap_kill,cap_setgid,cap_setuid,cap_setpcap,cap_net_bind_service,cap_net_raw,cap_sys_chroot,cap_mknod,cap_audit_write,cap_setfcap=ep
 </code></pre>
-<p>Output:</p>
-<pre><code class="language-text">Current: cap_chown,cap_dac_override,cap_fowner,cap_fsetid,cap_kill,cap_setgid,cap_setuid,cap_setpcap,cap_net_bind_service,cap_net_raw,cap_sys_chroot,cap_mknod,cap_audit_write,cap_setfcap=ep
-</code></pre>
+<p>Lệnh cần kết nối internet để <code>apk add</code> tải <code>libcap</code>. Danh sách capability có thể khác nhẹ tùy phiên bản Docker, nhưng không có <code>cap_sys_admin</code>, <code>cap_net_admin</code> hay <code>cap_sys_module</code>.</p>
 <p><strong>Đọc output:</strong> Thiếu <code>cap_net_admin</code> nên <code>ip route add</code> trong container sẽ báo <code>Operation not permitted</code>. Chuẩn production là <code>--cap-drop=ALL</code> rồi chỉ <code>--cap-add</code> đúng quyền cần thiết, tránh <code>--privileged</code>.</p>
 <h3 id="seccomp">Seccomp</h3>
 <p><strong>Seccomp</strong> (dùng bộ lọc BPF) là tường lửa cho <strong>system call</strong>. Profile mặc định của Docker/containerd chặn khoảng 44 syscall nguy hiểm (như <code>mount</code>, <code>reboot</code>, <code>kexec_load</code>, <code>bpf</code>) trên hơn 300 syscall của Linux, trả về <code>EPERM</code> nếu tiến trình gọi.</p>
@@ -245,7 +248,7 @@ sudo umount /tmp/ovl/merged &amp;&amp; rm -rf /tmp/ovl
 <pre><code class="language-text">0     100000     65536
 </code></pre>
 <p>Nếu xảy ra container escape, tiến trình chỉ là user <code>100000</code> không có quyền trên host. Đánh đổi là mạng phức tạp hơn (dùng <code>slirp4netns</code> hoặc <code>pasta</code>).</p>
-<p><strong>Thử ở nhà:</strong> Chạy <code>docker run --rm --cap-drop=ALL alpine ping -c 1 1.1.1.1</code> để thấy lỗi <code>Operation not permitted</code>, rồi thêm <code>--cap-add=NET_RAW</code> để thấy ping thành công.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>docker run --rm --cap-drop=ALL alpine ip link add dummy0 type dummy</code> để thấy lỗi <code>RTNETLINK answers: Operation not permitted</code>, rồi thêm <code>--cap-add=NET_ADMIN</code> để thấy lệnh thành công (exit code <code>0</code>). (Không nên dùng <code>ping</code> để thử <code>CAP_NET_RAW</code>, vì trên nhiều máy Linux/Docker hiện đại <code>net.ipv4.ping_group_range</code> cho phép gửi ICMP mà không cần <code>CAP_NET_RAW</code>.)</p>
 <h2 id="7-chuoi-runtime-chuan-oci-va-cri">7. Chuỗi Runtime, chuẩn OCI và CRI</h2>
 <p>Khi bạn chạy <code>docker run</code>, yêu cầu đi qua một chuỗi tách biệt:</p>
 <pre><code class="language-text">docker CLI -&gt; dockerd -&gt; containerd -&gt; containerd-shim -&gt; runc (thoát) -&gt; app (PID 1)
@@ -256,20 +259,21 @@ sudo umount /tmp/ovl/merged &amp;&amp; rm -rf /tmp/ovl
 <li><strong><code>runc</code>:</strong> low-level <strong>OCI runtime</strong>. Đọc <code>config.json</code> (OCI Runtime Spec) và <code>rootfs</code> (từ OCI Image Spec), gọi <code>clone()</code>, thiết lập cgroups/seccomp/<code>pivot_root</code>, rồi <code>execve()</code> thành tiến trình ứng dụng và biến mất.</li>
 <li><strong><code>containerd-shim</code>:</strong> đứng làm cha trực tiếp của tiến trình container để giữ stdin/stdout/stderr và báo exit code. Nhờ <code>shim</code>, bạn có thể <strong>restart hoặc nâng cấp <code>dockerd</code> và <code>containerd</code> mà không làm chết container đang chạy</strong>.</li>
 </ul>
-<p>Kiểm tra cây tiến trình thực tế trên host:</p>
-<pre><code class="language-bash">pstree -ps $(docker inspect -f '{{.State.Pid}}' demo-mem)
+<p>Kiểm tra cây tiến trình thực tế trên máy Ubuntu có cài Docker (tạo container tạm rồi dọn ngay):</p>
+<pre><code class="language-bash">$ docker run -d --name lab-tree alpine sleep 120
+$ pstree -ps &quot;$(docker inspect -f '{{.State.Pid}}' lab-tree)&quot;
+systemd(1)───containerd-shim(19183)───sleep(19204)
+$ docker rm -f lab-tree
 </code></pre>
-<p>Output:</p>
-<pre><code class="language-text">systemd(1)───containerd-shim(19183)───sleep(19204)
-</code></pre>
-<p><strong>Đọc output:</strong> Cha của <code>sleep(19204)</code> là <code>containerd-shim(19183)</code>, không phải <code>dockerd</code> hay <code>containerd</code>.</p>
+<p>Số PID (<code>19183</code>, <code>19204</code>) và tiến trình gốc (<code>systemd</code> hay <code>init</code>) trên máy bạn sẽ khác, nhưng cha trực tiếp của <code>sleep</code> phải là <code>containerd-shim</code> (hoặc <code>containerd-shim-runc-v2</code>).</p>
+<p><strong>Đọc output:</strong> Cha của <code>sleep</code> là <code>containerd-shim</code>, không phải <code>dockerd</code> hay <code>containerd</code>.</p>
 <h3 id="chuan-oci-va-ly-do-kubernetes-bo-dockershim">Chuẩn OCI và lý do Kubernetes bỏ <code>dockershim</code></h3>
 <p><strong>OCI (Open Container Initiative)</strong> gồm <strong>Image Spec</strong> (định dạng tar layer và manifest chuẩn) và <strong>Runtime Spec</strong> (<code>config.json</code> cho <code>runc</code>, <code>crun</code>, <code>gVisor</code>). <strong>CRI (Container Runtime Interface)</strong> là chuẩn gRPC của Kubernetes để <code>kubelet</code> gọi runtime.</p>
 <pre><code class="language-text">Trước K8s 1.24: kubelet -&gt; dockershim -&gt; dockerd -&gt; containerd -&gt; shim -&gt; runc
 Từ K8s 1.24+:   kubelet -&gt; (CRI gRPC) -&gt; containerd -&gt; shim -&gt; runc
 </code></pre>
 <p>Kubernetes bỏ <code>dockershim</code> từ bản 1.24 vì <code>dockerd</code> nằm giữa là thừa: <code>containerd</code> và <code>CRI-O</code> đã hỗ trợ CRI trực tiếp. Bỏ <code>dockershim</code> không làm mất khả năng chạy Docker image, vì mọi image do <code>docker build</code> tạo ra đều tuân thủ OCI Image Spec.</p>
-<p><strong>Thử ở nhà:</strong> Chạy <code>docker run -d --name tree-demo alpine sleep 120</code>, rồi chạy <code>ps -ef | grep -E 'containerd-shim|sleep'</code> để thấy PPID của <code>sleep</code> trỏ về <code>containerd-shim</code>. Dọn bằng <code>docker rm -f tree-demo</code>.</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>docker run -d --name lab-tree alpine sleep 120</code>, rồi chạy <code>ps -ef | grep -E 'containerd-shim|sleep'</code> để thấy PPID của <code>sleep</code> trỏ về <code>containerd-shim</code>. Dọn bằng <code>docker rm -f lab-tree</code>.</p>
 <h2 id="8-pid-1-trong-container-tin-hieu-va-zombie">8. PID 1 trong container: Tín hiệu và Zombie</h2>
 <p>Nhân Linux áp dụng hai quy tắc đặc biệt cho PID 1 trong mỗi <code>pid</code> namespace:</p>
 <ol>
@@ -285,7 +289,7 @@ ENTRYPOINT [&quot;/sbin/tini&quot;, &quot;--&quot;]
 CMD [&quot;python3&quot;, &quot;app.py&quot;]
 </code></pre>
 <p>Khi dùng shell form, <code>docker stop</code> gửi <code>SIGTERM</code> cho <code>/bin/sh</code> (PID 1), <code>/bin/sh</code> phớt lờ, Docker chờ đúng 10 giây rồi gửi <code>SIGKILL</code> (exit code <code>137</code>) làm rơi request đang xử lý. Dùng <code>tini</code> (hoặc cờ <code>docker run --init</code>) giải quyết triệt để cả hai vấn đề.</p>
-<p><strong>Thử ở nhà:</strong> So sánh thời gian dừng giữa <code>docker run -d --name slow alpine sh -c 'sleep 300' &amp;&amp; time docker stop slow</code> (~10s) và <code>docker run -d --init --name fast alpine sh -c 'sleep 300' &amp;&amp; time docker stop fast</code> (&lt;1s). Dọn bằng <code>docker rm slow fast</code>.</p>
+<p><strong>Thử ở nhà:</strong> So sánh thời gian dừng và exit code giữa <code>docker run -d --name slow alpine sh -c 'sleep 300' &amp;&amp; time docker stop slow</code> (~10s, exit code <code>137</code>) và <code>docker run -d --init --name fast alpine sh -c 'sleep 300' &amp;&amp; time docker stop fast</code> (&lt;1s, exit code <code>143</code>). Dọn bằng <code>docker rm slow fast</code>.</p>
 <h2 id="9-tu-dung-mini-container-trong-60-dong-go">9. Tự dựng mini container trong ~60 dòng Go</h2>
 <p>Đoạn mã Go rút gọn dưới đây (theo ý tưởng bài nói chuyện của Liz Rice tại <a href="https://github.com/lizrice/containers-from-scratch" target="_blank" rel="noopener">github.com/lizrice/containers-from-scratch</a>) minh họa kỹ thuật <strong>re-exec chính mình</strong> (<code>/proc/self/exe</code>) để tự dựng container không cần Docker:</p>
 <pre><code class="language-go">package main
@@ -399,13 +403,13 @@ func must(err error) {
 <h3 id="1-container-chet-voi-exit-code-137-oom-killed">1. Container chết với Exit Code 137 (OOM Killed)</h3>
 <ul>
 <li><strong>Triệu chứng:</strong> <code>docker ps -a</code> báo <code>Exited (137)</code>.</li>
-<li><strong>Kiểm tra:</strong> <code>docker inspect -f '{{.State.OOMKilled}}' &lt;cid&gt;</code> và <code>dmesg -T | grep -i oom | tail -n 5</code>.</li>
+<li><strong>Kiểm tra:</strong> <code>docker inspect -f '{{.State.OOMKilled}}' &lt;cid&gt;</code> và <code>sudo dmesg -T | grep -i oom | tail -n 5</code>.</li>
 <li><strong>Ý nghĩa:</strong> Nếu <code>OOMKilled</code> là <code>true</code>, container vượt <code>memory.max</code>. Chú ý các runtime cũ (JVM/Node) có thể đọc nhầm RAM của host thay vì cgroup v2.</li>
 </ul>
 <h3 id="2-cpu-thap-nhung-p99-latency-tang-vot-cfs-throttling">2. CPU thấp nhưng p99 latency tăng vọt (CFS Throttling)</h3>
 <ul>
 <li><strong>Triệu chứng:</strong> Biểu đồ CPU dưới 60% nhưng request bị chậm từng nhịp.</li>
-<li><strong>Kiểm tra:</strong> <code>cat /sys/fs/cgroup/system.slice/docker-&lt;cid&gt;.scope/cpu.stat</code>.</li>
+<li><strong>Kiểm tra:</strong> <code>docker exec &lt;cid&gt; cat /sys/fs/cgroup/cpu.stat</code> (chạy đúng với cả <code>systemd</code> lẫn <code>cgroupfs</code> driver; với image không có shell như <code>distroless</code>, đọc trực tiếp trên host tại <code>/sys/fs/cgroup/system.slice/docker-&lt;cid&gt;.scope/cpu.stat</code> hoặc <code>/sys/fs/cgroup/docker/&lt;cid&gt;/cpu.stat</code>).</li>
 <li><strong>Ý nghĩa:</strong> Nếu <code>nr_throttled</code> và <code>throttled_usec</code> tăng nhanh, ứng dụng nhiều thread đang tiêu hết quota sớm trong chu kỳ 100 ms rồi bị nhân đóng băng phần thời gian còn lại.</li>
 </ul>
 <h3 id="3-ia-ay-bat-thuong-o-varlibdockeroverlay2">3. Đĩa đầy bất thường ở <code>/var/lib/docker/overlay2</code></h3>

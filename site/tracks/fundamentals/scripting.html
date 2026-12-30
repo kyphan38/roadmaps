@@ -96,13 +96,14 @@ good_func() {
 </tr>
 </tbody>
 </table></div>
+<p>Cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>.</p>
 <pre><code class="language-bash">$ unset ENVIRONMENT
 $ bash -c ': &quot;${ENVIRONMENT:?ENVIRONMENT must be set}&quot;; echo &quot;running&quot;'
 bash: line 1: ENVIRONMENT: ENVIRONMENT must be set
 $ echo $?
-1
+127
 </code></pre>
-<p>Đọc output: dấu <code>:</code> ở đầu là lệnh rỗng (no-op builtin), chỉ có nhiệm vụ kích hoạt Bash đánh giá biểu thức bên trong. Vì <code>ENVIRONMENT</code> chưa đặt, Bash in đúng thông báo lỗi và thoát với exit code <code>1</code> mà không chạy dòng <code>echo "running"</code>.</p>
+<p>Đọc output: dấu <code>:</code> ở đầu là lệnh rỗng (no-op builtin), chỉ có nhiệm vụ kích hoạt Bash đánh giá biểu thức bên trong. Vì <code>ENVIRONMENT</code> chưa đặt, Bash in đúng thông báo lỗi và thoát ngay mà không chạy dòng <code>echo "running"</code> (trên <code>bash -c</code> không tương tác mã thoát là <code>127</code>; nếu gõ thẳng <code>: "${ENVIRONMENT:?...}"</code> trong shell tương tác mã thoát là <code>1</code>).</p>
 <h3 id="luon-boc-bien-trong-dau-ngoac-kep-double-quoting">Luôn bọc biến trong dấu ngoặc kép (Double-Quoting)</h3>
 <p>Khi không bọc ngoặc kép (<code>rm $file_path</code>), Bash thực hiện hai bước ngầm lên giá trị của biến:</p>
 <ol>
@@ -166,55 +167,67 @@ fi
 <p>Đọc code: <code>&amp;&amp;</code> yêu cầu cả hai điều kiện cùng đúng (khác với <code>||</code> là HOẶC). Dòng thông báo lỗi được đẩy ra stderr bằng <code>&gt;&amp;2</code> để không lẫn vào dữ liệu stdout.</p>
 <h3 id="thu-tu-chuyen-huong-file-21">Thứ tự chuyển hướng <code>&gt; file 2&gt;&amp;1</code></h3>
 <p>Mỗi tiến trình có fd <code>0</code> (<code>stdin</code>), <code>1</code> (<code>stdout</code>), <code>2</code> (<code>stderr</code>). Bash đọc các toán tử chuyển hướng <strong>từ trái sang phải</strong>, nên thứ tự đặt <code>2&gt;&amp;1</code> quyết định toàn bộ kết quả:</p>
-<pre><code class="language-bash"># ĐÚNG: 1) trỏ stdout -&gt; deploy.log, 2) trỏ stderr -&gt; nơi stdout đang trỏ (deploy.log)
-./deploy.sh &gt; deploy.log 2&gt;&amp;1
-
+<pre><code class="language-bash">$ mkdir -p ~/lab/redirect &amp;&amp; cd ~/lab/redirect
+$ printf '#!/usr/bin/env bash\necho ok\necho err &gt;&amp;2\n' &gt; deploy.sh &amp;&amp; chmod +x deploy.sh
+# ĐÚNG: 1) trỏ stdout -&gt; deploy.log, 2) trỏ stderr -&gt; nơi stdout đang trỏ (deploy.log)
+$ ./deploy.sh &gt; deploy.log 2&gt;&amp;1
+$ cat deploy.log
+ok
+err
 # SAI: 1) trỏ stderr -&gt; terminal (nơi stdout đang trỏ lúc đó), 2) mới trỏ stdout -&gt; deploy.log
-./deploy.sh 2&gt;&amp;1 &gt; deploy.log
+$ ./deploy.sh 2&gt;&amp;1 &gt; deploy.log
+err
+$ cat deploy.log
+ok
+$ cd ~ &amp;&amp; rm -r ~/lab/redirect
 </code></pre>
+<p>Output của cách đúng và sai sẽ giống hệt nhau trên mọi máy Linux có Bash.</p>
 <p>Đọc ví dụ: với cách viết sai ở dòng dưới, thông báo lỗi vẫn trôi ra màn hình thay vì vào <code>deploy.log</code>. (Trên Bash 4+, có thể viết tắt <code>&amp;&gt; deploy.log</code>, nhưng <code>&gt; deploy.log 2&gt;&amp;1</code> chạy được trên mọi POSIX shell.)</p>
 <h3 id="bay-subshell-khi-dung-pipe-voi-vong-lap-while">Bẫy Subshell khi dùng Pipe với vòng lặp <code>while</code></h3>
 <p>Đây là lỗi kinh điển khiến nhiều người mất hàng giờ debug:</p>
-<pre><code class="language-bash"># SAI: kết quả in ra 0!
-count=0
-cat hosts.txt | while read -r line; do
-  ((count++))
-done
-echo &quot;Total: $count&quot;
-# Output: Total: 0
-
+<pre><code class="language-bash">$ mkdir -p ~/lab/subshell &amp;&amp; cd ~/lab/subshell
+$ printf '# web servers\nweb1\nweb2\nweb3\n' &gt; hosts.txt
+# SAI: kết quả in ra 0!
+$ count=0
+$ cat hosts.txt | while read -r line; do count=$((count + 1)); done
+$ echo &quot;Total: $count&quot;
+Total: 0
 # ĐÚNG cách 1: đọc trực tiếp từ file bằng redirection
-count=0
-while read -r line; do
-  ((count++))
-done &lt; hosts.txt
-echo &quot;Total: $count&quot;
-
+$ count=0
+$ while read -r line; do count=$((count + 1)); done &lt; hosts.txt
+$ echo &quot;Total: $count&quot;
+Total: 4
 # ĐÚNG cách 2: khi đầu vào đến từ một lệnh, dùng process substitution &lt; &lt;(cmd)
-count=0
-while read -r line; do
-  ((count++))
-done &lt; &lt;(grep -v '^#' hosts.txt)
-echo &quot;Total: $count&quot;
+$ count=0
+$ while read -r line; do count=$((count + 1)); done &lt; &lt;(grep -v '^#' hosts.txt)
+$ echo &quot;Total: $count&quot;
+Total: 3
+$ cd ~ &amp;&amp; rm -r ~/lab/subshell
 </code></pre>
+<p>Ba dòng <code>Total: 0</code>, <code>Total: 4</code> và <code>Total: 3</code> sẽ giống hệt nhau trên mọi máy có Bash.</p>
 <p>Đọc output: trong Bash, mọi lệnh nối qua dấu pipe <code>|</code> chạy trong một <strong>subshell</strong> (tiến trình con) riêng. Biến <code>count</code> tăng bên trong subshell đó, rồi khi vòng <code>while</code> kết thúc, subshell biến mất mang theo giá trị mới, còn <code>count</code> ở shell cha vẫn là <code>0</code>. Đổi sang <code>&lt; hosts.txt</code> hoặc <strong>process substitution</strong> <code>&lt; &lt;(cmd)</code> giúp vòng lặp <code>while</code> chạy ngay trong shell hiện tại. (Lưu ý: với <code>set -e</code>, biểu thức <code>((count++))</code> khi <code>count=0</code> trả về exit code <code>1</code> vì giá trị trước khi tăng là <code>0</code>; nên viết <code>((++count))</code> hoặc <code>count=$((count + 1))</code> để an toàn tuyệt đối!)</p>
 <h2 id="4-xu-ly-van-ban-json-va-danh-sach-file-trong-script">4. Xử lý văn bản, JSON và danh sách file trong Script</h2>
 <p>Các script vận hành dành phần lớn thời gian để lọc log, cắt cột dữ liệu và đọc output từ CLI như <code>kubectl</code> hay <code>aws</code>.</p>
 <h3 id="grep-q-awk-sed"><code>grep -q</code>, <code>awk</code>, <code>sed</code></h3>
-<pre><code class="language-bash"># 1. grep -q (quiet): không in ra màn hình, chỉ trả exit code 0 (thấy) hoặc 1 (không thấy)
-if grep -q &quot;ERROR&quot; /var/log/app.log; then
-  echo &quot;Alert: errors found&quot;
-fi
-
+<pre><code class="language-bash">$ mkdir -p ~/lab/text &amp;&amp; cd ~/lab/text
+$ seq 1 12 | sed 's/^/line /' &gt; app.log
+$ echo &quot;ERROR disk full&quot; &gt;&gt; app.log
+# 1. grep -q (quiet): không in ra màn hình, chỉ trả exit code 0 (thấy) hoặc 1 (không thấy)
+$ if grep -q &quot;ERROR&quot; app.log; then echo &quot;Alert: errors found&quot;; fi
+Alert: errors found
 # 2. awk -F: đặt dấu phân cách là ':', in cột đầu tiên (username) từ /etc/passwd
 $ awk -F: '{print $1}' /etc/passwd | head -n 3
 root
 daemon
 bin
-
-# 3. sed -n: tắt tự động in mọi dòng, chỉ in chính xác dòng 10 tới 20
-$ sed -n '10,20p' app.log
+# 3. sed -n: tắt tự động in mọi dòng, chỉ in chính xác dòng 10 tới 12
+$ sed -n '10,12p' app.log
+line 10
+line 11
+line 12
+$ cd ~ &amp;&amp; rm -r ~/lab/text
 </code></pre>
+<p>Các dòng <code>Alert: errors found</code> và <code>line 10</code> đến <code>line 12</code> sẽ giống hệt nhau; 3 dòng đầu <code>/etc/passwd</code> trên Ubuntu chuẩn thường là <code>root</code>, <code>daemon</code>, <code>bin</code>.</p>
 <p>Đọc output:</p>
 <ul>
 <li><code>grep -q</code> rất sạch khi dùng trong <code>if</code> vì không làm rác stdout (khác với <code>-v</code> đảo kết quả, <code>-n</code> hiện số dòng, <code>-c</code> in số đếm).</li>
@@ -223,16 +236,27 @@ $ sed -n '10,20p' app.log
 </ul>
 <h3 id="xu-ly-json-chuan-bang-jq">Xử lý JSON chuẩn bằng <code>jq</code></h3>
 <p>Không bao giờ dùng <code>grep</code> hay <code>awk</code> để phân tích JSON vì JSON có thể xuống dòng, đổi thứ tự khóa hoặc chứa dấu ngoặc kép thoát ký tự. Hãy dùng <strong><code>jq</code></strong>, đặc biệt là cờ <strong><code>-r</code> (raw output)</strong> để bỏ dấu ngoặc kép bao quanh chuỗi khi đưa vào vòng lặp Bash:</p>
-<pre><code class="language-bash">$ kubectl get pods -o json | jq -r '.items[].metadata.name'
-api-7c9d4b8f-2xk9p
-api-7c9d4b8f-9lm4q
-worker-5b6a7c-k81tz
+<p>Cần cài: <code>sudo apt install -y jq</code>.</p>
+<p>Thử trực tiếp với JSON có cấu trúc giống output của <code>kubectl get pods -o json</code> (trên cluster thật bạn chỉ cần thay <code>printf ...</code> bằng <code>kubectl get pods -o json</code>):</p>
+<pre><code class="language-bash">$ printf '{&quot;items&quot;:[{&quot;metadata&quot;:{&quot;name&quot;:&quot;api-1&quot;}},{&quot;metadata&quot;:{&quot;name&quot;:&quot;worker-1&quot;}}]}\n' | jq -r '.items[].metadata.name'
+api-1
+worker-1
+$ printf '{&quot;items&quot;:[{&quot;metadata&quot;:{&quot;name&quot;:&quot;api-1&quot;}},{&quot;metadata&quot;:{&quot;name&quot;:&quot;worker-1&quot;}}]}\n' | jq '.items[].metadata.name'
+&quot;api-1&quot;
+&quot;worker-1&quot;
 </code></pre>
-<p>Đọc output: nếu bỏ <code>-r</code>, <code>jq</code> sẽ in <code>"api-7c9d4b8f-2xk9p"</code> (còn nguyên dấu <code>"</code>), khiến các lệnh phía sau như <code>kubectl logs "$pod"</code> bị lỗi tên Pod.</p>
+<p>Output sẽ giống hệt nhau trên mọi máy đã cài <code>jq</code>.</p>
+<p>Đọc output: nếu bỏ <code>-r</code>, <code>jq</code> sẽ in <code>"api-1"</code> (còn nguyên dấu <code>"</code>), khiến các lệnh phía sau như <code>kubectl logs "$pod"</code> bị lỗi tên Pod.</p>
 <h3 id="truyen-ten-file-co-khoang-trang-an-toan-voi-find-print0-xargs-0">Truyền tên file có khoảng trắng an toàn với <code>find -print0 | xargs -0</code></h3>
 <p>Mặc định <code>xargs</code> tách đầu vào bằng khoảng trắng và dấu xuống dòng. Nếu một file có tên <code>backup 2026.log</code>, lệnh <code>find . -type f | xargs rm -f</code> sẽ gọi <code>rm -f backup 2026.log</code> (sai tên file). Cặp cờ <strong><code>-print0</code></strong> và <strong><code>-0</code></strong> dùng ký tự null (<code>\0</code>) để phân tách, xử lý an toàn mọi ký tự đặc biệt kể cả dấu cách và xuống dòng:</p>
-<pre><code class="language-bash">find /var/tmp/builds -type f -name '*.log' -print0 | xargs -0 rm -f
+<pre><code class="language-bash">$ mkdir -p ~/lab/builds &amp;&amp; cd ~/lab/builds
+$ touch &quot;backup 2026.log&quot; &quot;normal.log&quot; &quot;keep.txt&quot;
+$ find . -type f -name '*.log' -print0 | xargs -0 rm -f
+$ ls
+keep.txt
+$ cd ~ &amp;&amp; rm -r ~/lab/builds
 </code></pre>
+<p>Output sẽ luôn là <code>keep.txt</code> vì cả hai file <code>.log</code> (kể cả tên có dấu cách) đều được xóa an toàn.</p>
 <p>Đọc lệnh: <code>find</code> kết thúc mỗi đường dẫn bằng byte <code>\0</code> thay vì <code>\n</code>, và <code>xargs -0</code> tách theo đúng byte <code>\0</code> đó.</p>
 <h2 id="5-idempotency-thiet-ke-script-chay-lai-an-toan">5. Idempotency: Thiết kế Script chạy lại an toàn</h2>
 <p><strong>Idempotency</strong> (tính lũy đẳng) nghĩa là bạn chạy một script <strong>1 lần hay chạy lại 10 lần</strong> (chẳng hạn sau khi mạng rớt giữa chừng và CI retry lại job), kết quả trạng thái cuối cùng trên hệ thống vẫn <strong>giống hệt nhau</strong>, không sinh lỗi giả và không tạo bản sao trùng lặp.</p>

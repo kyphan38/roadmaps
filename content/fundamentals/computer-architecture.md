@@ -55,21 +55,25 @@ CPU hiện đại thường bật **SMT** (Simultaneous Multithreading, tên th�
 
 Tuy nhiên, vì hai hardware thread vẫn chia sẻ chung ALU, FPU và L1 cache của cùng một lõi vật lý, bật SMT chỉ giúp tăng thông lượng thực tế khoảng **15% đến 30%**, không phải tăng gấp đôi.
 
+Cách chuẩn bị máy nằm ở đầu [trang Linux](linux.html).
+
 ```bash
 $ lscpu | grep -E 'CPU\(s\):|Thread|Core|Socket'
-CPU(s):                  16
-Thread(s) per core:      2
-Core(s) per socket:      4
-Socket(s):               2
+CPU(s):                               10
+Thread(s) per core:                   1
+Core(s) per cluster:                  10
+Socket(s):                            -
 
 $ nproc
-16
+10
 
 $ taskset -c 0,1 nproc
 2
 ```
 
-Đọc output: tổng số lõi vật lý của máy này là `Socket(s) x Core(s) per socket = 2 x 4 = 8` lõi vật lý. Tổng số CPU logic mà Linux thấy là `8 x 2 = 16` (`CPU(s): 16`). Lệnh **`nproc`** báo số **logical CPU** (tính cả hardware thread) mà tiến trình hiện tại được phép dùng, và nó tôn trọng giới hạn CPU affinity như `taskset` hay cpuset của container (muốn xem toàn bộ máy thì dùng `nproc --all`).
+Số CPU và tên dòng (`Core(s) per socket` hay `Core(s) per cluster`) sẽ khác tùy máy; trên máy chỉ có 1 vCPU hãy đổi `taskset -c 0,1` thành `taskset -c 0`.
+
+Đọc output: ở máy Linux ARM64 10 CPU dùng để chụp mẫu có `10` logical CPU, mỗi core `1` thread và `Socket(s)` để dấu `-`. Trên máy Ubuntu x86-64 thường thấy `Core(s) per socket`, `Socket(s): 1` (và `Thread(s) per core: 2` nếu bật SMT/Hyper-Threading). Trên máy chủ nhiều socket, tổng số lõi vật lý là `Socket(s) x Core(s) per socket`, và tổng số CPU logic là nhân thêm `Thread(s) per core`. Lệnh **`nproc`** báo số **logical CPU** (tính cả hardware thread) mà tiến trình hiện tại được phép dùng, và nó tôn trọng giới hạn CPU affinity như `taskset` hay cpuset (muốn xem toàn bộ máy thì dùng `nproc --all`).
 
 ### Clock Speed (GHz) và IPC
 
@@ -94,7 +98,7 @@ CPU đời mới: 2.8 GHz x 2.2 IPC = 6.16 tỷ lệnh/giây mỗi lõi
 
 Số bit của kiến trúc CPU quyết định độ rộng của thanh ghi và con trỏ địa chỉ bộ nhớ. Vì mỗi địa chỉ bộ nhớ trỏ tới đúng **1 byte**, một hệ thống có `k` bit địa chỉ định danh được tối đa `2^k` byte:
 
-```python
+```bash
 $ python3 -c '
 print("32-bit:", 2**32 / 1024**3, "GiB")
 print("48-bit (x86-64 virtual):", 2**48 / 1024**4, "TiB")
@@ -126,6 +130,8 @@ L2 cache:                2 MiB (4 instances)
 L3 cache:                16 MiB (1 instance)
 ```
 
+Kích thước cache và số instance trên máy Ubuntu của bạn sẽ khác tùy model CPU; trên máy có L1/L2/L3 bạn sẽ thấy đúng 4 dòng dạng trên.
+
 Đọc output: máy 4 lõi này có L1 riêng cho từng lõi (tách thành **L1d** cho dữ liệu và **L1i** cho lệnh, mỗi lõi 32 KiB, độ trễ ~1 ns), **L2** riêng cho từng lõi (512 KiB/lõi, độ trễ ~4 ns), và **L3** dùng chung cho toàn bộ các lõi trên chip (16 MiB, độ trễ ~12 đến 20 ns). Các tầng cache không phân chia theo kiểu dữ liệu như số nguyên hay chuỗi mà lưu các khối byte thô.
 
 ### Cache Line (64 byte) và False Sharing
@@ -133,9 +139,11 @@ L3 cache:                16 MiB (1 instance)
 Khi CPU cần đọc một số nguyên 4 byte nhưng không thấy trong cache (**cache miss**), nó không bao giờ chỉ lấy đúng 4 byte từ RAM. Vì chi phí đi ra RAM (~100 ns) quá lớn, phần cứng luôn kéo về trọn một khối liên tiếp gọi là **cache line**, có kích thước chuẩn là **64 byte** trên các CPU x86-64 và phần lớn ARM64 hiện nay.
 
 ```bash
-$ cat /sys/devices/system/cpu/cpu0/cache/index0/coherency_line_size
+$ getconf LEVEL1_DCACHE_LINESIZE
 64
 ```
+
+Trên hầu hết CPU x86-64 và ARM64 hiện nay kết quả là `64` (trên nhiều máy Ubuntu bạn cũng có thể đọc `/sys/devices/system/cpu/cpu0/cache/index0/coherency_line_size`, còn `getconf` ngắn gọn và dễ dùng hơn).
 
 Đọc output: đơn vị truyền nhỏ nhất giữa RAM và CPU cache là **64 byte** (đừng nhầm với đơn vị 4 KiB **page** giữa đĩa và RAM, hay 512 byte sector của ổ đĩa cũ). Nếu chương trình đọc byte tại `0x1000`, CPU nạp cả đoạn `0x1000..0x103F` vào L1.
 
@@ -161,7 +169,7 @@ Bộ nhớ đệm CPU hoạt động hiệu quả cao nhờ hai quy luật thự
 
 Một minh họa kinh điển là duyệt mảng 2 chiều cỡ lớn theo hàng (**row-major**) so với duyệt theo cột (**column-major**). Trong C, Go, Rust hay NumPy mặc định, các phần tử cùng một hàng nằm liền kề nhau trong RAM:
 
-```python
+```bash
 $ python3 -c '
 import time
 N = 2000
@@ -182,8 +190,10 @@ for c in range(N):
 t2 = time.perf_counter()
 print(f"Row-major: {(t1-t0)*1000:.1f} ms | Column-major: {(t2-t1)*1000:.1f} ms")
 '
-Row-major: 95.4 ms | Column-major: 284.7 ms
+Row-major: 173.9 ms | Column-major: 241.0 ms
 ```
+
+Số ms cụ thể sẽ khác tùy CPU, nhưng `Row-major` luôn nhanh hơn `Column-major` (trong Python list lồng nhau mức chênh nhỏ hơn mảng liền khối).
 
 Đọc kết quả: cả hai vòng lặp đều có độ phức tạp thời gian là `O(N*M)` và bộ nhớ phụ `O(1)`. Nhưng trong C hoặc mảng liền khối (như NumPy), duyệt theo cột nhảy cóc qua toàn bộ chiều dài một hàng sau mỗi bước nên gây cache miss liên tục, khiến thời gian chạy chậm hơn từ 5 đến 20 lần so với duyệt theo hàng.
 
@@ -222,6 +232,8 @@ Trên máy chủ có từ 2 socket CPU trở lên, thay vì mọi socket cùng c
 
 Mọi lõi CPU vẫn nhìn thấy cùng một không gian địa chỉ RAM và dữ liệu luôn nhất quán (không bao giờ lỗi hỏng byte), nhưng thời gian truy cập không đồng đều theo vị trí vật lý.
 
+**Chỉ đọc, không cần chạy:** ví dụ này cần máy chủ có từ 2 socket CPU trở lên và gói `numactl` (không nằm trong danh sách cài mặc định).
+
 ```bash
 $ lscpu | grep NUMA
 NUMA node(s):            2
@@ -239,6 +251,8 @@ node   0   1
   0:  10  21
   1:  21  10
 ```
+
+Trên máy cá nhân hoặc máy chủ 1 socket, `lscpu | grep NUMA` sẽ không in gì hoặc chỉ hiện `NUMA node(s): 1`, và `numactl --hardware` (nếu đã cài) chỉ có `node 0` với distance `10`.
 
 Đọc output: bảng `node distances` cho thấy chi phí truy cập cùng node là `10`, nhưng truy cập xuyên sang node kia nhảy lên `21` (hơn gấp đôi chi phí tương đối). Nếu một database nhạy cảm với độ trễ có worker chạy trên socket 0 nhưng phần lớn trang bộ nhớ lại nằm ở socket 1, ứng dụng sẽ không crash hay OOM, nhưng độ trễ p99 tăng rõ rệt và thông lượng sụt giảm. Để tránh hiện tượng này, người vận hành thường chạy database với `numactl --interleave=all` (trải đều trang nhớ ra hai node) hoặc ghim cả CPU lẫn RAM vào đúng một NUMA node (`numactl --cpunodebind=0 --membind=0`).
 
@@ -276,11 +290,36 @@ Sự chênh lệch giữa đọc tuần tự (**sequential I/O**) và đọc ng�
 
 Trên HDD cũ, `%util` chạm 100% đồng nghĩa ổ đĩa đã hết công suất. Nhưng trên **NVMe SSD**, ổ đĩa xử lý song song hàng chục hàng đợi I/O cùng lúc, nên `%util` có thể đạt 90% dù độ trễ vẫn cực thấp. Để biết NVMe có thật sự bị bão hòa và ùn tắc hay không, bạn phải đọc cặp chỉ số **`aqu-sz`** (độ dài hàng đợi trung bình) và **`r_await` / `w_await`** (tổng thời gian chờ + phục vụ mỗi lệnh đọc/ghi, tính bằng ms):
 
+Trên máy đang rảnh, chạy `iostat -xz 1 2` (số `2` giúp lệnh tự dừng sau 2 lần báo, tránh chạy mãi mãi):
+
 ```bash
-$ iostat -xz 1
+$ iostat -xz 1 2
+Linux 6.10.14-linuxkit (lab) 	12/30/26 	_aarch64_	(10 CPU)
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           0.03    0.00    0.04    0.00    0.00   99.93
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+vda              0.03      0.49     0.01  18.58    0.34    17.92    3.00     67.17     1.39  31.58    1.11    22.38    0.10   5517.79     0.00   0.00    0.12 52684.46    0.22    0.26    0.00   0.01
+...
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           0.00    0.00    0.00    0.00    0.00  100.00
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+```
+
+Tên ổ đĩa và các con số sẽ khác tùy máy (trên laptop/desktop Ubuntu thường là `nvme0n1` hoặc `sda`, còn output mẫu này hiện `vda`); bản báo đầu là trung bình từ lúc khởi động, bản báo sau là 1 giây gần nhất (bỏ trống khi đĩa không có hoạt động).
+
+**Chỉ đọc, không cần chạy:** đây là output mẫu khi một ổ NVMe thật bị bão hòa I/O nặng.
+
+```bash
+$ iostat -xz 1 2
 Device            r/s     rkB/s   r_await   w/s     wkB/s   w_await  aqu-sz  %util
 nvme0n1      48200.00  385600.0     18.40 12000.0  96000.0    22.10   34.50  96.20
 ```
+
+Trên máy mới không có tải đĩa lớn, `aqu-sz` sẽ gần `0` và `r_await`/`w_await` chỉ ở mức dưới vài ms.
 
 Đọc output: bình thường NVMe phục vụ một lệnh đọc chỉ mất 0.1 đến 0.2 ms. Ở đây `aqu-sz` nhảy lên `34.50` và `r_await` vọt lên `18.40 ms` (chậm gấp gần 100 lần bình thường). Điều này chứng tỏ ổ đĩa đang bị bão hòa nặng và yêu cầu I/O phải xếp hàng dài chờ xử lý.
 
@@ -294,13 +333,17 @@ Thay vào đó, hệ điều hành dựa vào **hardware interrupt** (ngắt ph�
 
 ```bash
 $ head -n 6 /proc/interrupts
-           CPU0       CPU1       CPU2       CPU3
-  0:         42          0          0          0   IO-APIC    2-edge      timer
- 24:     185420       1024        512        256   PCI-MSI  524288-edge   nvme0q1
- 29:     942110       5300       1200        800   PCI-MSI 1048576-edge   eth0-TxRx-0
+           CPU0       CPU1       CPU2       CPU3       CPU4       CPU5       CPU6       CPU7       CPU8       CPU9
+ 11:    1194350    1064281    1322651    1173306    1196506    1212817    1156562    1200588    1233420    1096197     GICv3  27 Level     arch_timer
+ 14:     503876          0          0          0          0          0          0          0          0          0     GICv3  65 Level     virtio0
+ 15:       2556          0          0          0          0          0          0          0          0          0     GICv3  69 Level     virtio1
+ 16:     131870          0          0          0          0          0          0          0          0          0     GICv3  70 Level     virtio2
+ 17:       2626          0          0          0          0          0          0          0          0          0     GICv3  71 Level     virtio3
 ```
 
-Đọc output: file `/proc/interrupts` đếm số lần mỗi thiết bị gửi ngắt tới từng CPU logic. Nếu thấy gần như toàn bộ ngắt mạng dồn vào duy nhất `CPU0` khiến một lõi đạt 100% `%si` (software interrupt), bạn có thể cần cân bằng ngắt (IRQ affinity / RSS) ra nhiều lõi hơn. (Lưu ý: ở tốc độ mạng cực cao như 100 Gbps, nhận từng interrupt cho từng gói lại quá tốn chi phí, nên Linux dùng cơ chế lai như **NAPI**: nhận 1 interrupt đầu rồi chuyển sang poll hàng loạt gói theo lô.)
+Số cột CPU, số IRQ, bộ điều khiển và tên thiết bị sẽ khác tùy máy (trên Ubuntu x86-64 thường thấy `IO-APIC`/`PCI-MSI` cùng `nvme0q1`, `enp...`/`wlp...`, còn output mẫu này hiện `GICv3` và `virtio0`); dạng bảng và các bộ đếm theo từng CPU sẽ giống nhau.
+
+Đọc output: file `/proc/interrupts` đếm số lần mỗi thiết bị gửi ngắt tới từng CPU logic. Ở output trên, `arch_timer` trải đều trên cả 10 CPU, còn toàn bộ ngắt `virtio0` dồn vào `CPU0`. Trên máy chủ lưu lượng cao, nếu thấy gần như toàn bộ ngắt mạng dồn vào duy nhất `CPU0` khiến một lõi đạt 100% `%si` (software interrupt), bạn có thể cần cân bằng ngắt (IRQ affinity / RSS) ra nhiều lõi hơn. (Lưu ý: ở tốc độ mạng cực cao như 100 Gbps, nhận từng interrupt cho từng gói lại quá tốn chi phí, nên Linux dùng cơ chế lai như **NAPI**: nhận 1 interrupt đầu rồi chuyển sang poll hàng loạt gói theo lô.)
 
 ### DMA (Direct Memory Access)
 

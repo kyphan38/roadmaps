@@ -62,6 +62,7 @@
 <hr />
 <h2 id="2-khoi-tao-du-an-build-va-cross-compile">2. Khởi tạo dự án, Build và Cross-Compile</h2>
 <p>Mỗi dự án Go bắt đầu bằng file <code>go.mod</code> quản lý tên module và phiên bản thư viện phụ thuộc. Điểm mạnh đặc biệt của Go là <strong>cross-compile</strong> (biên dịch chéo): từ máy macOS hoặc Windows, bạn chỉ cần đặt hai biến môi trường <code>GOOS</code> và <code>GOARCH</code> để tạo binary chạy thẳng trên Linux ARM64 (như AWS Graviton).</p>
+<p>Cần cài Go 1.22+ và tạo một thư mục trống (ví dụ <code>mkdir -p ~/lab/go-demo &amp;&amp; cd ~/lab/go-demo</code>). Mọi ví dụ Go trên trang này cần lưu code vào file <code>main.go</code> và có file <code>go.mod</code> (tạo bằng lệnh <code>go mod init example.com/infotool</code> ngay bên dưới); riêng ví dụ test ở mục 6 cần thêm file <code>main_test.go</code>.</p>
 <pre><code class="language-go">// main.go
 package main
 

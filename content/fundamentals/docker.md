@@ -54,17 +54,23 @@ docker CLI  -->  dockerd (Docker Daemon)  -->  containerd  -->  runc  -->  Linux
 2. `dockerd` ủy quyền quản lý vòng đời container và image cho **`containerd`**.
 3. `containerd` gọi **`runc`** (OCI runtime) để cấu hình `namespaces`, `cgroups` và khởi chạy tiến trình container trên nhân Linux.
 
-```bash
-$ docker run -d --name demo --memory=256m --cpus=0.5 nginx:1.27-alpine
-a8f31c90e2b4...
+Tên container, volume và network trong ví dụ đều bắt đầu bằng `lab-` để lệnh dọn dẹp không đụng vào đồ có sẵn của bạn. Các lệnh `docker` trên trang này chạy trực tiếp trên máy Ubuntu đã cài Docker (cách chuẩn bị máy nằm ở đầu [trang Linux](linux.html)).
 
-$ docker top demo
-UID    PID    PPID   CMD
-root   18421  18399  nginx: master process nginx -g daemon off;
-101    18455  18421  nginx: worker process
+```bash
+$ docker run -d --name lab-demo --memory=256m --cpus=0.5 nginx:1.27-alpine
+$ sleep 1
+$ docker top lab-demo
+UID    PID    PPID   C  STIME  TTY  TIME      CMD
+root   42628  42595  5  01:27  ?    00:00:00  nginx: master process nginx -g daemon off;
+statd  42711  42628  0  01:27  ?    00:00:00  nginx: worker process
+...
+$ docker rm -f lab-demo
+lab-demo
 ```
 
-Đọc output: `docker top` cho thấy tiến trình `nginx` thực sự đang chạy ngay trên nhân Linux của máy chủ với `PID 18421` (dù nhìn từ bên trong container, nó là `PID 1`), và bị giới hạn tối đa `256m` RAM và `0.5` CPU bởi `cgroups`.
+Số PID, thời gian và số dòng worker (tùy số CPU) sẽ khác trên máy bạn. Tên user của worker (`statd` ở đây) là tên ánh xạ UID `101` theo `/etc/passwd` của máy host, nên trên Ubuntu có thể hiện `101` hoặc một tên user hệ thống khác.
+
+Đọc output: `docker top` cho thấy tiến trình `nginx` thực sự đang chạy ngay trên nhân Linux của máy chủ với PID thật trên host (dù nhìn từ bên trong container, master process là `PID 1`), và bị giới hạn tối đa `256m` RAM và `0.5` CPU bởi `cgroups`.
 
 ## 3. Image Layers, Copy-on-Write, Cache và Digest
 
@@ -107,11 +113,13 @@ COPY . .
 
 ```bash
 $ docker images --digests nginx
-REPOSITORY   TAG           DIGEST                                                                    IMAGE ID       SIZE
-nginx        1.27-alpine   sha256:41523b876168e080721329206247c806c9059958f65827292306a8a363865120   b46db85084b8   43.4MB
+REPOSITORY   TAG           DIGEST                                                                    IMAGE ID       CREATED         SIZE
+nginx        1.27-alpine   sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10   96868d9fa38f   20 months ago   49.7MB
 ```
 
-Đọc output: tham chiếu `nginx@sha256:41523b8...` luôn trỏ tới đúng bản dựng 43.4MB này, không bao giờ bị ảnh hưởng nếu tag `1.27-alpine` bị ghi đè trên registry.
+Lệnh này dùng image `nginx:1.27-alpine` đã pull ở mục 2 (nếu chưa có, chạy `docker pull nginx:1.27-alpine` trước). `DIGEST`, `IMAGE ID`, `CREATED` và `SIZE` có thể khác tùy kiến trúc CPU (amd64/arm64) và bản build trên registry.
+
+Đọc output: tham chiếu `nginx@sha256:65645c7b...` luôn trỏ tới đúng bản dựng 49.7MB này, không bao giờ bị ảnh hưởng nếu tag `1.27-alpine` bị ghi đè trên registry.
 
 ## 4. Viết Dockerfile chuẩn Production
 
@@ -129,12 +137,19 @@ CMD ["--port", "8080"]
 ```
 
 ```bash
-# Chạy mặc định -> thực thi: python3 app.py --port 8080
-$ docker run myapi
-
-# Truyền tham số mới -> ghi đè CMD, thực thi: python3 app.py --port 9090
-$ docker run myapi --port 9090
+$ mkdir -p ~/lab/myapi && cd ~/lab/myapi
+$ printf 'import sys\nprint("args:", sys.argv[1:])\n' > app.py
+$ printf 'FROM python:3.12-slim\nWORKDIR /app\nCOPY app.py .\nENTRYPOINT ["python3", "app.py"]\nCMD ["--port", "8080"]\n' > Dockerfile
+$ docker build -q -t lab-myapi .
+sha256:99160095ff748700f275edb8bb3fd67eebc77c7fff48b8436464c14648ed7753
+$ docker run --rm lab-myapi
+args: ['--port', '8080']
+$ docker run --rm lab-myapi --port 9090
+args: ['--port', '9090']
+$ docker rmi lab-myapi && cd ~ && rm -r ~/lab/myapi
 ```
+
+Mã hash image từ `docker build -q` sẽ khác trên máy bạn, còn hai dòng `args:` phải giống hệt.
 
 Đọc output: tham số `--port 9090` thay thế `CMD` và được nối vào sau `ENTRYPOINT`, không bị bỏ qua.
 
@@ -198,23 +213,27 @@ Chú ý phân biệt `docker exec` (chạy thêm một tiến trình trong conta
 
 ```bash
 # Chạy nền, mở cổng 8080 của host vào cổng 80 của container
-$ docker run -d --name api -p 8080:80 nginx:1.27-alpine
+$ docker run -d --name lab-api -p 8080:80 nginx:1.27-alpine
 
-# Mở shell bên trong container đang chạy
-$ docker exec -it api sh
-/ # nginx -v
-nginx version: nginx/1.27.3
-/ # exit
+# Chạy lệnh bên trong container đang chạy (dùng `docker exec -it lab-api sh` nếu muốn mở shell tương tác)
+$ docker exec lab-api nginx -v
+nginx version: nginx/1.27.5
 
-# Xem log và theo dõi CPU/RAM theo thời gian thực
-$ docker logs --tail 20 api
-$ docker stats --no-stream api
-CONTAINER ID   NAME   CPU %     MEM USAGE / LIMIT   MEM %
-a8f31c90e2b4   api    0.00%     4.2MiB / 7.7GiB     0.05%
+# Gửi 1 request để có log rồi xem log và CPU/RAM
+$ curl -sS -o /dev/null -w "%{http_code}\n" http://localhost:8080/
+200
+$ docker logs --tail 5 lab-api
+...
+192.168.65.1 - - [30/Dec/2026:01:27:07 +0000] "GET / HTTP/1.1" 200 615 "-" "curl/8.7.1" "-"
+$ docker stats --no-stream lab-api
+CONTAINER ID   NAME      CPU %     MEM USAGE / LIMIT     MEM %     NET I/O          BLOCK I/O     PIDS
+00dc08bc1daa   lab-api   0.00%     8.613MiB / 7.654GiB   0.11%     1.5kB / 1.41kB   0B / 12.3kB   11
 
-# Dừng container êm ái (SIGTERM -> chờ 10s -> SIGKILL)
-$ docker stop api
+# Dừng êm ái (SIGTERM -> chờ 10s -> SIGKILL) rồi dọn container
+$ docker stop lab-api && docker rm lab-api
 ```
+
+Trên Ubuntu, IP ở đầu dòng log thường là `172.17.0.1` (gateway của mạng `docker0`) thay vì `192.168.65.1`. Container ID, timestamp, dung lượng RAM giới hạn, số `PIDS` và phiên bản patch nginx có thể khác trên máy bạn, nhưng mã HTTP phải là `200` và `docker logs` phải hiện dòng `GET / HTTP/1.1`. (Nếu cổng `8080` đang bận, đổi sang `-p 18080:80` và sửa cổng ở lệnh `curl`.)
 
 Đọc output: `docker stats` đo mức sử dụng CPU, RAM, mạng và block I/O trực tiếp của container đang chạy; còn `docker inspect <container>` trả về toàn bộ cấu hình chi tiết dạng JSON (IP, biến môi trường `ENV`, mount, exit code).
 
@@ -230,20 +249,31 @@ Vì lớp ghi mặc định của container sẽ biến mất khi xóa container
 
 ```bash
 # 1. Tạo và gắn Named Volume cho PostgreSQL
-$ docker volume create pgdata
-$ docker run -d --name db \
+$ docker volume create lab-pgdata
+$ docker run -d --name lab-db \
   -e POSTGRES_PASSWORD=devpass \
-  -v pgdata:/var/lib/postgresql/data \
+  -v lab-pgdata:/var/lib/postgresql/data \
   postgres:16-alpine
 
-# 2. Dùng Bind Mount cho mã nguồn khi dev và tmpfs cho thư mục tạm nhạy cảm
-$ docker run -d --name dev-api \
-  --mount type=bind,source="$(pwd)",target=/app \
+# 2. Tạo thư mục dev nhỏ, gắn Bind Mount và tmpfs (thêm `sleep 300` vì `node:22-alpine` mặc định mở REPL rồi thoát ngay khi chạy `-d`)
+$ mkdir -p ~/lab/bind-demo && echo "hello" > ~/lab/bind-demo/index.txt
+$ docker run -d --name lab-dev-api \
+  --mount type=bind,source="$HOME/lab/bind-demo",target=/app \
   --mount type=tmpfs,target=/tmp/cache,tmpfs-size=64m \
-  node:22-alpine
+  node:22-alpine sleep 300
+
+# 3. Kiểm tra bind mount và tmpfs bên trong container
+$ docker exec lab-dev-api sh -c 'cat /app/index.txt && df -h /tmp/cache | tail -n 1'
+hello
+tmpfs                    64.0M         0     64.0M   0% /tmp/cache
+
+# 4. Dọn dẹp
+$ docker rm -f lab-db lab-dev-api && docker volume rm lab-pgdata && rm -r ~/lab/bind-demo
 ```
 
-Đọc output: dù bạn chạy `docker rm -f db`, dữ liệu bảng của PostgreSQL vẫn nằm an toàn trong volume `pgdata` để gắn vào container mới. Ngược lại, mọi dữ liệu trong `/tmp/cache` của `dev-api` chỉ nằm trên RAM tối đa 64 MB và sạch bóng ngay khi container dừng.
+Dung lượng trống có thể chênh vài KB, còn dòng `hello` và giới hạn `64.0M` tại `/tmp/cache` phải giống hệt.
+
+Đọc output: dù bạn chạy `docker rm -f lab-db`, dữ liệu bảng của PostgreSQL vẫn nằm an toàn trong volume `lab-pgdata` (cho tới khi bạn tự chạy `docker volume rm`) để gắn vào container mới. Ngược lại, mọi dữ liệu trong `/tmp/cache` của `lab-dev-api` chỉ nằm trên RAM tối đa 64 MB và sạch bóng ngay khi container dừng.
 
 ## 7. Mạng trong Docker và Docker Compose
 
@@ -256,17 +286,23 @@ Docker hỗ trợ nhiều network driver (`bridge`, `host`, `none`, `overlay`). 
 - **`host`**: container dùng chung hoàn toàn network namespace của máy chủ (không cô lập cổng). **`none`**: tắt hoàn toàn mạng của container.
 
 ```bash
-$ docker network create app-net
-$ docker run -d --name db --network app-net postgres:16-alpine
-$ docker run --rm --network app-net alpine sh -c "nslookup db"
-Server:    127.0.0.11
-Address:   127.0.0.11:53
+$ docker network create lab-net
+$ docker run -d --name lab-db --network lab-net -e POSTGRES_PASSWORD=devpass postgres:16-alpine
+$ docker run --rm --network lab-net alpine sh -c "nslookup lab-db"
+Server:		127.0.0.11
+Address:	127.0.0.11:53
 
-Name:      db
-Address:   172.18.0.2
+Non-authoritative answer:
+
+Non-authoritative answer:
+Name:	lab-db
+Address: 172.20.0.2
+$ docker rm -f lab-db && docker network rm lab-net
 ```
 
-Đọc output: Docker nhúng DNS cục bộ tại `127.0.0.11` bên trong mạng `app-net`, tự động phân giải tên container `db` thành IP nội bộ `172.18.0.2`.
+Địa chỉ IP của `db` (`172.20.0.2` trong ví dụ) sẽ khác trên máy bạn, còn `Server: 127.0.0.11` và tên `db` được phân giải thành một IP nội bộ phải giống hệt. (Phải truyền `-e POSTGRES_PASSWORD=...`, nếu không `postgres:16-alpine` sẽ thoát ngay với exit code `1` và `nslookup db` sẽ thất bại.)
+
+Đọc output: Docker nhúng DNS cục bộ tại `127.0.0.11` bên trong mạng `lab-net`, tự động phân giải tên container `lab-db` thành IP nội bộ `172.20.0.2`.
 
 ### Docker Compose và Cạm bẫy `depends_on`
 
@@ -312,11 +348,13 @@ Sau một thời gian build và chạy thử, image cũ, container đã dừng v
 ```bash
 $ docker system df
 TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
-Images          14        3         4.82GB    3.41GB (70%)
-Containers      6         2         124MB     98MB (79%)
-Local Volumes   4         2         1.25GB    420MB (33%)
-Build Cache     38        0         2.10GB    2.10GB (100%)
+Images          18        9         10.01GB   5.703GB (56%)
+Containers      18        12        785MB     16.74kB (0%)
+Local Volumes   6         4         150.4MB   40.23MB (26%)
+Build Cache     50        0         4.994GB   4.994GB
 ```
+
+Các con số `TOTAL`, `ACTIVE`, `SIZE` và `RECLAIMABLE` sẽ khác hẳn tùy máy bạn đang có bao nhiêu image, container và build cache; trên máy mới chỉ có vài image thì các cột này sẽ nhỏ hơn nhiều.
 
 Đọc output: cột **RECLAIMABLE** cho biết dung lượng có thể thu hồi an toàn. Dùng `docker image prune` để xóa dangling images (`<none>:<none>`), `docker builder prune` để dọn build cache, hoặc `docker system prune` để dọn đồng loạt container đã dừng, network thừa, dangling image và build cache (mặc định không xóa volume để tránh mất dữ liệu).
 

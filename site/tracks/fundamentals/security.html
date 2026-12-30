@@ -160,6 +160,7 @@ print(f&quot;salt={salt.hex()[:12]}... hash={password_hash.hex()[:16]}...&quot;)
 <h3 id="dynamic-secrets-trong-hashicorp-vault">Dynamic Secrets trong HashiCorp Vault</h3>
 <p>Lưu một mật khẩu database cố định dùng suốt nhiều năm (hoặc tệ hơn là đóng gói vào Dockerfile hay file <code>.env</code>) tạo rủi ro cực lớn: nếu bị lộ, mọi hệ thống dùng chung mật khẩu đó đều bị ảnh hưởng và rất khó xoay khóa mà không gây downtime.</p>
 <p><strong>Dynamic secrets</strong> (như trong <strong>HashiCorp Vault</strong>) giải quyết tận gốc: ứng dụng không đọc mật khẩu tĩnh. Thay vào đó, mỗi lần một instance khởi động, nó xác thực với Vault và yêu cầu credential. Vault gọi trực tiếp tới database để <strong>tạo một tài khoản tạm thời riêng cho phiên đó</strong> với <strong>TTL (lease)</strong> ngắn (ví dụ 1 giờ), rồi <strong>tự động thu hồi (revoke)</strong> tài khoản đó ngay khi hết hạn hoặc khi ứng dụng tắt.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần một server HashiCorp Vault đang chạy và đã cấu hình database secrets engine cùng role <code>readonly-role</code>. Trên máy mới sẽ báo không tìm thấy lệnh <code>vault</code> (hoặc không kết nối được địa chỉ Vault nếu đã cài CLI).</p>
 <pre><code class="language-bash">$ vault read database/creds/readonly-role
 Key                Value
 ---                -----
@@ -190,6 +191,7 @@ cursor.execute(&quot;SELECT id, email FROM users WHERE email = %s&quot;, (user_i
 <li><strong>Bắt buộc bật IMDSv2</strong> trên mọi EC2 (<code>HttpTokens=required</code>): IMDSv2 yêu cầu một lệnh <strong><code>PUT</code></strong> kèm header đặc biệt để xin session token trước khi gọi <code>GET</code>, chặn đứng đa số tấn công SSRF kiểu chuyển hướng <code>GET</code>.</li>
 <li><strong>Allowlist danh sách domain/IP</strong> mà ứng dụng được phép gọi ra ngoài (chặn dải link-local <code>169.254.0.0/16</code> và các dải private RFC 1918), đồng thời siết quyền IAM Role của EC2 theo Least Privilege.</li>
 </ol>
+<p><strong>Chỉ đọc, không cần chạy:</strong> chỉ chạy được bên trong một máy chủ AWS EC2 vì địa chỉ <code>169.254.169.254</code> là dịch vụ metadata nội bộ của EC2. Trên máy thường, lệnh <code>curl</code> sẽ lỗi kết nối hoặc hết thời gian chờ (timeout).</p>
 <pre><code class="language-bash"># Cách IMDSv2 hoạt động: bước 1 dùng PUT xin token, bước 2 mới truyền token vào GET
 TOKEN=$(curl -s -X PUT &quot;http://169.254.169.254/latest/api/token&quot; \
   -H &quot;X-aws-ec2-metadata-token-ttl-seconds: 21600&quot;)

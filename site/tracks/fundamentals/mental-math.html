@@ -300,6 +300,7 @@ Tối đa ceil(log2(1,000)) = 10 bước: tìm đúng 1 thủ phạm.
 </code></pre>
 <h3 id="vi-du-1-tim-commit-loi-trong-1000-commit-bang-git-bisect">Ví dụ 1: Tìm commit lỗi trong 1,000 commit bằng <code>git bisect</code></h3>
 <p>Bản <code>v2.1.0</code> chạy ổn, <code>HEAD</code> hôm nay (cách 1,000 commit) bị tăng p99 latency. <code>git bisect</code> tìm đúng commit lỗi trong tối đa <code>ceil(log2(1000)) = 10</code> bước:</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần một repo Git thật có 1,000 commit, tag <code>v2.1.0</code> và script <code>./scripts/bench-check.sh</code>.</p>
 <pre><code class="language-bash">$ git bisect start
 $ git bisect bad HEAD
 $ git bisect good v2.1.0
@@ -318,29 +319,55 @@ $ git bisect good
     fix(pool): set default connection idle timeout to 1s
 $ git bisect reset
 </code></pre>
+<p>Nếu gõ lệnh này ngoài một repo Git trên máy mới, bạn sẽ thấy <code>fatal: not a git repository</code>. Muốn tự chạy thật, xem bài thực hành tạo repo 16 commit ở cuối mục này.</p>
 <p>Đọc output: mỗi bước Git cắt một nửa số commit (500 -&gt; 250 -&gt; 125 -&gt; ... -&gt; 1). Có script test tự động (exit 0 = good, 1 = bad), chỉ cần chạy <code>git bisect run ./scripts/bench-check.sh</code>.</p>
 <h3 id="vi-du-2-tim-loi-au-tien-trong-file-log-lon-a-sap-xep-theo-thoi-gian">Ví dụ 2: Tìm lỗi đầu tiên trong file log lớn đã sắp xếp theo thời gian</h3>
 <p>File <code>app.log</code> nặng 20 GB (~20 triệu dòng) sắp xếp theo timestamp ISO-8601 ở đầu dòng. Quét <code>grep</code> toàn bộ file mất vài phút; lệnh <code>look</code> dùng binary search trực tiếp bằng <code>fseek</code> chỉ tốn ~25 lần nhảy (<code>log2(20,000,000)</code>):</p>
-<pre><code class="language-bash">$ look &quot;2026-12-17T09:30:&quot; /var/log/app/app.log | head -n 3
+<p>Cần cài: <code>sudo apt install -y bsdextrautils</code>.</p>
+<pre><code class="language-bash">$ mkdir -p ~/lab/look-log &amp;&amp; cd ~/lab/look-log
+$ cat &lt;&lt;'EOF' &gt; app.log
+2026-12-17T09:29:58Z INFO  worker-11 processed batch=4809 ok=true
+2026-12-17T09:29:59Z WARN  pool active=98 max=100
+2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
+2026-12-17T09:30:01Z ERROR worker-04 db connection refused host=10.2.1.8
+2026-12-17T09:30:01Z ERROR worker-07 db connection refused host=10.2.1.8
+2026-12-17T09:30:02Z INFO  worker-03 retry ok=true
+EOF
+$ look &quot;2026-12-17T09:30:&quot; app.log | head -n 3
 2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
 2026-12-17T09:30:01Z ERROR worker-04 db connection refused host=10.2.1.8
 2026-12-17T09:30:01Z ERROR worker-07 db connection refused host=10.2.1.8
 </code></pre>
+<p>Output trên máy bạn phải giống hệt 3 dòng bắt đầu bằng <code>2026-12-17T09:30:</code>.</p>
 <p>Khi cần xem dòng ngay trước mốc lỗi, dùng <code>grep -n -m 1</code> (dừng ở dòng khớp đầu tiên) kết hợp <code>sed -n</code> có cờ <code>q</code> (dừng ngay sau khi in):</p>
-<pre><code class="language-bash">$ grep -n -m 1 &quot;2026-12-17T09:30:&quot; /var/log/app/app.log
-14820412:2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
-$ sed -n '14820410,14820414p;14820415q' /var/log/app/app.log
+<pre><code class="language-bash">$ grep -n -m 1 &quot;2026-12-17T09:30:&quot; app.log
+3:2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
+$ LINE=$(grep -n -m 1 &quot;2026-12-17T09:30:&quot; app.log | cut -d: -f1)
+$ sed -n &quot;$((LINE-1)),$((LINE+1))p;$((LINE+2))q&quot; app.log
 2026-12-17T09:29:59Z WARN  pool active=98 max=100
 2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
 2026-12-17T09:30:01Z ERROR worker-04 db connection refused host=10.2.1.8
+$ cd ~ &amp;&amp; rm -r ~/lab/look-log
 </code></pre>
-<p>Đọc output: <code>look</code> định vị mốc <code>09:30:</code> trong vài mili-giây; <code>sed</code> cắt đúng cửa sổ quanh lỗi mà không đọc phần còn lại của file 20 GB.</p>
+<p>Output trên máy bạn phải giống hệt (dòng <code>3</code> là mốc <code>09:30:00Z</code>).</p>
+<p>Đọc output: ở file mẫu 6 dòng, <code>grep</code> trả về dòng <code>3</code> và <code>sed</code> in cửa sổ từ dòng <code>2</code> tới <code>4</code> rồi thoát ngay bằng <code>q</code>. Trên file thật 20 GB, <code>look</code> định vị mốc <code>09:30:</code> trong vài mili-giây bằng <code>fseek</code>, còn <code>sed ...q</code> tránh đọc phần còn lại của file.</p>
 <h3 id="vi-du-3-co-lap-1-trong-64-thay-oi-cau-hinh">Ví dụ 3: Cô lập 1 trong 64 thay đổi cấu hình</h3>
 <p>Đợt cập nhật đổi 64 tham số (Nginx/sysctl/feature flag) làm dịch vụ lỗi. Thay vì thử 64 lần, tắt 32 tham số sau: nếu còn lỗi, thủ phạm ở nửa đầu; hết lỗi thì ở nửa sau. Lặp <code>64 -&gt; 32 -&gt; 16 -&gt; 8 -&gt; 4 -&gt; 2 -&gt; 1</code>, chỉ tốn đúng <strong><code>log2(64) = 6</code> lần</strong>.</p>
 <h3 id="vi-du-4-tim-1-node-hong-ngam-trong-cum-200-node">Ví dụ 4: Tìm 1 node hỏng ngầm trong cụm 200 node</h3>
 <p>Cụm 200 node sau Load Balancer có tỷ lệ lỗi <code>0.5%</code> (<code>1/200</code>) do rơi gói tầng mạng. Tách traffic kiểm thử thành 2 nhóm 100 node: nhóm lỗi nhảy lên <code>1%</code> chứa node hỏng, nhóm <code>0%</code> loại ngay. Lặp <code>200 -&gt; 100 -&gt; 50 -&gt; 25 -&gt; 13 -&gt; 7 -&gt; 4 -&gt; 2 -&gt; 1</code>, sau <strong><code>ceil(log2(200)) = 8</code> bước</strong> tìm đúng node hỏng.</p>
 <h3 id="vi-du-5-tim-nguong-toi-a-con-chay-uoc-binary-search-on-the-answer">Ví dụ 5: Tìm ngưỡng tối đa còn chạy được (Binary Search on the Answer)</h3>
 <p>Áp dụng để tìm kích thước batch lớn nhất không OOM, số connection tối đa giữ p99 &lt; 100 ms, hoặc <strong>Path MTU</strong> (kích thước gói IP lớn nhất không bị phân mảnh). Dùng <code>ping -M do -s &lt;payload&gt;</code> trên Linux (<code>-M do</code> bật Don't Fragment; gói IP = <code>payload + 28 B</code> header IP+ICMP):</p>
+<p>Trên mạng bình thường (MTU 1500), gói <code>1472 + 28 = 1500</code> byte đi qua không bị phân mảnh:</p>
+<pre><code class="language-bash">$ ping -c 1 -M do -s 1472 1.1.1.1
+PING 1.1.1.1 (1.1.1.1) 1472(1500) bytes of data.
+1480 bytes from 1.1.1.1: icmp_seq=1 ttl=63 time=38.6 ms
+
+--- 1.1.1.1 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 38.619/38.619/38.619/0.000 ms
+</code></pre>
+<p>Giá trị <code>ttl</code> và <code>time</code> trên máy bạn sẽ khác; nếu mạng đạt MTU 1500 thì phải thấy <code>1480 bytes from 1.1.1.1</code> và <code>0% packet loss</code>.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> <code>10.20.0.5</code> là IP nội bộ mẫu đi qua đường hầm có MTU <code>1420</code>; máy mới không tới được IP này và trên mạng thường sẽ không hiện <code>Frag needed</code>.</p>
 <pre><code class="language-bash">$ ping -c 1 -M do -s 1472 10.20.0.5
 From 10.20.0.1 icmp_seq=1 Frag needed and DF set (mtu = 1420)
 # Nếu router chặn ICMP báo mtu, chia đôi [1200, 1472]:
@@ -351,6 +378,7 @@ From 10.20.0.1 icmp_seq=1 Frag needed and DF set            # Quá lớn -&gt; g
 $ ping -c 1 -M do -s 1392 10.20.0.5
 1400 bytes from 10.20.0.5: icmp_seq=1 ttl=62 time=4.08 ms   # OK (1392+28=1420)
 </code></pre>
+<p>Nếu thay <code>10.20.0.5</code> bằng IP công cộng trên mạng chuẩn, gói <code>1472</code> byte sẽ đi qua ngay mà không gặp cảnh báo phân mảnh.</p>
 <p>Đọc output: <code>1392 + 28 = 1420</code> là Path MTU tối đa, tìm ra chỉ sau vài lệnh <code>ping</code>.</p>
 <h3 id="khi-nao-khong-dung-tim-kiem-nhi-phan">Khi nào KHÔNG dùng tìm kiếm nhị phân?</h3>
 <ul>
@@ -390,15 +418,36 @@ $ ping -c 1 -M do -s 1392 10.20.0.5
 </tbody>
 </table></div>
 <p><strong>Thử ở nhà:</strong> Tạo repo Git tạm 16 commit, làm hỏng từ commit 11, chạy <code>git bisect run</code>:</p>
-<pre><code class="language-bash">mkdir -p /tmp/bisect-lab &amp;&amp; cd /tmp/bisect-lab &amp;&amp; git init -q
-for i in $(seq 1 16); do
+<p>Cần cài: <code>sudo apt install -y git</code>.</p>
+<pre><code class="language-bash">$ mkdir -p ~/lab/bisect-lab &amp;&amp; cd ~/lab/bisect-lab
+$ git init -q &amp;&amp; git config user.name &quot;Learner&quot; &amp;&amp; git config user.email &quot;learner@example.com&quot;
+$ for i in $(seq 1 16); do
   [ &quot;$i&quot; -ge 11 ] &amp;&amp; echo &quot;broken&quot; &gt; app.txt || echo &quot;ok&quot; &gt; app.txt
-  git add app.txt &amp;&amp; git commit -q -m &quot;commit $i&quot;
+  git add app.txt &amp;&amp; git commit -q --allow-empty -m &quot;commit $i&quot;
 done
-git bisect start HEAD $(git rev-list --max-parents=0 HEAD)
-git bisect run grep -q &quot;^ok$&quot; app.txt &amp;&amp; git bisect reset
+$ git bisect start HEAD $(git rev-list --max-parents=0 HEAD)
+Bisecting: 7 revisions left to test after this (roughly 3 steps)
+[ffd4cddb125a6934f545726d36a8c190a2a63923] commit 8
+$ git bisect run grep -q &quot;^ok$&quot; app.txt
+running 'grep' '-q' '^ok$' 'app.txt'
+Bisecting: 3 revisions left to test after this (roughly 2 steps)
+...
+Bisecting: 0 revisions left to test after this (roughly 0 steps)
+[c2dda725b56cdaa36a9291cadf3514365791f507] commit 11
+running 'grep' '-q' '^ok$' 'app.txt'
+c2dda725b56cdaa36a9291cadf3514365791f507 is the first bad commit
+commit c2dda725b56cdaa36a9291cadf3514365791f507
+Author: Learner &lt;learner@example.com&gt;
+Date:   Wed Dec 30 01:22:27 2026 +0000
+
+    commit 11
+
+ app.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+bisect found first bad commit
+$ git bisect reset &amp;&amp; cd ~ &amp;&amp; rm -rf ~/lab/bisect-lab
 </code></pre>
-<p>Kết quả mong đợi: Git tự chạy 4 bước và báo đúng <code>commit 11</code> là <code>first bad commit</code>.</p>
+<p>Mã hash commit và ngày giờ trên máy bạn sẽ khác; dòng cuối phải tìm đúng <code>commit 11</code> là <code>first bad commit</code>. Cờ <code>--allow-empty</code> giữ đủ 16 commit kể cả khi nội dung <code>app.txt</code> không đổi từ commit 2-10 và 12-16.</p>
 <hr />
 <h2 id="7-cach-noi-khi-tinh-nham-trong-phong-van">7. Cách nói khi tính nhẩm trong phỏng vấn</h2>
 <p>Bốn quy tắc khi nói thành tiếng: (1) <strong>nói phương pháp trước</strong>, (2) <strong>làm tròn lấy bậc độ lớn rồi mới tinh chỉnh</strong>, (3) <strong>kiểm tra ngược bằng đường thứ hai</strong>, (4) <strong>luôn nói rõ đơn vị</strong> (MB/s, QPS, giờ).</p>

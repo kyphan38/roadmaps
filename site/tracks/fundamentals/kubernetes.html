@@ -57,6 +57,7 @@
 <li><strong>Container runtime</strong> (<code>containerd</code>): thành phần trực tiếp kéo image từ registry, giải nén layer và tạo container thông qua nhân Linux.</li>
 <li><strong>CoreDNS</strong> (add-on chuẩn chạy dưới dạng Pod trong cluster): máy chủ DNS nội bộ giúp các Pod gọi nhau bằng tên Service (ví dụ <code>db.prod.svc.cluster.local</code>) thay vì nhớ địa chỉ IP.</li>
 </ul>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Tên node, IP, phiên bản và hậu tố tên pod trên máy bạn sẽ khác; nếu chạy 1 node sẽ chỉ thấy 1 dòng control-plane.</p>
 <pre><code class="language-bash">$ kubectl get nodes -o wide
 NAME         STATUS   ROLES           AGE   VERSION   INTERNAL-IP   CONTAINER-RUNTIME
 node-cp-01   Ready    control-plane   45d   v1.31.2   10.0.1.10     containerd://1.7.22
@@ -131,6 +132,7 @@ spec:
         - name: api
           image: registry.example.com/api:1.2.0
 </code></pre>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Thay tên deployment <code>api</code> và namespace <code>prod</code> bằng tài nguyên bạn đã tạo (và đã cập nhật ít nhất 1 lần để có revision 2 khi <code>undo</code>).</p>
 <pre><code class="language-bash">$ kubectl rollout status deployment/api -n prod
 deployment &quot;api&quot; successfully rolled out
 
@@ -201,6 +203,7 @@ deployment.apps/api rolled back
 <li>Nếu truyền qua <strong>biến môi trường (<code>env</code>)</strong>, Pod đang chạy sẽ <strong>không thấy giá trị mới</strong> cho tới khi bị khởi động lại. Không có đối tượng nào tự động restart Pod khi giá trị bị sửa.</li>
 </ul>
 <p>Một hiểu nhầm cực kỳ nguy hiểm về <strong>Secret</strong>: mặc định, Secret trong Kubernetes <strong>chỉ được mã hóa dạng <code>base64</code></strong>, <strong>KHÔNG phải mã hóa bảo mật (encryption)</strong>. Bất kỳ ai đọc được Secret đều giải ngược lại trong một giây:</p>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Thay tên secret <code>db-creds</code>, namespace <code>prod</code> và key <code>password</code> bằng secret bạn đã tạo.</p>
 <pre><code class="language-bash">$ kubectl get secret db-creds -n prod -o jsonpath='{.data.password}' | base64 -d
 s3cr3t-pass
 </code></pre>
@@ -218,6 +221,7 @@ s3cr3t-pass
 <li><code>templates/</code>: chứa các file YAML mẫu có chỗ trống dạng <code>{{ .Values.replicaCount }}</code>.</li>
 <li><strong><code>values.yaml</code></strong>: chứa <strong>các giá trị mặc định</strong> điền vào chỗ trống trong <code>templates/</code> (số replica, tag image, giới hạn CPU/RAM). Khi triển khai cho từng môi trường, bạn ghi đè bằng cờ <code>-f</code> (file riêng) hoặc <code>--set</code>.</li>
 </ul>
+<p>Cần một cluster nhỏ (kind hoặc minikube) và đã cài <code>helm</code>. Thay release <code>shop-api</code>, namespace <code>prod</code>, thư mục chart <code>./charts/api</code> và file <code>values-prod.yaml</code> bằng chart của bạn.</p>
 <pre><code class="language-bash">$ helm upgrade --install shop-api ./charts/api \
   -n prod \
   -f values-prod.yaml \
@@ -270,6 +274,7 @@ REVISION: 5
 </tr>
 </tbody>
 </table></div>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Thay tên service <code>api</code> và namespace <code>prod</code> bằng service của bạn.</p>
 <pre><code class="language-bash">$ kubectl get svc,endpoints api -n prod
 NAME          TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)   AGE
 service/api   ClusterIP   10.96.45.120   &lt;none&gt;        80/TCP    10d
@@ -481,6 +486,7 @@ parameters:
 </ul>
 <p>Khi chạy <code>drain</code>, ta gần như luôn phải thêm cờ <strong><code>--ignore-daemonsets</code></strong> vì các Pod thuộc <strong>DaemonSet</strong> (như CNI, agent log) sinh ra để chạy trên từng node và không thể chuyển sang node khác. Nếu không bỏ qua, <code>drain</code> sẽ từ chối thực hiện.</p>
 <p>Để việc <code>drain</code> hay nâng cấp cluster (gọi là <strong>voluntary disruption</strong>, gián đoạn có chủ đích) không làm sập toàn bộ dịch vụ cùng lúc, ta khai báo <strong>PodDisruptionBudget (PDB)</strong> (ví dụ <code>minAvailable: 2</code> hoặc <code>maxUnavailable: 1</code>). Kubernetes sẽ chờ Pod mới chạy ổn trên node khác rồi mới đuổi tiếp Pod tiếp theo. Lưu ý: PDB <strong>không thể</strong> ngăn các sự cố bất ngờ (involuntary disruption) như node mất điện hay container bị <code>OOMKilled</code>.</p>
+<p>Cần một cluster nhỏ có ít nhất 1 worker node riêng (ví dụ <code>kind</code> nhiều node). Thay <code>node-wk-01</code> bằng tên worker node của bạn (và chạy <code>kubectl uncordon</code> sau khi thử); không nên chạy trên cluster chỉ có 1 node.</p>
 <pre><code class="language-bash">$ kubectl drain node-wk-01 --ignore-daemonsets --delete-emptydir-data
 node/node-wk-01 cordoned
 evicting pod prod/api-7d9f8c6b4-x2k9p
@@ -550,6 +556,7 @@ node/node-wk-01 drained
 </ul>
 <p>Cả <code>Role</code> và <code>ClusterRole</code> đều có thể gắn cho người thật lẫn <code>ServiceAccount</code>, và đều cấp được cả quyền đọc lẫn quyền ghi.</p>
 <p>Để kiểm tra nhanh một danh tính có quyền làm việc gì đó hay không mà không cần thử thao tác thật, hãy dùng <strong><code>kubectl auth can-i</code></strong> cùng cờ <code>--as</code> (tên đầy đủ của ServiceAccount luôn có định dạng <code>system:serviceaccount:&lt;namespace&gt;:&lt;tên&gt;</code>):</p>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Thay namespace <code>prod</code> và ServiceAccount <code>app-sa</code> bằng tên của bạn nếu muốn kiểm tra quyền thực tế.</p>
 <pre><code class="language-bash">$ kubectl auth can-i create pods -n prod --as=system:serviceaccount:prod:app-sa
 no
 
@@ -612,6 +619,7 @@ Username    kubernetes-admin
 </tbody>
 </table></div>
 <h3 id="ba-lenh-tien-ich-rat-hay-dung-khi-lam-viec-hang-ngay">Ba lệnh tiện ích rất hay dùng khi làm việc hằng ngày</h3>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Thay <code>app.yaml</code>, service <code>web</code> và namespace <code>prod</code> bằng file manifest, service và namespace của bạn.</p>
 <pre><code class="language-bash"># 1. Kiểm thử manifest trên API server (kiểm tra schema, webhook, admission, quota) mà KHÔNG lưu vào cluster
 $ kubectl apply -f app.yaml --dry-run=server
 deployment.apps/api configured (server dry run)
@@ -682,6 +690,7 @@ $ kubectl get events -n prod --sort-by=.lastTimestamp
 </tr>
 </tbody>
 </table></div>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Thay tên pod <code>api-6c8f9b7d4-k2m9p</code> và namespace <code>prod</code> bằng pod đang gặp sự cố (hoặc đã restart) của bạn.</p>
 <pre><code class="language-bash">$ kubectl logs api-6c8f9b7d4-k2m9p -n prod --previous
 FATAL: password authentication failed for user &quot;app&quot;
 

@@ -42,10 +42,13 @@
 </code></pre>
 <h2 id="2-kernel-space-user-space-va-chi-phi-system-call">2. Kernel Space, User Space và Chi phí System Call</h2>
 <p>Khi một tiến trình user space cố tình hoặc vô tình đọc ghi vào địa chỉ RAM không thuộc về mình, phần cứng <strong>MMU</strong> (Memory Management Unit) báo ngoại lệ vào kernel và kernel gửi ngay <code>SIGSEGV</code> (<code>Segmentation fault</code>) để chặn tiến trình đó lại:</p>
+<p>Cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>.</p>
 <pre><code class="language-bash">$ python3 -c 'import ctypes; ctypes.string_at(0x1000)'
-Segmentation fault (core dumped)
+Segmentation fault
+$ echo $?
+139
 </code></pre>
-<p>Đọc output: ranh giới user/kernel không phải quy ước mềm mà được phần cứng CPU thực thi. Mọi thao tác đụng vào phần cứng (đọc file, gửi gói mạng, xin thêm RAM, tạo tiến trình) đều phải đi qua <strong>system call</strong> (lời gọi hệ thống).</p>
+<p>(Tùy cấu hình <code>ulimit -c</code>, shell có thể in thêm <code>(core dumped)</code> sau <code>Segmentation fault</code>.) Đọc output: ranh giới user/kernel không phải quy ước mềm mà được phần cứng CPU thực thi. Mọi thao tác đụng vào phần cứng (đọc file, gửi gói mạng, xin thêm RAM, tạo tiến trình) đều phải đi qua <strong>system call</strong> (lời gọi hệ thống).</p>
 <h3 id="tai-sao-system-call-at-hon-loi-goi-ham-binh-thuong">Tại sao System Call đắt hơn lời gọi hàm bình thường?</h3>
 <p>Gọi một hàm thông thường trong user space chỉ tốn vài nanosecond vì CPU chỉ nhảy địa chỉ lệnh ngay trong cùng không gian. Ngược lại, mỗi <strong>system call</strong> (<code>read</code>, <code>write</code>, <code>openat</code>) buộc CPU phải:</p>
 <ol>
@@ -59,9 +62,17 @@ Segmentation fault (core dumped)
 for _ in range(50000): os.write(1, b&quot;.&quot;)' &gt; /dev/null
 % time     seconds  usecs/call     calls    errors syscall
 ------ ----------- ----------- --------- --------- ----------------
-100.00    0.145000           2     50000           write
+100.00    0.322616           6     50000           write
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.322616           6     50000           total
+$ strace -c -e write python3 -c 'import os; os.write(1, b&quot;.&quot; * 50000)' &gt; /dev/null
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.000005           5         1           write
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.000005           5         1           total
 </code></pre>
-<p>Đọc output: gọi <code>write()</code> 50,000 lần cho từng byte mất tới ~145 ms chỉ riêng tiền chuyển chế độ (nếu 500,000 lần có thể vượt 1 giây). Khi gom 50 KB vào một bộ đệm (<strong>buffer</strong>) trong user space rồi gọi đúng 1 lần <code>write()</code>, chi phí giảm đi hàng chục nghìn lần. Đây là lý do mọi thư viện chuẩn (<code>stdio</code>, Go <code>bufio</code>, Python file I/O) đều mặc định đệm dữ liệu trước khi gọi syscall.</p>
+<p>Thời gian <code>seconds</code> và <code>usecs/call</code> sẽ khác tùy CPU; cột <code>calls</code> phải đúng là <code>50000</code> và <code>1</code>. Đọc output: gọi <code>write()</code> 50,000 lần cho từng byte mất ~323 ms trong lần chạy này chỉ riêng tiền chuyển chế độ (trong khi gom đủ 50 KB vào 1 lần <code>write()</code> chỉ mất <code>0.000005</code> giây). Đây là lý do mọi thư viện chuẩn (<code>stdio</code>, Go <code>bufio</code>, Python file I/O) đều mặc định đệm dữ liệu trước khi gọi syscall.</p>
 <h2 id="3-process-thread-fork-exec-va-copy-on-write">3. Process, Thread, <code>fork()</code> / <code>exec()</code> và Copy-on-Write</h2>
 <h3 id="process-vs-thread">Process vs Thread</h3>
 <p>Một <strong>process</strong> (tiến trình) là đơn vị cô lập tài nguyên: nó sở hữu không gian địa chỉ ảo riêng (<strong>code</strong>, <strong>heap</strong>, biến toàn cục) và bảng <strong>file descriptor</strong> riêng. Các <strong>thread</strong> (luồng) bên trong cùng một process là các luồng thực thi chia sẻ chung toàn bộ không gian địa chỉ ảo, heap, biến toàn cục và các file/socket đang mở đó. Thứ duy nhất mỗi thread giữ riêng là <strong>call stack</strong> (ngăn xếp theo dõi lời gọi hàm), bộ <strong>registers</strong> CPU và mã định danh luồng (<strong>LWP / TID</strong>).</p>
@@ -96,24 +107,36 @@ for _ in range(50000): os.write(1, b&quot;.&quot;)' &gt; /dev/null
 </tr>
 </tbody>
 </table></div>
-<pre><code class="language-bash">$ ps -eLf | grep python3 | head -n 4
-UID        PID  PPID   LWP  C NLWP STIME TTY   TIME CMD
-app       2100     1  2100  0    3 09:00 ?     0:01 python3 worker.py
-app       2100     1  2101  0    3 09:00 ?     0:00 python3 worker.py
-app       2100     1  2102  0    3 09:00 ?     0:00 python3 worker.py
+<pre><code class="language-bash">$ python3 -c 'import threading, time
+for _ in range(2): threading.Thread(target=time.sleep, args=(30,), daemon=True).start()
+time.sleep(30)' &amp;
+$ PID=$!
+$ sleep 0.3
+$ ps -L -o pid,ppid,lwp,nlwp,stat,comm -p $PID
+    PID    PPID     LWP NLWP STAT COMMAND
+    406     395     406    3 Sl   python3
+    406     395     408    3 Sl   python3
+    406     395     409    3 Sl   python3
+$ kill $PID
 </code></pre>
-<p>Đọc output: cả 3 dòng có chung <code>PID 2100</code> (cùng 1 process) nhưng khác cột <code>LWP</code> (<code>2100</code>, <code>2101</code>, <code>2102</code>), nghĩa là có 3 thread dùng chung heap và bảng file descriptor của tiến trình <code>2100</code>.</p>
+<p>Số <code>PID</code>, <code>PPID</code> và <code>LWP</code> trên máy bạn sẽ khác; cả 3 dòng phải chung một <code>PID</code>, có <code>NLWP = 3</code> và 3 giá trị <code>LWP</code> khác nhau. Đọc output: cả 3 dòng là 3 thread dùng chung heap và bảng file descriptor của cùng một tiến trình <code>python3</code>.</p>
 <h3 id="fork-exec-va-copy-on-write-cow"><code>fork()</code>, <code>exec()</code> và Copy-on-Write (CoW)</h3>
 <p>Trên Unix và Linux, chạy một chương trình mới diễn ra theo cặp 2 bước tách rời:</p>
 <ol>
 <li><strong><code>fork()</code></strong> (bên dưới gọi syscall <code>clone()</code> trên Linux hiện đại): nhân bản tiến trình hiện tại thành một tiến trình con có PID mới.</li>
 <li><strong><code>exec()</code></strong> (<code>execve()</code>): xóa bỏ bộ nhớ cũ của tiến trình con và nạp file thực thi mới (định dạng ELF) vào chạy, <strong>giữ nguyên PID</strong> đó.</li>
 </ol>
-<pre><code class="language-bash">$ strace -f -e trace=clone,execve bash -c '/bin/true'
-clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|SIGCHLD) = 4512
-[pid  4512] execve(&quot;/bin/true&quot;, [&quot;/bin/true&quot;], 0x55a1c20 /* 24 vars */) = 0
+<pre><code class="language-bash">$ strace -f -e trace=clone,execve bash -c '/bin/true; /bin/true'
+execve(&quot;/usr/bin/bash&quot;, [&quot;bash&quot;, &quot;-c&quot;, &quot;/bin/true; /bin/true&quot;], 0xffffd8c7ad28 /* 6 vars */) = 0
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLDstrace: Process 104 attached
+, child_tidptr=0xffffb108a0f0) = 104
+[pid   104] execve(&quot;/bin/true&quot;, [&quot;/bin/true&quot;], 0xaaaaca20a470 /* 6 vars */) = 0
+[pid   104] +++ exited with 0 +++
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=104, si_uid=0, si_status=0, si_utime=0, si_stime=0} ---
+execve(&quot;/bin/true&quot;, [&quot;/bin/true&quot;], 0xaaaaca20a470 /* 6 vars */) = 0
++++ exited with 0 +++
 </code></pre>
-<p>Đọc output: shell <code>bash</code> tạo ra tiến trình con PID <code>4512</code> qua <code>clone()</code>, sau đó chính PID <code>4512</code> gọi <code>execve()</code> để biến thành <code>/bin/true</code>. Việc tách hai bước giúp tiến trình con kịp thiết lập lại chuyển hướng <code>stdin</code>/<code>stdout</code> (như <code>&gt; out.log</code>), biến môi trường hoặc quyền user trước khi chạy chương trình đích.</p>
+<p>Số PID, địa chỉ bộ nhớ và số biến môi trường trên máy bạn sẽ khác; bạn vẫn phải thấy <code>clone(...)</code> trả về một PID con và chính PID đó gọi <code>execve("/bin/true", ...)</code>. Đọc output: <code>bash</code> chạy 2 lệnh <code>/bin/true</code> nên tạo tiến trình con PID <code>104</code> qua <code>clone()</code> cho lệnh đầu, còn lệnh cuối cùng <code>bash</code> tối ưu bằng cách gọi thẳng <code>execve()</code> mà không cần <code>clone()</code> thêm lần nữa (nếu chỉ viết <code>bash -c '/bin/true'</code>, Bash 5 tối ưu bỏ qua luôn <code>clone()</code>). Việc tách hai bước giúp tiến trình con kịp thiết lập lại chuyển hướng <code>stdin</code>/<code>stdout</code> (như <code>&gt; out.log</code>), biến môi trường hoặc quyền user trước khi chạy chương trình đích.</p>
 <p>Một câu hỏi rất hay gặp: nếu một database (như Redis) đang chiếm <strong>12 GiB RAM</strong> gọi <code>fork()</code> để ghi bản sao lưu nền trên máy chỉ còn <strong>4 GiB RAM trống</strong>, tại sao <code>fork()</code> vẫn thành công trong vài mili-giây mà không hết RAM?</p>
 <p>Câu trả lời là <strong>Copy-on-Write (CoW)</strong>. Khi gọi <code>fork()</code>, kernel <strong>không sao chép 12 GiB dữ liệu</strong>. Nó chỉ sao chép bảng ánh xạ trang (<strong>page table</strong>, chỉ vài MB) rồi cho cả tiến trình cha và tiến trình con trỏ chung vào <strong>cùng các trang RAM vật lý 4 KiB</strong> và đánh dấu chúng là chỉ đọc (<strong>read-only</strong>). Chỉ khi nào cha hoặc con thực sự ghi sửa vào một trang 4 KiB cụ thể, phần cứng báo lỗi ghi vào kernel, lúc đó kernel mới nhân bản riêng trang 4 KiB đó cho bên vừa ghi:</p>
 <pre><code class="language-text">Trước fork():       Parent (12 GiB) -&gt; [Page 1, Page 2, ..., Page 3,145,728]
@@ -126,16 +149,23 @@ Parent sửa 100 trang trong lúc backup: Kernel copy đúng 100 x 4 KiB = 400 K
 <p>Khi máy chủ có 4 lõi CPU nhưng có 100 luồng muốn chạy, <strong>scheduler</strong> (bộ lập lịch, trên Linux hiện đại là CFS/EEVDF) chia nhỏ thời gian CPU thành từng lát ngắn (vài mili-giây) cho từng luồng. Mỗi lần chuyển đổi giữa hai luồng gọi là <strong>context switch</strong> (chuyển đổi ngữ cảnh): kernel lưu lại các thanh ghi CPU và con trỏ stack của luồng cũ, rồi nạp trạng thái của luồng mới.</p>
 <p>Chuyển đổi giữa hai <strong>thread cùng process</strong> rẻ hơn đáng kể so với chuyển đổi giữa hai <strong>process khác nhau</strong>. Khi đổi process, ngoài việc lưu thanh ghi, CPU còn phải nạp thanh ghi bảng trang mới (như thanh ghi <code>CR3</code> trên x86-64), làm mất hiệu lực các mục dịch địa chỉ cũ trong <strong>TLB</strong> và gây lạnh cache L1/L2 (chi phí gián tiếp tốn nhiều microsecond).</p>
 <pre><code class="language-bash">$ vmstat 1 3
-procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
- r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st
- 2  0      0 412000 180000 920000    0    0     0    12 1200 8450 15  4 81  0  0
- 1  0      0 412000 180000 920000    0    0     0     0 1150 8120 14  3 83  0  0
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 1  0    268 4796444 195280 2504604    0    0     1    51  121    0  0  0 100  0  0  0
+ 0  0    268 4801028 195280 2504612    0    0     0     0 2591 4137  0  1 99  0  0  0
+ 1  0    268 4789148 195280 2504612    0    0     0     0 2261 3339  1  1 99  0  0  0
 </code></pre>
-<p>Đọc output: cột <code>cs</code> cho thấy hệ thống đang thực hiện khoảng <code>8,100</code> đến <code>8,450</code> lần context switch mỗi giây. Nếu <code>cs</code> vọt lên hàng trăm nghìn mỗi giây kèm cột <code>sy</code> cao, CPU đang lãng phí phần lớn thời gian vào việc đổi luồng thay vì chạy mã ứng dụng.</p>
+<p>Các con số RAM, <code>in</code>, <code>cs</code> và CPU sẽ khác tùy máy; dòng số liệu đầu tiên là trung bình từ lúc boot, còn 2 dòng sau là số đo mỗi 1 giây. Đọc output: cột <code>cs</code> ở 2 dòng sau cho thấy máy đang thực hiện khoảng <code>3,339</code> đến <code>4,137</code> lần context switch mỗi giây (cột <code>gu</code> là thời gian chạy guest VM nếu có). Nếu <code>cs</code> vọt lên hàng trăm nghìn mỗi giây kèm cột <code>sy</code> cao, CPU đang lãng phí phần lớn thời gian vào việc đổi luồng thay vì chạy mã ứng dụng.</p>
 <h3 id="oc-ung-cpus-va-steal-time-st-tren-cloud-vm">Đọc đúng <code>%Cpu(s)</code> và Steal Time (<code>st</code>) trên Cloud VM</h3>
 <p>Trên máy ảo đám mây (VM), nhiều VM của các khách hàng khác nhau thường chạy chung trên cùng một máy vật lý qua lớp <strong>hypervisor</strong>. Trong <code>top</code>, ngoài <code>us</code> (user space), <code>sy</code> (kernel space), <code>wa</code> (chờ I/O đĩa) và <code>id</code> (rảnh), bạn phải đặc biệt chú ý cột <strong><code>st</code> (steal time)</strong>:</p>
+<p>Trên máy mới không bị tranh chấp CPU, cột <code>st</code> luôn là <code>0.0</code>:</p>
 <pre><code class="language-bash">$ top -bn1 | grep '%Cpu'
-%Cpu(s): 15.0 us,  4.0 sy,  0.5 wa, 45.0 st, 35.5 id,  0.0 hi,  0.0 si
+%Cpu(s):  0.9 us,  0.0 sy,  0.0 ni, 99.1 id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st
+</code></pre>
+<p>Phần trăm <code>us</code>, <code>sy</code>, <code>id</code> sẽ khác tùy tải hiện tại; trên máy khỏe không tranh chấp CPU, <code>st</code> phải bằng <code>0.0</code>.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần VM cloud bị VM hàng xóm chiếm CPU hoặc cạn CPU credit mới thấy <code>st</code> tăng cao; máy mới thường hiện <code>0.0 st</code>.</p>
+<pre><code class="language-bash">$ top -bn1 | grep '%Cpu'
+%Cpu(s): 15.0 us,  4.0 sy,  0.0 ni, 35.5 id,  0.5 wa,  0.0 hi,  0.0 si, 45.0 st
 </code></pre>
 <p>Đọc output: <code>45.0 st</code> nghĩa là trong 45% thời gian, các vCPU của VM <strong>có công việc sẵn sàng muốn chạy</strong>, nhưng hypervisor đã giữ lại CPU vật lý để cấp cho VM hàng xóm ("noisy neighbor") hoặc vì VM đã cạn CPU credit. Dù <code>us</code> chỉ có 15%, ứng dụng vẫn cực kỳ chậm. Khi <code>st</code> vượt quá 5% đến 10% kéo dài, cần đổi loại instance hoặc chuyển sang máy chủ vật lý khác.</p>
 <h3 id="ban-chat-load-average-tren-linux">Bản chất Load Average trên Linux</h3>
@@ -145,13 +175,26 @@ procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
 <li><strong><code>D</code> (Uninterruptible sleep)</strong>: đang ngủ sâu trong kernel chờ thao tác I/O đĩa hoặc NFS hoàn tất.</li>
 </ol>
 <p>(Các tiến trình ngủ bình thường ở trạng thái <code>S</code>, ví dụ daemon chờ kết nối mạng hoặc <code>sleep</code>, <strong>không</strong> được cộng vào load average.)</p>
+<p>Trên máy mới bình thường, <code>b</code> và <code>wa</code> gần bằng <code>0</code>:</p>
+<pre><code class="language-bash">$ uptime
+ 01:17:13 up 2 days,  6:52,  0 user,  load average: 1.62, 0.89, 0.48
+
+$ vmstat 1 2
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 1  0    268 4799456 195284 2504612    0    0     1    51  121    0  0  0 100  0  0  0
+ 1  0    268 4762716 195300 2504600    0    0     0    84 1196 1003  2  3 95  0  0  0
+</code></pre>
+<p>Giờ, thời gian uptime, load average và dung lượng RAM sẽ khác trên máy bạn; trên máy khỏe không nghẽn đĩa, cột <code>b</code> và <code>wa</code> phải ở mức <code>0</code>.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần ổ đĩa hoặc NFS đang nghẽn nặng mới có hàng chục tiến trình kẹt ở trạng thái <code>D</code> (<code>b = 11</code>, <code>wa = 80</code>); không nên tự tạo tải làm treo đĩa trên máy thật.</p>
 <pre><code class="language-bash">$ uptime
  22:10:05 up 12 days,  1 user,  load average: 12.50, 12.10, 11.80
 
 $ vmstat 1 2
-procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
- r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st
- 1 11      0 820000 120000 940000    0    0 42000  8100 2100 3400  6  3 11 80  0
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+...
+ 1 11      0 820000 120000 940000    0    0 42000  8100 2100 3400  6  3 11 80  0  0
 </code></pre>
 <p>Đọc output: trên máy 4 lõi này, load average lên tới <code>12.50</code> nhưng CPU (<code>us + sy</code>) chỉ dùng <code>9%</code>, trong khi <code>wa</code> đạt <code>80%</code>. Cột <code>r = 1</code> và cột <code>b = 11</code> (11 task bị chặn ở trạng thái <code>D</code>) chứng minh thủ phạm gây load cao là <strong>nghẽn đĩa hoặc NFS</strong>, không phải thiếu CPU.</p>
 <h2 id="5-bo-nho-ao-page-table-tlb-demand-paging-swap-va-oom-killer">5. Bộ nhớ ảo: Page Table, TLB, Demand Paging, Swap và OOM Killer</h2>
@@ -160,6 +203,7 @@ procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
 <pre><code class="language-bash">$ getconf PAGESIZE
 4096
 </code></pre>
+<p>Hầu hết máy x86-64 và ARM64 trả về <code>4096</code> (một số kernel ARM64 có thể cấu hình <code>16384</code> hoặc <code>65536</code>).</p>
 <p>Kernel duy trì một bảng ánh xạ gọi là <strong>page table</strong> cho từng tiến trình. Khi tiến trình A và B cùng truy cập địa chỉ ảo <code>0x7f001000</code>, phần cứng <strong>MMU</strong> tra page table riêng của từng tiến trình và dịch sang hai khung RAM vật lý hoàn toàn khác nhau (ví dụ khung <code>#105</code> cho A và <code>#842</code> cho B). Trên x86-64, page table gồm 4 tầng cố định nên thời gian tra cứu luôn là <code>O(1)</code>.</p>
 <h3 id="tlb-translation-lookaside-buffer-va-hugepages">TLB (Translation Lookaside Buffer) và HugePages</h3>
 <p>Mỗi lệnh đọc ghi RAM đều phải dịch địa chỉ ảo sang địa chỉ vật lý. Nếu lần nào CPU cũng phải đi bộ qua 4 tầng page table nằm trong RAM (<strong>page table walk</strong>), chi phí dịch địa chỉ sẽ tốn hàng trăm nanosecond trước cả khi đọc được dữ liệu thật.</p>
@@ -176,55 +220,94 @@ TLB miss:  Phần cứng thực hiện page table walk qua 4 tầng trong RAM (~
 </ul>
 <p>Tại sao một ứng dụng có thể hiển thị <code>VSZ = 24 GiB</code> trên một máy chủ chỉ có <strong>8 GiB RAM</strong> và không bật swap, nhưng vẫn chạy hoàn toàn mượt với <code>RSS = 900 MiB</code>?</p>
 <p>Nguyên nhân là <strong>demand paging</strong> (cấp phát trang theo nhu cầu). Khi chương trình xin đặt chỗ 1 GiB bộ nhớ ảo (ví dụ qua <code>mmap</code> hoặc cấp phát heap), kernel chỉ ghi vào sổ sách địa chỉ ảo mà <strong>chưa gắn trang RAM vật lý nào</strong>. Trang 4 KiB thật chỉ được cấp vào đúng khoảnh khắc ứng dụng đọc hoặc ghi vào nó lần đầu tiên (first touch):</p>
-<pre><code class="language-bash">$ ps -o pid,vsz,rss,min_flt,maj_flt,comm -p 3102
-  PID     VSZ    RSS  MINFL  MAJFL COMMAND
- 3102 1842600 148200  84210     12 node
+<pre><code class="language-bash">$ python3 -c 'import mmap, time
+m = mmap.mmap(-1, 512 * 1024 * 1024)
+time.sleep(1.5)
+for i in range(0, 20 * 1024 * 1024, 4096):
+    m[i] = 1
+time.sleep(3)' &amp;
+$ PID=$!
+$ sleep 0.3
+$ ps -o pid,vsz,rss,min_flt,maj_flt,comm -p $PID
+    PID    VSZ   RSS  MINFL  MAJFL COMMAND
+    422 538804  8304    895      0 python3
+$ sleep 2
+$ ps -o pid,vsz,rss,min_flt,maj_flt,comm -p $PID
+    PID    VSZ   RSS  MINFL  MAJFL COMMAND
+    422 538804 28784   6015      0 python3
+$ wait $PID
 </code></pre>
-<p>Đọc output: <code>node</code> đăng ký <code>~1.8 GiB</code> bộ nhớ ảo (<code>VSZ</code>) nhưng chỉ dùng thật <code>~145 MiB</code> RAM (<code>RSS</code>). Hai cột <code>MINFL</code> và <code>MAJFL</code> cho biết số lượng <strong>page fault</strong> (lỗi trang, thực chất là bẫy bình thường vào kernel khi chạm trang chưa gắn trong page table, không phải <code>SIGSEGV</code>):</p>
+<p>Số <code>PID</code>, <code>RSS</code> và <code>MINFL</code> ban đầu sẽ khác đôi chút trên máy bạn; phần phải giống nhau là <code>VSZ</code> giữ nguyên ~<code>526 MiB</code> (<code>538916</code> KiB), sau khi chạm vào 20 MiB thì <code>RSS</code> tăng thêm đúng <code>20,480</code> KiB (20 MiB), <code>MINFL</code> tăng thêm đúng <code>5,120</code> trang (<code>20 MiB / 4 KiB</code>), còn <code>MAJFL</code> vẫn là <code>0</code>. Đọc output: dù <code>python3</code> đặt chỗ 512 MiB bộ nhớ ảo qua <code>mmap</code>, kernel chỉ thật sự gắn trang RAM vật lý khi chương trình ghi vào từng trang. Hai cột <code>MINFL</code> và <code>MAJFL</code> cho biết số lượng <strong>page fault</strong> (lỗi trang, thực chất là bẫy bình thường vào kernel khi chạm trang chưa gắn trong page table, không phải <code>SIGSEGV</code>):</p>
 <ul>
 <li><strong>Minor page fault</strong> (<code>MINFL</code>): trang cần dùng <strong>đã nằm sẵn trong RAM</strong> (ví dụ trang trắng vừa cấp theo demand paging, hoặc dữ liệu đã có sẵn trong page cache). Kernel chỉ cần cập nhật page table, <strong>không có I/O đĩa</strong>, tốn vài microsecond.</li>
 <li><strong>Major page fault</strong> (<code>MAJFL</code>): dữ liệu trang <strong>không có trong RAM</strong>, kernel bắt buộc phải <strong>đọc từ đĩa hoặc swap</strong> lên RAM. Rất chậm (hàng trăm microsecond đến hàng chục mili-giây).</li>
 </ul>
 <h3 id="thrashing-va-oom-killer">Thrashing và OOM Killer</h3>
 <p>Khi tổng tập trang đang được dùng tích cực (<strong>working set</strong>) vượt quá lượng RAM vật lý (ví dụ working set 20 GiB trên máy 16 GiB có bật swap), hệ thống rơi vào <strong>thrashing</strong>: kernel liên tục đẩy trang ra swap rồi ngay lập tức lại phải đọc trang khác từ swap vào.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần làm cạn RAM vật lý và ép máy swap liên tục mới thấy thrashing; trên máy mới bình thường các cột <code>si</code>, <code>so</code> và <code>wa</code> đều là <code>0</code> (như output <code>vmstat</code> ở mục 4).</p>
 <pre><code class="language-bash">$ vmstat 1 2
-procs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----
- r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st
- 1  8 419200  92000   4100  68000 18400 16200 18500 16400 4100 9200  3  8  0 89  0
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+...
+ 1  8 419200  92000   4100  68000 18400 16200 18500 16400 4100 9200  3  8  0 89  0  0
 </code></pre>
 <p>Đọc output: <code>si</code> (swap in) và <code>so</code> (swap out) đều vọt lên hàng chục nghìn KB/s, đĩa đạt 100%, CPU <code>wa</code> lên <code>89%</code> và chỉ còn <code>3% us</code> làm việc thật, khiến thông lượng ứng dụng sụp đổ gần như về 0.</p>
-<p>Khi cả RAM trống, page cache có thể thu hồi lẫn swap đều cạn kiệt (hoặc container vượt trần RAM của cgroup), kernel kích hoạt <strong>OOM killer</strong> để giết một tiến trình bằng <code>SIGKILL</code> (exit code <code>137</code>) nhằm cứu cả hệ thống. OOM killer không chọn ngẫu nhiên, không chọn theo CPU và không chọn tiến trình mới nhất: nó chọn tiến trình có <strong><code>oom_score</code></strong> cao nhất, được tính từ tỉ lệ RAM thật đang chiếm (<code>RSS</code> + swap) cộng với hệ số điều chỉnh <strong><code>oom_score_adj</code></strong> (<code>-1000</code> đến <code>1000</code>):</p>
-<pre><code class="language-bash">$ dmesg -T | grep -i &quot;Killed process&quot;
-[Wed Dec 16 08:42:11 2026] Out of memory: Killed process 4812 (java) total-vm:14200000kB, anon-rss:7800000kB, oom_score_adj:0
-
-$ cat /proc/4812/oom_score /proc/4812/oom_score_adj
-842
+<p>Khi cả RAM trống, page cache có thể thu hồi lẫn swap đều cạn kiệt (hoặc container vượt trần RAM của cgroup), kernel kích hoạt <strong>OOM killer</strong> để giết một tiến trình bằng <code>SIGKILL</code> (exit code <code>137</code>) nhằm cứu cả hệ thống. OOM killer không chọn ngẫu nhiên, không chọn theo CPU và không chọn tiến trình mới nhất: nó chọn tiến trình có <strong><code>oom_score</code></strong> cao nhất, được tính từ tỉ lệ RAM thật đang chiếm (<code>RSS</code> + swap) cộng với hệ số điều chỉnh <strong><code>oom_score_adj</code></strong> (<code>-1000</code> đến <code>1000</code>).</p>
+<p>Bạn có thể đọc điểm này của một tiến trình <strong>đang sống</strong> bất kỳ (ví dụ shell hiện tại <code>$$</code>):</p>
+<pre><code class="language-bash">$ cat /proc/$$/oom_score /proc/$$/oom_score_adj
+666
 0
 </code></pre>
-<p>Đọc output: PID <code>4812</code> giữ tới ~7.8 GB <code>anon-rss</code> (RAM không thu hồi được) nên đạt <code>oom_score = 842</code> và bị chọn giết. Để bảo vệ các daemon sống còn như <code>sshd</code> khỏi bị OOM killer chọn, quản trị viên đặt <code>oom_score_adj</code> thành số âm (đặt <code>-1000</code> để miễn nhiễm hoàn toàn).</p>
+<p>Con số <code>oom_score</code> trên máy bạn có thể khác tùy phiên bản kernel và lượng RAM/swap (ở lần chạy này, <code>oom_score_adj = 0</code> cho điểm nền <code>666</code> và tăng dần khi tiến trình dùng thêm RAM hoặc tăng <code>oom_score_adj</code>).</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> trên máy Ubuntu bình thường lệnh này chạy được nhưng không in ra gì vì chưa từng có OOM kill; không nên cố làm cạn RAM máy thật để kích hoạt OOM.</p>
+<pre><code class="language-bash">$ sudo dmesg -T | grep -i &quot;Killed process&quot;
+[Wed Dec 16 08:42:11 2026] Out of memory: Killed process 4812 (java) total-vm:14200000kB, anon-rss:7800000kB, oom_score_adj:0
+</code></pre>
+<p>Đọc output: PID <code>4812</code> giữ tới ~7.8 GB <code>anon-rss</code> (RAM không thu hồi được) và <code>oom_score_adj:0</code> nên đạt <code>oom_score</code> cao nhất và bị chọn giết. Lưu ý: sau khi tiến trình đã bị giết, thư mục <code>/proc/4812/</code> biến mất ngay nên chỉ có thể đọc <code>/proc/&lt;pid&gt;/oom_score</code> khi tiến trình còn sống. Để bảo vệ các daemon sống còn như <code>sshd</code> khỏi bị OOM killer chọn, quản trị viên đặt <code>oom_score_adj</code> thành số âm (đặt <code>-1000</code> để miễn nhiễm hoàn toàn; cần quyền <code>sudo</code>).</p>
 <h2 id="6-page-cache-dirty-pages-fsync-va-file-descriptor">6. Page Cache, Dirty Pages, <code>fsync()</code> và File Descriptor</h2>
 <h3 id="page-cache-va-o-ben-du-lieu-voi-fsync">Page Cache và Độ bền dữ liệu với <code>fsync()</code></h3>
 <p>Khi ứng dụng gọi <code>write()</code> để ghi 10 MB ra file trên đĩa, lệnh thường trả về thành công chỉ sau 1 đến 2 ms, nhanh hơn tốc độ ghi vật lý của ổ đĩa. Nguyên nhân là Linux mặc định sử dụng <strong>buffered I/O</strong>: kernel chỉ chép 10 MB từ buffer của ứng dụng vào <strong>page cache</strong> trong RAM và đánh dấu các trang đó là <strong>dirty pages</strong> (trang đã thay đổi nhưng chưa ghi xuống đĩa), rồi trả về thành công ngay cho ứng dụng. Luồng nền của kernel (<code>pdflush</code>/<code>writeback</code>) sẽ âm thầm ghi xuống đĩa sau đó vài giây.</p>
-<pre><code class="language-bash">$ grep -E 'Dirty:|Writeback:' /proc/meminfo
-Dirty:             10240 kB
+<pre><code class="language-bash">$ mkdir -p ~/lab/dirty &amp;&amp; cd ~/lab/dirty
+$ grep -E 'Dirty:|Writeback:' /proc/meminfo
+Dirty:               100 kB
 Writeback:             0 kB
+$ dd if=/dev/zero of=test.bin bs=1M count=10 2&gt;/dev/null
+$ grep -E 'Dirty:|Writeback:' /proc/meminfo
+Dirty:             10340 kB
+Writeback:             0 kB
+$ sync
+$ grep -E 'Dirty:|Writeback:' /proc/meminfo
+Dirty:                 0 kB
+Writeback:             0 kB
+$ cd ~ &amp;&amp; rm -r ~/lab/dirty
 </code></pre>
-<p>Đọc output: có <code>10,240 kB</code> (~10 MB) dữ liệu mới chỉ nằm trong RAM dưới dạng dirty pages. Nếu máy chủ mất điện đột ngột lúc này, toàn bộ 10 MB đó sẽ <strong>mất sạch</strong> dù <code>write()</code> đã trả về thành công!</p>
+<p>Số <code>Dirty</code> và <code>Writeback</code> nền sẽ hơi khác tùy các tác vụ khác đang chạy; phần phải giống là ngay sau khi ghi <code>10 MB</code>, <code>Dirty</code> vọt tăng thêm khoảng <code>10,240 kB</code>, và sau <code>sync</code> tụt về gần <code>0 kB</code>. Đọc output: <code>10,240 kB</code> (~10 MB) dữ liệu mới chỉ nằm trong RAM dưới dạng dirty pages. Nếu máy chủ mất điện đột ngột trước khi được đẩy xuống đĩa (bởi writeback nền hoặc <code>sync</code>/<code>fsync()</code>), toàn bộ 10 MB đó sẽ <strong>mất sạch</strong> dù <code>write()</code> đã trả về thành công!</p>
 <p>Chính vì vậy, mọi hệ quản trị cơ sở dữ liệu (PostgreSQL, MySQL) đều phải gọi syscall <strong><code>fsync()</code></strong> (hoặc <code>fdatasync()</code>) lên file Write-Ahead Log (WAL) để ép kernel đẩy toàn bộ dirty pages xuống chip nhớ bền vững của ổ đĩa trước khi báo "commit thành công" cho khách hàng.</p>
 <h3 id="file-descriptor-ben-trong-kernel">File Descriptor bên trong Kernel</h3>
 <p>Theo triết lý "mọi thứ đều là file" của Unix, bên trong kernel Linux, mỗi tiến trình có một bảng mảng quản lý tài nguyên đang mở gọi là <strong>file descriptor table</strong>. Một <strong>file descriptor (FD)</strong> chỉ đơn giản là một số nguyên không âm (<code>0</code>, <code>1</code>, <code>2</code>, <code>3</code>, ...) đóng vai trò chỉ số mảng <code>O(1)</code> trỏ vào cấu trúc file mở trong kernel (open file description).</p>
 <p>Quan trọng: bảng FD dùng chung cho <strong>file thường trên đĩa, thư mục, đường ống (pipe), <code>epoll</code> instance và cả TCP/UDP socket</strong>.</p>
-<pre><code class="language-bash">$ ls /proc/$(pgrep -n nginx)/fd | wc -l
-1021
-
+<pre><code class="language-bash">$ mkdir -p ~/lab/fd &amp;&amp; cd ~/lab/fd
+$ python3 -c 'import time
+files = [open(f&quot;f{i}&quot;, &quot;w&quot;) for i in range(5)]
+time.sleep(10)' &amp;
+$ PID=$!
+$ sleep 0.3
+$ ls /proc/$PID/fd | wc -l
+8
 $ ulimit -n
 1024
+$ kill $PID
+$ cd ~ &amp;&amp; rm -r ~/lab/fd
 </code></pre>
-<p>Đọc output: dù Nginx chỉ đọc đúng 2 file cấu hình trên đĩa, mỗi kết nối từ client và mỗi kết nối tới backend đều tiêu tốn 1 socket FD. Khi tổng FD chạm trần <code>1024</code> (<code>RLIMIT_NOFILE</code>), lời gọi <code>accept()</code> thất bại ngay với lỗi <code>EMFILE: Too many open files</code>.</p>
+<p>Giá trị <code>ulimit -n</code> trên terminal Ubuntu mặc định thường là <code>1024</code> (một số môi trường có thể nâng sẵn cao hơn); riêng số FD phải đúng là <code>8</code> (<code>0</code>/<code>1</code>/<code>2</code> cho stdin/stdout/stderr cộng <code>5</code> file vừa mở). Đọc output: với web server như Nginx, dù chỉ đọc 2 file cấu hình trên đĩa, mỗi kết nối từ client và mỗi kết nối tới backend đều tiêu tốn 1 socket FD. Khi tổng FD chạm trần <code>RLIMIT_NOFILE</code> (mặc định <code>1024</code>), lời gọi <code>accept()</code> thất bại ngay với lỗi <code>EMFILE: Too many open files</code>.</p>
 <h2 id="7-trang-thai-tien-trinh-d-z-orphan-va-signal">7. Trạng thái Tiến trình (<code>D</code>, <code>Z</code>, Orphan) và Signal</h2>
 <p>Trang Linux đã giới thiệu bảng các signal phổ biến. Dưới góc nhìn bên trong kernel, hai tình huống thường gây bối rối nhất khi vận hành là <strong>trạng thái <code>D</code></strong> và phân biệt <strong>zombie vs orphan</strong>:</p>
 <h3 id="trang-thai-d-uninterruptible-sleep-va-kill-9">Trạng thái <code>D</code> (Uninterruptible Sleep) và <code>kill -9</code></h3>
 <p>Khi tiến trình gọi syscall vào kernel để chờ một thao tác I/O mức thấp (như đọc từ ổ đĩa đang hỏng hoặc ổ mạng NFS bị ngắt kết nối ở chế độ <code>hard</code> mount), kernel đưa nó vào trạng thái <strong><code>D</code> (uninterruptible sleep)</strong>. Ở trạng thái này, tiến trình đang ngủ sâu bên trong mã kernel và tạm thời không tiếp nhận bất kỳ tín hiệu nào (kể cả <strong><code>SIGKILL</code> / <code>kill -9</code></strong>) nhằm tránh làm hỏng cấu trúc dữ liệu nội bộ của kernel.</p>
+<p>Trên máy khỏe không có đĩa hoặc NFS bị treo, lệnh tìm tiến trình trạng thái <code>D</code> không in ra dòng nào:</p>
+<pre><code class="language-bash">$ ps aux | awk '$8 ~ /D/'
+</code></pre>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần ổ đĩa hỏng hoặc NFS bị ngắt kết nối ở chế độ <code>hard</code> mount mới có tiến trình kẹt trạng thái <code>D</code>; máy mới sẽ không in gì cả.</p>
 <pre><code class="language-bash">$ ps aux | awk '$8 ~ /D/'
 app   5210  0.0  0.1  14200  2100 ?  D  10:12  0:00 cp /mnt/nfs/a.bin /tmp/
 </code></pre>
@@ -267,12 +350,14 @@ app   5210  0.0  0.1  14200  2100 ?  D  10:12  0:00 cp /mnt/nfs/a.bin /tmp/
 </tr>
 </tbody>
 </table></div>
-<pre><code class="language-bash">$ bash -c 'sleep 30 &amp;'
-$ ps -o pid,ppid,stat,comm -C sleep
-  PID  PPID STAT COMMAND
- 9412     1 S    sleep
+<pre><code class="language-bash">$ pid=$(bash -c 'sleep 20 &gt;/dev/null 2&gt;&amp;1 &amp; echo $!')
+$ sleep 0.2
+$ ps -o pid,ppid,stat,comm -p $pid
+    PID    PPID STAT COMMAND
+    346       1 S    sleep
+$ kill $pid
 </code></pre>
-<p>Đọc output: shell <code>bash -c</code> đã thoát ngay sau khi tạo <code>sleep 30</code>, nên <code>sleep</code> trở thành <strong>orphan</strong> và kernel lập tức đổi <code>PPID</code> của nó sang <code>1</code> (PID 1 nhận nuôi).</p>
+<p>Số <code>PID</code> trên máy bạn sẽ khác; cột <code>PPID</code> phải là <code>1</code> và <code>STAT</code> là <code>S</code>. Đọc output: shell <code>bash -c</code> đã thoát ngay sau khi tạo <code>sleep 20</code>, nên <code>sleep</code> trở thành <strong>orphan</strong> và kernel lập tức đổi <code>PPID</code> của nó sang <code>1</code> (PID 1 nhận nuôi).</p>
 <h2 id="8-concurrency-race-condition-mutex-semaphore-va-deadlock">8. Concurrency: Race Condition, Mutex, Semaphore và Deadlock</h2>
 <h3 id="race-condition">Race Condition</h3>
 <p>Khi nhiều thread trong cùng process cùng đọc và ghi một biến chung mà không có đồng bộ, lỗi <strong>race condition</strong> (tranh chấp dữ liệu) sẽ xảy ra. Câu lệnh tưởng chừng đơn giản <code>counter = counter + 1</code> thực chất gồm <strong>3 lệnh máy tách rời</strong>: (1) đọc <code>counter</code> từ RAM vào thanh ghi, (2) cộng 1 trong thanh ghi, (3) ghi kết quả trả về RAM.</p>
@@ -384,14 +469,15 @@ Một route chạy hàm băm mật khẩu (bcrypt) đồng bộ tốn 2,000 ms t
 <li><strong>Namespaces</strong> (cô lập tầm nhìn: tiến trình <strong>thấy được gì</strong>): tạo góc nhìn riêng cho từng container về cây tiến trình (<code>pid</code>), card mạng/IP/bảng route (<code>net</code>), cây thư mục gắn kết (<code>mnt</code>), hostname (<code>uts</code>), giao tiếp liên tiến trình (<code>ipc</code>) và ánh xạ user (<code>user</code>).</li>
 <li><strong>Cgroups</strong> (Control Groups, giới hạn tài nguyên: tiến trình <strong>được dùng bao nhiêu</strong>): đo đạc và đặt trần cứng cho CPU (ví dụ CPU quota), RAM (<code>memory.max</code>, vượt trần sẽ bị cgroup OOM killer xử lý) và I/O đĩa.</li>
 </ul>
-<pre><code class="language-bash">$ ls -l /proc/self/ns | head -n 5
-lrwxrwxrwx 1 root root 0 Dec 16 22:00 cgroup -&gt; 'cgroup:[4026531835]'
-lrwxrwxrwx 1 root root 0 Dec 16 22:00 ipc -&gt; 'ipc:[4026531839]'
-lrwxrwxrwx 1 root root 0 Dec 16 22:00 mnt -&gt; 'mnt:[4026531841]'
-lrwxrwxrwx 1 root root 0 Dec 16 22:00 net -&gt; 'net:[4026531840]'
-lrwxrwxrwx 1 root root 0 Dec 16 22:00 pid -&gt; 'pid:[4026531836]'
+<pre><code class="language-bash">$ ls -l /proc/self/ns | head -n 6
+total 0
+lrwxrwxrwx 1 learner learner 0 Dec 30 01:36 cgroup -&gt; cgroup:[4026533100]
+lrwxrwxrwx 1 learner learner 0 Dec 30 01:36 ipc -&gt; ipc:[4026533098]
+lrwxrwxrwx 1 learner learner 0 Dec 30 01:36 mnt -&gt; mnt:[4026533096]
+lrwxrwxrwx 1 learner learner 0 Dec 30 01:36 net -&gt; net:[4026533101]
+lrwxrwxrwx 1 learner learner 0 Dec 30 01:36 pid -&gt; pid:[4026533099]
 </code></pre>
-<p>Đọc output: mỗi tiến trình gắn với các mã số namespace riêng trong <code>/proc/&lt;pid&gt;/ns/</code>. Hai container có số <code>net:[...]</code> và <code>pid:[...]</code> khác nhau nên hoàn toàn không thấy socket hay tiến trình của nhau dù cùng nằm trên một kernel Linux.</p>
+<p>Ngày giờ và mã số inode trong ngoặc <code>[...]</code> sẽ khác trên máy bạn; các tên namespace (<code>cgroup</code>, <code>ipc</code>, <code>mnt</code>, <code>net</code>, <code>pid</code>) phải giống nhau. Đọc output: mỗi tiến trình gắn với các mã số namespace riêng trong <code>/proc/&lt;pid&gt;/ns/</code>. Hai container có số <code>net:[...]</code> và <code>pid:[...]</code> khác nhau nên hoàn toàn không thấy socket hay tiến trình của nhau dù cùng nằm trên một kernel Linux.</p>
 <h3 id="quy-trinh-boot-cua-may-chu-linux">Quy trình Boot của máy chủ Linux</h3>
 <p>Từ lúc bấm nút nguồn cho tới khi các dịch vụ như SSH hay Nginx sẵn sàng, máy chủ Linux đi qua đúng <strong>4 chặng nối tiếp nhau</strong>:</p>
 <pre><code class="language-text">1. Firmware (UEFI / BIOS)  -&gt; Kiểm tra phần cứng (POST), tìm ổ đĩa khởi động
@@ -406,9 +492,10 @@ lrwxrwxrwx 1 root root 0 Dec 16 22:00 pid -&gt; 'pid:[4026531836]'
 4. PID 1 Init (systemd)    -&gt; Bắt đầu user space: bật mạng, mount phân vùng, chạy các service
 </code></pre>
 <pre><code class="language-bash">$ systemd-analyze
-Startup finished in 1.820s (firmware) + 0.910s (loader) + 1.450s (kernel) + 3.120s (userspace) = 7.300s
+Startup finished in 733ms (userspace)
+graphical.target reached after 733ms in userspace.
 </code></pre>
-<p>Đọc output: lệnh <code>systemd-analyze</code> đo đúng thời gian của từng chặng trong chuỗi 4 bước <code>firmware -&gt; loader -&gt; kernel -&gt; userspace</code>. (Muốn xem service nào làm chậm giai đoạn userspace nhất, chạy tiếp <code>systemd-analyze blame</code>.)</p>
+<p>Thời gian trên máy bạn sẽ khác; trên máy Ubuntu cài thẳng (hoặc chạy với kernel riêng) output sẽ liệt kê đầy đủ cả 4 chặng <code>firmware</code>, <code>loader</code>, <code>kernel</code> và <code>userspace</code> trước dòng tổng. Đọc output: lệnh <code>systemd-analyze</code> đo thời gian từng chặng trong chuỗi 4 bước <code>firmware -&gt; loader -&gt; kernel -&gt; userspace</code>. (Muốn xem service nào làm chậm giai đoạn userspace nhất, chạy tiếp <code>systemd-analyze blame</code>.)</p>
 <h2 id="11-o-phuc-tap-va-con-so-can-nho">11. Độ phức tạp và con số cần nhớ</h2>
 <div class="fx-table"><table>
 <thead>

@@ -46,12 +46,15 @@ Các bước ưu tiên:
 ### Ví dụ thực tế: Thống kê top toil và đặt policy gate tự động
 
 ```bash
-# Tổng hợp giờ toil theo loại ticket từ file export CSV hàng tuần
+# Tạo file CSV mẫu rồi tổng hợp giờ toil theo loại ticket
+$ mkdir -p ~/lab/toil && cd ~/lab/toil
+$ printf 'ticket,category,hours\nT-101,manual_db_access,10.0\nT-102,noisy_cpu_alerts,8.5\nT-103,env_provisioning,6.0\nT-104,manual_db_access,8.5\nT-105,noisy_cpu_alerts,5.5\nT-106,env_provisioning,5.0\nT-107,cert_renewal,4.5\n' > toil_log.csv
 $ awk -F',' 'NR>1 {sum[$2]+=$3} END {for (k in sum) printf "%-22s %4.1f h/week\n", k, sum[k]}' toil_log.csv | sort -k2 -nr
 manual_db_access       18.5 h/week
 noisy_cpu_alerts       14.0 h/week
 env_provisioning       11.0 h/week
 cert_renewal            4.5 h/week
+$ cd ~ && rm -r ~/lab/toil
 ```
 
 Đọc output: 3 hạng mục đầu chiếm `43.5 / 48` giờ toil mỗi tuần (> 90%). Chỉ cần tự động hóa 3 việc này trước là giảm hơn một nửa áp lực on-call.
@@ -80,6 +83,8 @@ So sánh giá trị này với **chi phí viết + chi phí bảo trì** công c
 - **KHÔNG nên tự động hóa:** Việc chỉ làm 1 lần rồi bỏ; quy trình chưa ổn định còn đổi liên tục mỗi tuần; thao tác có sức công phá quá lớn (xóa dữ liệu production) mà chưa có bước xác nhận hoặc cơ chế **idempotent** (chạy lại nhiều lần vẫn cho đúng một kết quả, không gây hại).
 
 ### Ví dụ thực tế: Mẫu script tự động hóa an toàn
+
+**Chỉ đọc, không cần chạy:** cần kết nối tới một cụm Kubernetes có các namespace mang label `team=payments` và sẵn file `quota-standard.yaml`. Trên máy mới sẽ báo không tìm thấy lệnh `kubectl` (hoặc không kết nối được cluster/không có namespace phù hợp).
 
 ```bash
 #!/usr/bin/env bash
@@ -127,6 +132,8 @@ done
 3. **Lưu trữ & Retention:** Prometheus giữ mặc định 15 ngày trên SSD (PVC). Cần lưu dài hạn (6 đến 12 tháng) thì bật `remote_write` sang Thanos, Grafana Mimir hoặc dịch vụ managed. Tính nhanh dung lượng đĩa theo công thức ~1.5 byte/sample ở [Mental Math & Searching](mental-math.html).
 
 ### Ví dụ thực tế: Cài `kube-prometheus-stack` và truy vấn PromQL cốt lõi
+
+**Chỉ đọc, không cần chạy:** cần một cụm Kubernetes đang chạy, đã cài `helm`, `kubectl` và sẵn file `values-prod.yaml`. Trên máy mới sẽ báo không tìm thấy lệnh `helm`/`kubectl` hoặc không kết nối được cluster.
 
 ```bash
 # 1. Thêm repo Helm và cài stack đầy đủ (Prometheus, Alertmanager, Grafana, exporters)
@@ -218,6 +225,8 @@ host = grafana-db.internal:5432
 name = grafana
 ```
 
+**Chỉ đọc, không cần chạy:** cần một cụm Kubernetes đã cài `kube-prometheus-stack` trong namespace `monitoring`. Trên máy mới sẽ báo không tìm thấy lệnh `kubectl` hoặc không tìm thấy pod Prometheus.
+
 ```bash
 # Thư mục lưu dữ liệu thực tế trên pod Prometheus (/prometheus)
 $ kubectl exec -n monitoring prometheus-monitoring-kube-prometheus-prometheus-0 -c prometheus -- ls -lh /prometheus
@@ -275,6 +284,8 @@ spec:
             summary: "Always-firing heartbeat alert to verify alerting pipeline."
 ```
 
+**Chỉ đọc, không cần chạy:** cần cài `amtool` và có một Alertmanager đang chạy (hoặc port-forward) tại `http://localhost:9093`. Trên máy mới sẽ báo không tìm thấy lệnh `amtool` (hoặc lỗi từ chối kết nối tới cổng `9093`).
+
 ```bash
 # Kiểm tra end-to-end đường gửi alert từ Alertmanager
 $ amtool --alertmanager.url=http://localhost:9093 alert add \
@@ -327,6 +338,8 @@ TestAlert  2026-12-17 09:00:00 UTC
 
 ### Ví dụ thực tế: Kiểm tra DNS TTL trước cutover và tạo job chuyển S3 sang GCS
 
+**Chỉ đọc, không cần chạy:** lệnh `gcloud` cần cài Google Cloud SDK, tài khoản GCP đã bật Storage Transfer Service, hai bucket S3/GCS thật và file `aws-readonly.json` (còn `api.example.com` chỉ là tên miền minh họa). Trên máy mới sẽ báo không tìm thấy lệnh `gcloud`, và `dig` với tên miền mẫu sẽ không trả về IP `203.0.113.10`.
+
 ```bash
 # 1. Xác nhận TTL đã được hạ xuống 60s ít nhất 24h trước giờ cutover
 $ dig +noall +answer api.example.com
@@ -365,6 +378,8 @@ Created transfer job: transferJobs/8472910384729103847
 6. **Cửa sổ ổn định, chi phí, bảo mật và ký duyệt:** Chạy ổn định 1 đến 2 tuần (gồm cả giờ cao điểm và batch cuối tháng) không cần rollback; đối chiếu hóa đơn cloud thực tế không vượt dự toán; quét bảo mật IAM/firewall; cuối cùng lấy **sign-off** từ đội sản phẩm/kinh doanh trước khi tắt AWS.
 
 ### Ví dụ thực tế: Đối chiếu dữ liệu và kiểm tra tải sau cutover
+
+**Chỉ đọc, không cần chạy:** cần cài AWS CLI, Google Cloud SDK và `psql`, kèm tài khoản AWS/GCP chứa dữ liệu thật và biến môi trường `$GCP_DB_URL` trỏ tới database PostgreSQL. Trên máy mới sẽ báo không tìm thấy các lệnh này (hoặc lỗi thiếu credentials/kết nối).
 
 ```bash
 # 1. Đối chiếu số lượng object và tổng dung lượng giữa S3 và GCS
@@ -406,7 +421,7 @@ Các cách tối ưu hiệu quả nhất theo từng nút cổ chai:
 - **Test chậm:** Chạy unit test song song (parallel sharding), tách integration test nặng sang pipeline riêng hoặc chỉ chạy phần test liên quan đến module thay đổi.
 - **Rollout K8s chậm:** Rà soát `readinessProbe` (`initialDelaySeconds` đặt quá cao), cấu hình `maxSurge` hợp lý và bật pre-pull/cache image ở registry gần cụm (cùng region).
 
-```bash
+```dockerfile
 # Ví dụ sắp xếp Dockerfile tận dụng layer cache (chỉ cài lại thư viện khi requirements.txt đổi)
 FROM python:3.12-slim
 WORKDIR /app

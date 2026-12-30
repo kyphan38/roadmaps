@@ -184,6 +184,7 @@ print(&quot;Delays (s):&quot;, retry_delays())
 </table></div>
 <p>Nếu cụm 5 node có <strong>2 node chết</strong>, vẫn còn 3 node sống (<code>3 &gt;= Quorum 3</code>) nên cụm hoạt động bình thường. Nhưng nếu chết tới 3 node, chỉ còn 2 node (<code>2 &lt; 3</code>), cụm mất quorum và tự động chuyển sang từ chối ghi để bảo vệ tính nhất quán (CP).</p>
 <p>Đọc trạng thái thực tế của một cụm <code>etcd</code> 3 node:</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần cài <code>etcdctl</code> và kết nối tới một cụm <code>etcd</code> 3 node đang chạy (kèm cấu hình endpoint và chứng chỉ TLS). Trên máy mới sẽ báo không tìm thấy lệnh <code>etcdctl</code> (hoặc lỗi không kết nối được cụm nếu đã cài CLI).</p>
 <pre><code class="language-bash">etcdctl endpoint status --cluster -w table
 </code></pre>
 <p>Output thực tế:</p>

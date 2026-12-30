@@ -44,6 +44,7 @@
 <li><strong>Level-triggered (kích hoạt theo trạng thái hiện tại):</strong> mỗi lần thức dậy, controller đọc toàn bộ trạng thái hiện tại ("đang có 2 Pod chạy, nhưng spec đòi 3 Pod") rồi hành động để bù cho đủ. Dù mất vài sự kiện giữa đường, vòng lặp kế tiếp vẫn tự sửa đúng (self-healing).</li>
 </ul>
 <p>Kiểm tra trực tiếp API Watch mà controller sử dụng:</p>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Nếu namespace <code>default</code> chưa có pod, bạn sẽ chỉ thấy 2 dòng <code>GET</code> và dòng tiêu đề; tên pod và <code>resourceVersion</code> sẽ khác.</p>
 <pre><code class="language-bash">kubectl get pods -w --v=6 2&gt;&amp;1 | head -n 6
 </code></pre>
 <p>Output thực tế:</p>
@@ -80,6 +81,7 @@ web-6d8f9c7b4-kp2vx      1/1     Running   0          12m
 <li><strong>kube-proxy:</strong> <code>kube-proxy</code> trên mọi node Watch <code>Service</code> và <code>EndpointSlice</code>, rồi cập nhật rule <code>iptables</code> (hoặc <code>IPVS</code>) để chuyển hướng traffic gửi tới <code>ClusterIP</code> sang IP mới của Pod.</li>
 </ol>
 <p>Xem dấu vết các bước này bằng <code>kubectl get events</code>:</p>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Thay namespace <code>default</code> nếu bạn triển khai ở nơi khác; tên deployment, pod và node trong output sẽ khác.</p>
 <pre><code class="language-bash">kubectl get events --sort-by='.lastTimestamp' -n default | tail -n 6
 </code></pre>
 <p>Output thực tế:</p>
@@ -136,6 +138,7 @@ web-6d8f9c7b4-kp2vx      1/1     Running   0          12m
 Ngoài ra, khi một Pod có <code>PriorityClass</code> cao cần chỗ mà cluster đã đầy, <strong>kube-scheduler</strong> có thể kích hoạt <strong>Preemption</strong>: đuổi các Pod ưu tiên thấp hơn để nhường chỗ.</li>
 </ol>
 <p>Kiểm tra QoS của Pod:</p>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Thay tên pod <code>web-6d8f9c7b4-kp2vx</code> bằng tên pod của bạn.</p>
 <pre><code class="language-bash">kubectl get pod web-6d8f9c7b4-kp2vx -o jsonpath='{.status.qosClass}{&quot;\n&quot;}'
 </code></pre>
 <p>Output:</p>
@@ -203,6 +206,7 @@ Ngoài ra, khi một Pod có <code>PriorityClass</code> cao cần chỗ mà clus
 <li>Nếu Leader bị treo hoặc mất mạng quá <code>leaseDuration</code>, bản sao standby sẽ chiếm quyền <code>Lease</code> và tiếp quản công việc trong vòng vài giây.</li>
 </ul>
 <p>Xem trực tiếp <code>Lease</code> đang giữ quyền điều hành Control Plane:</p>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Lệnh không cần thay tên đối tượng, nhưng <code>holderIdentity</code> và <code>renewTime</code> trên máy bạn sẽ khác (cluster managed như EKS/GKE không hiện lease của control plane).</p>
 <pre><code class="language-bash">kubectl -n kube-system get lease kube-scheduler -o yaml
 </code></pre>
 <p>Output thực tế:</p>
@@ -301,10 +305,13 @@ spec:
 <h3 id="2-service-tra-ve-connection-refused-hoac-503-du-pod-ang-running">2. Service trả về <code>Connection refused</code> hoặc <code>503</code> dù Pod đang <code>Running</code></h3>
 <ul>
 <li><strong>Triệu chứng:</strong> Pod báo <code>1/1 Running</code> hoặc <code>0/1 Running</code>, gọi ClusterIP thất bại.</li>
-<li><strong>Lệnh kiểm tra:</strong>
-  <code>bash
-  kubectl get endpointslices -l kubernetes.io/service-name=&lt;svc&gt;
-  kubectl describe pod &lt;pod-name&gt; | grep -A5 Readiness</code></li>
+<li><strong>Lệnh kiểm tra:</strong></li>
+</ul>
+<p>Cần một cluster nhỏ (kind hoặc minikube). Thay <code>&lt;svc&gt;</code> và <code>&lt;pod-name&gt;</code> bằng tên service và pod của bạn.</p>
+<pre><code class="language-bash">kubectl get endpointslices -l kubernetes.io/service-name=&lt;svc&gt;
+kubectl describe pod &lt;pod-name&gt; | grep -A5 Readiness
+</code></pre>
+<ul>
 <li><strong>Ý nghĩa:</strong> Nếu <code>EndpointSlice</code> trống (không có IP), kiểm tra hai thứ: (a) <code>selector</code> của Service không khớp <code>labels</code> của Pod; (b) <code>readinessProbe</code> đang fail nên EndpointSlice controller chưa đưa IP Pod vào danh sách nhận traffic.</li>
 </ul>
 <h3 id="3-pod-bi-evicted-bat-ngo-du-khong-cham-limitsmemory">3. Pod bị <code>Evicted</code> bất ngờ dù không chạm <code>limits.memory</code></h3>

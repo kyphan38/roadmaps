@@ -89,6 +89,7 @@
 </tbody>
 </table></div>
 <p>Kiểm tra các AZ trong Region hiện tại bằng AWS CLI:</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần cài AWS CLI và cấu hình thông tin xác thực của một tài khoản AWS. Trên máy mới sẽ báo không tìm thấy lệnh <code>aws</code> (hoặc lỗi thiếu credentials nếu đã cài CLI).</p>
 <pre><code class="language-bash">aws ec2 describe-availability-zones \
   --region ap-southeast-1 \
   --query 'AvailabilityZones[*].{Zone:ZoneName,ZoneId:ZoneId,State:State}' \
@@ -158,6 +159,7 @@
 </tbody>
 </table></div>
 <p>Kiểm tra nhanh danh sách subnet và số IP còn trống bằng AWS CLI:</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần cài AWS CLI, có tài khoản AWS và một VPC ID thật thay cho <code>vpc-0a1b2c3d4e5f67890</code>. Trên máy mới sẽ báo không tìm thấy lệnh <code>aws</code> (hoặc trả về bảng rỗng/lỗi credentials nếu không có VPC đó).</p>
 <pre><code class="language-bash">aws ec2 describe-subnets \
   --filters &quot;Name=vpc-id,Values=vpc-0a1b2c3d4e5f67890&quot; \
   --query 'Subnets[*].{ID:SubnetId,AZ:AvailabilityZone,CIDR:CidrBlock,FreeIPs:AvailableIpAddressCount,Name:Tags[?Key==`Name`]|[0].Value}' \
@@ -252,6 +254,7 @@
 <p><strong>Quy tắc dễ nhớ:</strong> Quyền thực tế là <strong>phần giao (intersection)</strong> của Identity Policy, SCP, Permission Boundary và Session Policy; và <strong>chỉ cần 1 Explicit Deny ở bất kỳ lớp nào là chặn tuyệt đối</strong>. (Ngoại lệ: trong cùng một tài khoản, một Resource-based Policy cho phép trực tiếp có thể đủ để truy cập mà không cần Identity Policy, miễn không bị Explicit Deny hay SCP chặn).</p>
 </blockquote>
 <p>Ví dụ kiểm tra danh tính hiện tại và đóng vai sang tài khoản Production bằng AWS CLI:</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cả hai lệnh dưới đây đều cần cài AWS CLI và tài khoản AWS đã cấu hình quyền (lệnh thứ hai cần thêm IAM role <code>ProdReadOnlyRole</code> cho phép assume). Trên máy mới sẽ báo không tìm thấy lệnh <code>aws</code> (hoặc lỗi thiếu credentials).</p>
 <pre><code class="language-bash">aws sts get-caller-identity
 </code></pre>
 <p>Output:</p>

@@ -172,24 +172,52 @@
 <li>Nếu đích <strong>cùng subnet</strong>, máy dùng <strong>ARP</strong> (Address Resolution Protocol) hỏi toàn mạng cục bộ: "Ai giữ IP <code>10.0.1.20</code>?" để lấy <strong>địa chỉ MAC</strong> của đích rồi gửi thẳng.</li>
 <li>Nếu đích <strong>khác subnet</strong>, máy gửi gói tới <strong>default gateway</strong> (router), và dùng ARP để tìm MAC của gateway đó.</li>
 </ol>
+<p>Cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>.</p>
 <pre><code class="language-bash">$ ip route
-default via 10.0.1.1 dev eth0 proto dhcp
-10.0.1.0/24 dev eth0 proto kernel scope link src 10.0.1.10
+default via 172.17.0.1 dev eth0
+172.17.0.0/16 dev eth0 proto kernel scope link src 172.17.0.7
 
+# Ping gateway một lần để bảng ARP có sẵn dòng lân cận
+$ GW=$(ip route | awk '/^default/{print $3}')
+$ ping -c 1 -W 1 &quot;$GW&quot; &gt; /dev/null
 $ ip neigh
-10.0.1.1 dev eth0 lladdr 0a:1b:2c:3d:4e:5f REACHABLE
-10.0.1.20 dev eth0 lladdr 0a:9f:8e:7d:6c:5b REACHABLE
+172.17.0.1 dev eth0 lladdr 96:b3:69:28:a2:0d DELAY
 </code></pre>
-<p>Đọc output: <code>ip route</code> cho thấy mọi traffic ngoài <code>10.0.1.0/24</code> đi qua gateway <code>10.0.1.1</code>. <code>ip neigh</code> hiển thị bảng ARP ánh xạ IP cùng subnet sang địa chỉ MAC (<code>lladdr</code>). Nếu cấu hình sai gateway, máy vẫn ping được các máy cùng subnet nhưng không ra ngoài được.</p>
+<p>Đọc output: <code>ip route</code> cho thấy mọi traffic ngoài subnet cục bộ (<code>172.17.0.0/16</code> trong ví dụ trên) đi qua default gateway (<code>172.17.0.1</code>). <code>ip neigh</code> hiển thị bảng ARP ánh xạ IP cùng subnet sang địa chỉ MAC (<code>lladdr</code>). Trên máy Ubuntu của bạn, tên interface thường là <code>enp...</code> (Ethernet) hoặc <code>wlp...</code> (Wi-Fi), subnet thường là <code>192.168.1.0/24</code> (hoặc dải LAN văn phòng), địa chỉ MAC và trạng thái (<code>REACHABLE</code> hoặc <code>DELAY</code>) sẽ khác, còn cấu trúc <code>default via</code>, <code>proto kernel scope link</code> và <code>lladdr</code> vẫn giữ nguyên. Nếu cấu hình sai gateway, máy vẫn ping được các máy cùng subnet nhưng không ra ngoài được.</p>
 <p>Các máy dùng IP private RFC 1918 không được định tuyến trên internet. Để server trong private subnet tải bản vá hoặc gọi API bên ngoài mà không lộ ra internet, ta dùng <strong>NAT</strong> (ví dụ AWS <strong>NAT Gateway</strong>): NAT đổi IP nguồn của gói đi ra thành IP public dùng chung của NAT và ghi nhớ phiên kết nối để chuyển gói trả lời về đúng server. Các kết nối mới khởi tạo từ internet vào trong đều bị chặn vì không có trong bảng theo dõi của NAT.</p>
 <h3 id="mtu-va-loi-path-mtu-discovery">MTU và lỗi Path MTU Discovery</h3>
 <p><strong>MTU</strong> (Maximum Transmission Unit) là kích thước gói tối đa đi qua một đường truyền, mặc định của Ethernet là <strong>1500 byte</strong>. Khi traffic đi qua đường hầm VPN hoặc overlay network, các lớp header bọc thêm làm MTU thực tế nhỏ hơn (ví dụ 1400 byte).</p>
 <p>Bình thường router gửi thông điệp <strong>ICMP "Fragmentation Needed"</strong> báo cho máy gửi tự hạ kích thước gói (cơ chế <strong>Path MTU Discovery</strong>). Nhưng nếu firewall chặn ICMP này, bạn sẽ thấy triệu chứng đặc trưng: <strong>request nhỏ hoạt động bình thường, nhưng upload file lớn hoặc TLS handshake dài bị treo mãi mãi</strong>. Bạn kiểm tra bằng cách gửi gói ping bật cờ "không phân mảnh" (<code>-M do</code> trên Linux):</p>
+<pre><code class="language-bash"># Trên mạng thường có MTU 1500: 1472 byte payload + 20 byte IP header + 8 byte ICMP header = 1500 byte
+$ ping -c 2 -M do -s 1472 1.1.1.1
+PING 1.1.1.1 (1.1.1.1) 1472(1500) bytes of data.
+1480 bytes from 1.1.1.1: icmp_seq=1 ttl=63 time=36.5 ms
+1480 bytes from 1.1.1.1: icmp_seq=2 ttl=63 time=37.4 ms
+
+--- 1.1.1.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1007ms
+rtt min/avg/max/mdev = 36.477/36.937/37.397/0.460 ms
+</code></pre>
+<p>Thời gian <code>time</code> và giá trị <code>ttl</code> sẽ khác tùy mạng; trên kết nối Ethernet/Wi-Fi có MTU 1500 bình thường, hai gói phải về đủ với <code>0% packet loss</code>. Để thấy lỗi vượt MTU mà không cần đụng card mạng thật, bạn có thể thử trên một network namespace tạm với MTU 1500 rồi xóa ngay:</p>
+<pre><code class="language-bash">$ sudo ip netns add mtutest
+$ sudo ip netns exec mtutest ip link set lo mtu 1500 up
+$ sudo ip netns exec mtutest ping -c 2 -M do -s 1473 127.0.0.1
+PING 127.0.0.1 (127.0.0.1) 1473(1501) bytes of data.
+ping: local error: message too long, mtu=1500
+ping: local error: message too long, mtu=1500
+
+--- 127.0.0.1 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1013ms
+$ sudo ip netns del mtutest
+</code></pre>
+<p>Trên máy Ubuntu dùng card Ethernet/Wi-Fi (MTU 1500), chạy thẳng <code>ping -c 2 -M do -s 1473 1.1.1.1</code> cũng báo đúng dòng <code>ping: local error: message too long, mtu=1500</code> tương tự (chỉ khác IP đích và <code>time</code>).</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> máy mới không có đường hầm VPN bị hạ MTU xuống 1420 như sự cố dưới đây.</p>
 <pre><code class="language-bash"># 1472 byte payload + 20 byte IP header + 8 byte ICMP header = 1500 byte
 $ ping -c 2 -M do -s 1472 10.20.1.5
 ping: local error: message too long, mtu=1420
 </code></pre>
-<p>Đọc output: gói 1500 byte không đi qua được đường VPN vì MTU tối đa chỉ là <code>1420</code>. Cần mở ICMP Fragmentation Needed hoặc hạ MTU/TCP MSS trên tunnel.</p>
+<p>Nếu bạn chạy lệnh trên với một IP không tồn tại trên máy mới, lệnh sẽ treo rồi báo <code>100% packet loss</code> thay vì lỗi <code>mtu=1420</code>.</p>
+<p>Đọc output sự cố: gói 1500 byte không đi qua được đường VPN vì MTU tối đa chỉ là <code>1420</code>. Cần mở ICMP Fragmentation Needed hoặc hạ MTU/TCP MSS trên tunnel.</p>
 <h2 id="3-tcp-udp-port-va-firewall">3. TCP, UDP, Port và Firewall</h2>
 <h3 id="so-sanh-tcp-va-udp">So sánh TCP và UDP</h3>
 <div class="fx-table"><table>
@@ -236,13 +264,25 @@ ping: local error: message too long, mtu=1420
   | -------- ACK -----------&gt; |  (3. Xác nhận; kết nối ESTABLISHED)
 </code></pre>
 <p>Đóng kết nối dùng cờ <strong><code>FIN</code></strong>. Bên nào <strong>chủ động đóng kết nối trước</strong> sẽ giữ socket ở trạng thái <strong><code>TIME_WAIT</code></strong> trong khoảng <strong>60 giây</strong> trên Linux (2 lần MSL) để tránh các gói tin đến muộn từ kết nối cũ lẫn vào kết nối mới dùng lại cùng cặp IP và port.</p>
-<pre><code class="language-bash">$ ss -tan | head -n 6
-State      Recv-Q Send-Q Local Address:Port  Peer Address:Port
-LISTEN     0      511    0.0.0.0:443         0.0.0.0:*
-ESTAB      0      0      10.0.1.10:443       10.0.1.50:53120
-TIME-WAIT  0      0      10.0.1.10:49210     10.0.2.15:5432
+<pre><code class="language-bash"># --bind 127.0.0.1 để server thử chỉ lắng nghe trên máy cục bộ
+$ python3 -m http.server 8000 --bind 127.0.0.1 &gt; /dev/null 2&gt;&amp;1 &amp;
+$ SRV=$!
+$ sleep 0.5
+# Gửi 1 request ngắn (server đóng kết nối tạo TIME-WAIT) và giữ 1 kết nối mở (tạo ESTAB)
+$ curl -s http://127.0.0.1:8000/ &gt; /dev/null
+$ sleep 2 | nc 127.0.0.1 8000 &gt; /dev/null 2&gt;&amp;1 &amp;
+$ NC=$!
+$ sleep 0.3
+$ ss -tan '( sport = :8000 or dport = :8000 )'
+State     Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+LISTEN    0      5          127.0.0.1:8000       0.0.0.0:*
+TIME-WAIT 0      0          127.0.0.1:8000     127.0.0.1:57988
+ESTAB     0      0          127.0.0.1:57994    127.0.0.1:8000
+ESTAB     0      0          127.0.0.1:8000     127.0.0.1:57994
+$ kill $NC $SRV
 </code></pre>
-<p>Đọc output: thấy vài nghìn dòng <code>TIME-WAIT</code> không phải là lỗi treo hay cần restart app, mà là dấu hiệu app đang mở rồi đóng quá nhiều kết nối ngắn hạn tới backend/DB. Cách sửa đúng là bật <strong>HTTP keep-alive</strong> hoặc dùng <strong>connection pooling</strong>.</p>
+<p>Các số ephemeral port như <code>57988</code> và <code>57994</code> sẽ khác trên máy bạn, còn ba trạng thái <code>LISTEN</code>, <code>ESTAB</code> và <code>TIME-WAIT</code> sẽ hiện giống vậy.</p>
+<p>Đọc output: trên server thực tế, thấy vài nghìn dòng <code>TIME-WAIT</code> không phải là lỗi treo hay cần restart app, mà là dấu hiệu app đang mở rồi đóng quá nhiều kết nối ngắn hạn tới backend/DB. Cách sửa đúng là bật <strong>HTTP keep-alive</strong> hoặc dùng <strong>connection pooling</strong>.</p>
 <p>Phân biệt hai lỗi mạng quan trọng nhất khi gọi <code>curl</code> hoặc <code>nc</code>:</p>
 <ul>
 <li><strong><code>Connection refused</code></strong> (trả lỗi <strong>ngay lập tức</strong>): gói <code>SYN</code> đã tới được máy đích, nhưng không có tiến trình nào đang lắng nghe port đó, nên máy đích trả về cờ <strong><code>RST</code></strong>. Kiểm tra app có chạy không, có lắng nghe đúng port và bind <code>0.0.0.0</code> không.</li>
@@ -326,12 +366,14 @@ TIME-WAIT  0      0      10.0.1.10:49210     10.0.2.15:5432
 <h3 id="tra-cuu-dns-va-thu-tu-etchosts-vs-etcresolvconf">Tra cứu DNS và thứ tự <code>/etc/hosts</code> vs <code>/etc/resolv.conf</code></h3>
 <pre><code class="language-bash"># Hỏi trực tiếp DNS server 8.8.8.8 và chỉ in kết quả gọn (+short)
 $ dig @8.8.8.8 +short example.com
-93.184.215.14
+104.20.23.154
+172.66.147.243
 
 # Kiểm tra đúng cách ứng dụng trên Linux phân giải tên (tôn trọng /etc/hosts)
-$ getent hosts api.internal
-10.0.5.5        api.internal
+$ getent hosts localhost
+::1             localhost ip6-localhost ip6-loopback
 </code></pre>
+<p>Các địa chỉ IP trả về cho <code>example.com</code> có thể thay đổi theo thời gian, còn <code>getent hosts localhost</code> có thể in <code>127.0.0.1</code> hoặc <code>::1</code> tùy cấu hình <code>/etc/hosts</code>.</p>
 <p>Đọc output: <code>dig @8.8.8.8 +short</code> bỏ qua resolver mặc định của máy, rất tiện để so sánh DNS nội bộ với DNS public.</p>
 <p>Trên Linux, thứ tự phân giải tên của ứng dụng nằm trong <code>/etc/nsswitch.conf</code>, mặc định là <code>hosts: files dns</code>: hệ thống đọc <strong><code>/etc/hosts</code> trước</strong> (có hiệu lực ngay, không cần reboot, chỉ ảnh hưởng riêng máy đó), không thấy mới hỏi DNS server khai báo trong <strong><code>/etc/resolv.conf</code></strong>. File <code>/etc/resolv.conf</code> chứa các dòng <code>nameserver &lt;IP&gt;</code>, <code>search &lt;domain&gt;</code> và <code>options ndots:5</code> (rất phổ biến trong Kubernetes; trên nhiều bản Linux file này do <code>systemd-resolved</code> hoặc NetworkManager tự quản lý). Lưu ý quan trọng: <code>dig</code> và <code>nslookup</code> hỏi thẳng DNS và <strong>bỏ qua <code>/etc/hosts</code></strong>, nên hãy dùng <code>getent hosts &lt;name&gt;</code> để kiểm tra đúng thứ ứng dụng đang thấy.</p>
 <h2 id="5-tls-sni-va-mtls">5. TLS, SNI và mTLS</h2>
@@ -572,27 +614,59 @@ $ getent hosts api.internal
 </ul>
 <h2 id="9-loi-hay-gap-va-cach-debug">9. Lỗi hay gặp và cách debug</h2>
 <h3 id="bo-3-cong-cu-debug-mang-can-thuoc-curl-traceroute-tcpdump">Bộ 3 công cụ debug mạng cần thuộc: <code>curl</code>, <code>traceroute</code>, <code>tcpdump</code></h3>
-<pre><code class="language-bash"># 1. curl -I: gửi request HEAD, chỉ xem response header (-v chi tiết TLS, -L theo redirect, -k bỏ kiểm tra cert khi debug, -o lưu file)
-$ curl -I https://example.com
+<pre><code class="language-bash"># 1. curl -I: gửi request HEAD, chỉ xem response header (-sS ẩn thanh tiến độ nhưng vẫn báo lỗi, -v chi tiết TLS, -L theo redirect, -k bỏ kiểm tra cert khi debug, -o lưu file)
+$ curl -I -sS https://www.example.com
 HTTP/2 200
-content-type: text/html; charset=UTF-8
-cache-control: max-age=604800
-
-# 2. traceroute: dò từng router hop bằng cách tăng IP TTL từ 1, 2, 3...
-$ traceroute -n 1.1.1.1
- 1  10.0.1.1   0.812 ms  0.790 ms  0.761 ms
- 2  * * *
- 3  1.1.1.1    8.410 ms  8.392 ms  8.380 ms
-
-# 3. tcpdump: bắt gói tin trực tiếp trên interface (-w cap.pcap để mở trong Wireshark)
-$ sudo tcpdump -ni any host 10.0.1.5 and port 5432
+date: Wed, 30 Dec 2026 01:37:19 GMT
+content-type: text/html; charset=utf-8
+server: cloudflare
+last-modified: Thu, 24 Dec 2026 19:13:32 GMT
+allow: GET, HEAD
+accept-ranges: bytes
+age: 2774
+cf-cache-status: HIT
+cf-ray: a71d518e1ed9bc24-SIN
+alt-svc: h3=&quot;:443&quot;; ma=86400
+</code></pre>
+<p>Các dòng <code>date</code>, <code>age</code>, <code>last-modified</code>, <code>cf-cache-status</code> và <code>cf-ray</code> sẽ khác trên máy bạn, còn <code>HTTP/2 200</code>, <code>content-type</code> và <code>server: cloudflare</code> phải giống.</p>
+<pre><code class="language-bash"># 2. traceroute: dò từng router hop bằng cách tăng IP TTL từ 1, 2, 3... (-I dùng ICMP để tránh mạng chặn UDP)
+$ sudo traceroute -I -n 1.1.1.1
+traceroute to 1.1.1.1 (1.1.1.1), 30 hops max, 60 byte packets
+ 1  172.17.0.1  0.168 ms  0.114 ms  0.113 ms
+ 2  1.1.1.1  36.957 ms  36.933 ms  36.924 ms
+</code></pre>
+<p>Trên máy Ubuntu nối mạng nhà/văn phòng, hop 1 thường là router như <code>192.168.1.1</code> (thay vì <code>172.17.0.1</code> trong môi trường test), số hop và thời gian <code>ms</code> sẽ khác tùy nhà mạng. Nếu chạy <code>traceroute -n 1.1.1.1</code> mặc định (UDP), nhiều router sẽ hiện <code>* * *</code> vì chặn gói thăm dò.</p>
+<pre><code class="language-bash"># 3. tcpdump: bắt gói tin TCP thực tế trên loopback (-c 4 dừng sau 4 gói, -w cap.pcap để mở trong Wireshark)
+$ python3 -m http.server 8000 --bind 127.0.0.1 &gt; /dev/null 2&gt;&amp;1 &amp;
+$ SRV=$!
+$ sleep 0.5
+$ sudo tcpdump -ni lo -c 4 port 8000 &amp;
+$ TD=$!
+$ sleep 0.5
+$ curl -s http://127.0.0.1:8000/ &gt; /dev/null
+$ wait $TD
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on lo, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+01:37:52.173943 IP 127.0.0.1.48352 &gt; 127.0.0.1.8000: Flags [S], seq 3597334316, win 65495, options [mss 65495,sackOK,TS val 603905758 ecr 0,nop,wscale 7], length 0
+01:37:52.173966 IP 127.0.0.1.8000 &gt; 127.0.0.1.48352: Flags [S.], seq 4223989023, ack 3597334317, win 65483, options [mss 65495,sackOK,TS val 603905758 ecr 603905758,nop,wscale 7], length 0
+01:37:52.173981 IP 127.0.0.1.48352 &gt; 127.0.0.1.8000: Flags [.], ack 1, win 512, options [nop,nop,TS val 603905758 ecr 603905758], length 0
+01:37:52.174051 IP 127.0.0.1.48352 &gt; 127.0.0.1.8000: Flags [P.], seq 1:78, ack 1, win 512, options [nop,nop,TS val 603905758 ecr 603905758], length 77
+4 packets captured
+24 packets received by filter
+0 packets dropped by kernel
+$ kill $SRV
+</code></pre>
+<p>Thời gian, số port tạm (<code>48352</code>), số <code>seq</code>/<code>TS val</code> và số gói filter nhận được sẽ khác trên máy bạn, còn thứ tự cờ bắt tay 3 bước <code>[S]</code>, <code>[S.]</code>, <code>[.]</code> rồi <code>[P.]</code> (dữ liệu HTTP GET) phải giống.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> máy mới không có firewall âm thầm drop gói tin tới <code>10.0.1.5:5432</code> nên sẽ không thấy <code>Flags [S]</code> lặp lại.</p>
+<pre><code class="language-bash">$ sudo tcpdump -ni any host 10.0.1.5 and port 5432
 09:41:10.102 IP 10.0.1.10.51234 &gt; 10.0.1.5.5432: Flags [S], seq 192837
 09:41:11.105 IP 10.0.1.10.51234 &gt; 10.0.1.5.5432: Flags [S], seq 192837
 </code></pre>
+<p>Nếu bạn chạy lệnh này trên máy mới khi không có kết nối tới <code>10.0.1.5:5432</code>, <code>tcpdump</code> sẽ đứng chờ không in dòng nào (nhấn <code>Ctrl+C</code> để thoát).</p>
 <p>Đọc output:</p>
 <ul>
-<li>Với <code>traceroute</code>, mỗi hop giảm IP TTL đi 1; khi TTL về 0, router trả về <strong>ICMP Time Exceeded</strong> để lộ IP của nó. Dòng <code>* * *</code> ở hop 2 chỉ nghĩa là router đó không trả lời ICMP, đường truyền vẫn thông tới hop 3.</li>
-<li>Với <code>tcpdump</code>, thấy máy mình gửi <code>Flags [S]</code> (SYN) lặp lại nhiều lần mà không hề có <code>[S.]</code> (SYN-ACK) trả về là bằng chứng chắc chắn gói bị drop trên đường đi hoặc bị firewall/Security Group của đích chặn.</li>
+<li>Với <code>traceroute</code>, mỗi hop giảm IP TTL đi 1; khi TTL về 0, router trả về <strong>ICMP Time Exceeded</strong> để lộ IP của nó. Nếu một hop hiện <code>* * *</code>, điều đó chỉ nghĩa là router đó không trả lời gói thăm dò, miễn hop cuối vẫn tới đích.</li>
+<li>Với <code>tcpdump</code>, thấy máy mình gửi <code>Flags [S]</code> (SYN) lặp lại nhiều lần mà không hề có <code>[S.]</code> (SYN-ACK) trả về như ví dụ sự cố trên là bằng chứng chắc chắn gói bị drop trên đường đi hoặc bị firewall/Security Group của đích chặn.</li>
 </ul>
 <h3 id="cac-tinh-huong-su-co-thuong-gap">Các tình huống sự cố thường gặp</h3>
 <ol>

@@ -142,6 +142,8 @@ Lưu một mật khẩu database cố định dùng suốt nhiều năm (hoặc 
 
 **Dynamic secrets** (như trong **HashiCorp Vault**) giải quyết tận gốc: ứng dụng không đọc mật khẩu tĩnh. Thay vào đó, mỗi lần một instance khởi động, nó xác thực với Vault và yêu cầu credential. Vault gọi trực tiếp tới database để **tạo một tài khoản tạm thời riêng cho phiên đó** với **TTL (lease)** ngắn (ví dụ 1 giờ), rồi **tự động thu hồi (revoke)** tài khoản đó ngay khi hết hạn hoặc khi ứng dụng tắt.
 
+**Chỉ đọc, không cần chạy:** cần một server HashiCorp Vault đang chạy và đã cấu hình database secrets engine cùng role `readonly-role`. Trên máy mới sẽ báo không tìm thấy lệnh `vault` (hoặc không kết nối được địa chỉ Vault nếu đã cài CLI).
+
 ```bash
 $ vault read database/creds/readonly-role
 Key                Value
@@ -185,6 +187,8 @@ Với **IMDSv1** (chỉ cần một lệnh `GET` đơn giản), kẻ tấn công
 
 1. **Bắt buộc bật IMDSv2** trên mọi EC2 (`HttpTokens=required`): IMDSv2 yêu cầu một lệnh **`PUT`** kèm header đặc biệt để xin session token trước khi gọi `GET`, chặn đứng đa số tấn công SSRF kiểu chuyển hướng `GET`.
 2. **Allowlist danh sách domain/IP** mà ứng dụng được phép gọi ra ngoài (chặn dải link-local `169.254.0.0/16` và các dải private RFC 1918), đồng thời siết quyền IAM Role của EC2 theo Least Privilege.
+
+**Chỉ đọc, không cần chạy:** chỉ chạy được bên trong một máy chủ AWS EC2 vì địa chỉ `169.254.169.254` là dịch vụ metadata nội bộ của EC2. Trên máy thường, lệnh `curl` sẽ lỗi kết nối hoặc hết thời gian chờ (timeout).
 
 ```bash
 # Cách IMDSv2 hoạt động: bước 1 dùng PUT xin token, bước 2 mới truyền token vào GET

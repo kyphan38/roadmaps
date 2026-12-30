@@ -79,6 +79,7 @@
 <li><strong><code>terraform fmt</code> và <code>terraform validate</code></strong>: <code>fmt</code> chỉ căn chỉnh hình thức code cho đẹp và thống nhất (nó không báo biến thừa và không liên quan tới khóa state). <code>validate</code> kiểm tra logic nội bộ như thiếu thuộc tính bắt buộc hay sai kiểu dữ liệu, hoạt động hoàn toàn <strong>offline</strong>, vì thế nó không kiểm tra quyền IAM trên AWS và không phát hiện được sai lệch hạ tầng (drift).</li>
 <li><strong><code>terraform plan -refresh-only</code></strong>: dùng khi bạn chỉ muốn đối chiếu state với tài nguyên thật trên cloud để phát hiện <strong>drift</strong> (thay đổi làm bằng tay ngoài Terraform) mà <strong>không đề xuất thay đổi cấu hình nào</strong>. Nếu chấp nhận trạng thái thực tế trên cloud, bạn chạy <code>terraform apply -refresh-only</code> để cập nhật lại state.</li>
 </ul>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần cài <code>terraform</code>, có sẵn thư mục code <code>.tf</code> cấu hình backend S3 và tài khoản AWS kèm quyền đọc tài nguyên <code>aws_security_group.web</code>. Trên máy mới sẽ báo không tìm thấy lệnh <code>terraform</code> (hoặc báo không có tệp cấu hình nếu đã cài CLI).</p>
 <pre><code class="language-bash">$ terraform init
 Initializing the backend...
 Successfully configured the backend &quot;s3&quot;!

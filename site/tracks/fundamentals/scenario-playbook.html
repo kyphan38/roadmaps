@@ -47,12 +47,15 @@
 <li><strong>Đo lại kết quả:</strong> Theo dõi giờ toil/tuần, <strong>MTTR</strong> (Mean Time To Recovery, thời gian khôi phục trung bình) và số ticket trên mỗi kỹ sư sau 1 tháng.</li>
 </ol>
 <h3 id="vi-du-thuc-te-thong-ke-top-toil-va-at-policy-gate-tu-ong">Ví dụ thực tế: Thống kê top toil và đặt policy gate tự động</h3>
-<pre><code class="language-bash"># Tổng hợp giờ toil theo loại ticket từ file export CSV hàng tuần
+<pre><code class="language-bash"># Tạo file CSV mẫu rồi tổng hợp giờ toil theo loại ticket
+$ mkdir -p ~/lab/toil &amp;&amp; cd ~/lab/toil
+$ printf 'ticket,category,hours\nT-101,manual_db_access,10.0\nT-102,noisy_cpu_alerts,8.5\nT-103,env_provisioning,6.0\nT-104,manual_db_access,8.5\nT-105,noisy_cpu_alerts,5.5\nT-106,env_provisioning,5.0\nT-107,cert_renewal,4.5\n' &gt; toil_log.csv
 $ awk -F',' 'NR&gt;1 {sum[$2]+=$3} END {for (k in sum) printf &quot;%-22s %4.1f h/week\n&quot;, k, sum[k]}' toil_log.csv | sort -k2 -nr
 manual_db_access       18.5 h/week
 noisy_cpu_alerts       14.0 h/week
 env_provisioning       11.0 h/week
 cert_renewal            4.5 h/week
+$ cd ~ &amp;&amp; rm -r ~/lab/toil
 </code></pre>
 <p>Đọc output: 3 hạng mục đầu chiếm <code>43.5 / 48</code> giờ toil mỗi tuần (&gt; 90%). Chỉ cần tự động hóa 3 việc này trước là giảm hơn một nửa áp lực on-call.</p>
 <blockquote>
@@ -77,6 +80,7 @@ cert_renewal            4.5 h/week
 <li><strong>KHÔNG nên tự động hóa:</strong> Việc chỉ làm 1 lần rồi bỏ; quy trình chưa ổn định còn đổi liên tục mỗi tuần; thao tác có sức công phá quá lớn (xóa dữ liệu production) mà chưa có bước xác nhận hoặc cơ chế <strong>idempotent</strong> (chạy lại nhiều lần vẫn cho đúng một kết quả, không gây hại).</li>
 </ul>
 <h3 id="vi-du-thuc-te-mau-script-tu-ong-hoa-an-toan">Ví dụ thực tế: Mẫu script tự động hóa an toàn</h3>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần kết nối tới một cụm Kubernetes có các namespace mang label <code>team=payments</code> và sẵn file <code>quota-standard.yaml</code>. Trên máy mới sẽ báo không tìm thấy lệnh <code>kubectl</code> (hoặc không kết nối được cluster/không có namespace phù hợp).</p>
 <pre><code class="language-bash">#!/usr/bin/env bash
 set -euo pipefail
 DRY_RUN=&quot;${DRY_RUN:-true}&quot;
@@ -118,6 +122,7 @@ done
 <li><strong>Lưu trữ &amp; Retention:</strong> Prometheus giữ mặc định 15 ngày trên SSD (PVC). Cần lưu dài hạn (6 đến 12 tháng) thì bật <code>remote_write</code> sang Thanos, Grafana Mimir hoặc dịch vụ managed. Tính nhanh dung lượng đĩa theo công thức ~1.5 byte/sample ở <a href="mental-math.html">Mental Math &amp; Searching</a>.</li>
 </ol>
 <h3 id="vi-du-thuc-te-cai-kube-prometheus-stack-va-truy-van-promql-cot-loi">Ví dụ thực tế: Cài <code>kube-prometheus-stack</code> và truy vấn PromQL cốt lõi</h3>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần một cụm Kubernetes đang chạy, đã cài <code>helm</code>, <code>kubectl</code> và sẵn file <code>values-prod.yaml</code>. Trên máy mới sẽ báo không tìm thấy lệnh <code>helm</code>/<code>kubectl</code> hoặc không kết nối được cluster.</p>
 <pre><code class="language-bash"># 1. Thêm repo Helm và cài stack đầy đủ (Prometheus, Alertmanager, Grafana, exporters)
 $ helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 $ helm repo update
@@ -215,6 +220,7 @@ type = postgres
 host = grafana-db.internal:5432
 name = grafana
 </code></pre>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần một cụm Kubernetes đã cài <code>kube-prometheus-stack</code> trong namespace <code>monitoring</code>. Trên máy mới sẽ báo không tìm thấy lệnh <code>kubectl</code> hoặc không tìm thấy pod Prometheus.</p>
 <pre><code class="language-bash"># Thư mục lưu dữ liệu thực tế trên pod Prometheus (/prometheus)
 $ kubectl exec -n monitoring prometheus-monitoring-kube-prometheus-prometheus-0 -c prometheus -- ls -lh /prometheus
 total 24K
@@ -264,6 +270,7 @@ spec:
           annotations:
             summary: &quot;Always-firing heartbeat alert to verify alerting pipeline.&quot;
 </code></pre>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần cài <code>amtool</code> và có một Alertmanager đang chạy (hoặc port-forward) tại <code>http://localhost:9093</code>. Trên máy mới sẽ báo không tìm thấy lệnh <code>amtool</code> (hoặc lỗi từ chối kết nối tới cổng <code>9093</code>).</p>
 <pre><code class="language-bash"># Kiểm tra end-to-end đường gửi alert từ Alertmanager
 $ amtool --alertmanager.url=http://localhost:9093 alert add \
   alertname=&quot;TestAlert&quot; severity=&quot;warning&quot; service=&quot;payments&quot;
@@ -347,6 +354,7 @@ TestAlert  2026-12-17 09:00:00 UTC
 <li><strong>Decommission:</strong> Sau 2-4 tuần ổn định, chụp snapshot cuối cùng rồi tắt tài nguyên AWS.</li>
 </ol>
 <h3 id="vi-du-thuc-te-kiem-tra-dns-ttl-truoc-cutover-va-tao-job-chuyen-s3-sang-gcs">Ví dụ thực tế: Kiểm tra DNS TTL trước cutover và tạo job chuyển S3 sang GCS</h3>
+<p><strong>Chỉ đọc, không cần chạy:</strong> lệnh <code>gcloud</code> cần cài Google Cloud SDK, tài khoản GCP đã bật Storage Transfer Service, hai bucket S3/GCS thật và file <code>aws-readonly.json</code> (còn <code>api.example.com</code> chỉ là tên miền minh họa). Trên máy mới sẽ báo không tìm thấy lệnh <code>gcloud</code>, và <code>dig</code> với tên miền mẫu sẽ không trả về IP <code>203.0.113.10</code>.</p>
 <pre><code class="language-bash"># 1. Xác nhận TTL đã được hạ xuống 60s ít nhất 24h trước giờ cutover
 $ dig +noall +answer api.example.com
 api.example.com.        60      IN      A       203.0.113.10
@@ -380,6 +388,7 @@ Created transfer job: transferJobs/8472910384729103847
 <li><strong>Cửa sổ ổn định, chi phí, bảo mật và ký duyệt:</strong> Chạy ổn định 1 đến 2 tuần (gồm cả giờ cao điểm và batch cuối tháng) không cần rollback; đối chiếu hóa đơn cloud thực tế không vượt dự toán; quét bảo mật IAM/firewall; cuối cùng lấy <strong>sign-off</strong> từ đội sản phẩm/kinh doanh trước khi tắt AWS.</li>
 </ol>
 <h3 id="vi-du-thuc-te-oi-chieu-du-lieu-va-kiem-tra-tai-sau-cutover">Ví dụ thực tế: Đối chiếu dữ liệu và kiểm tra tải sau cutover</h3>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần cài AWS CLI, Google Cloud SDK và <code>psql</code>, kèm tài khoản AWS/GCP chứa dữ liệu thật và biến môi trường <code>$GCP_DB_URL</code> trỏ tới database PostgreSQL. Trên máy mới sẽ báo không tìm thấy các lệnh này (hoặc lỗi thiếu credentials/kết nối).</p>
 <pre><code class="language-bash"># 1. Đối chiếu số lượng object và tổng dung lượng giữa S3 và GCS
 $ aws s3 ls s3://prod-assets-aws --recursive --summarize | tail -n 2
 Total Objects: 482910
@@ -413,7 +422,7 @@ $ psql &quot;$GCP_DB_URL&quot; -c &quot;SELECT count(*), max(updated_at) FROM or
 <li><strong>Test chậm:</strong> Chạy unit test song song (parallel sharding), tách integration test nặng sang pipeline riêng hoặc chỉ chạy phần test liên quan đến module thay đổi.</li>
 <li><strong>Rollout K8s chậm:</strong> Rà soát <code>readinessProbe</code> (<code>initialDelaySeconds</code> đặt quá cao), cấu hình <code>maxSurge</code> hợp lý và bật pre-pull/cache image ở registry gần cụm (cùng region).</li>
 </ul>
-<pre><code class="language-bash"># Ví dụ sắp xếp Dockerfile tận dụng layer cache (chỉ cài lại thư viện khi requirements.txt đổi)
+<pre><code class="language-dockerfile"># Ví dụ sắp xếp Dockerfile tận dụng layer cache (chỉ cài lại thư viện khi requirements.txt đổi)
 FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt .

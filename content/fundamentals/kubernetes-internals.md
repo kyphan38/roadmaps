@@ -42,6 +42,8 @@ Mỗi controller chạy một **vòng lặp reconcile** theo kiểu **level-trig
 
 Kiểm tra trực tiếp API Watch mà controller sử dụng:
 
+Cần một cluster nhỏ (kind hoặc minikube). Nếu namespace `default` chưa có pod, bạn sẽ chỉ thấy 2 dòng `GET` và dòng tiêu đề; tên pod và `resourceVersion` sẽ khác.
+
 ```bash
 kubectl get pods -w --v=6 2>&1 | head -n 6
 ```
@@ -89,6 +91,8 @@ kubectl -> [1. AuthN] -> [2. AuthZ/RBAC] -> [3. Mutating/Validating Admission] -
 
 Xem dấu vết các bước này bằng `kubectl get events`:
 
+Cần một cluster nhỏ (kind hoặc minikube). Thay namespace `default` nếu bạn triển khai ở nơi khác; tên deployment, pod và node trong output sẽ khác.
+
 ```bash
 kubectl get events --sort-by='.lastTimestamp' -n default | tail -n 6
 ```
@@ -134,6 +138,8 @@ Khi Worker Node sắp cạn tài nguyên vật lý (mặc định `memory.availa
 Ngoài ra, khi một Pod có `PriorityClass` cao cần chỗ mà cluster đã đầy, **kube-scheduler** có thể kích hoạt **Preemption**: đuổi các Pod ưu tiên thấp hơn để nhường chỗ.
 
 Kiểm tra QoS của Pod:
+
+Cần một cluster nhỏ (kind hoặc minikube). Thay tên pod `web-6d8f9c7b4-kp2vx` bằng tên pod của bạn.
 
 ```bash
 kubectl get pod web-6d8f9c7b4-kp2vx -o jsonpath='{.status.qosClass}{"\n"}'
@@ -224,6 +230,8 @@ Trong cụm Kubernetes HA (High Availability), bạn chạy 3 bản sao của `k
 
 Xem trực tiếp `Lease` đang giữ quyền điều hành Control Plane:
 
+Cần một cluster nhỏ (kind hoặc minikube). Lệnh không cần thay tên đối tượng, nhưng `holderIdentity` và `renewTime` trên máy bạn sẽ khác (cluster managed như EKS/GKE không hiện lease của control plane).
+
 ```bash
 kubectl -n kube-system get lease kube-scheduler -o yaml
 ```
@@ -282,10 +290,13 @@ Nguyên nhân Data Plane vẫn sống: tiến trình container được quản l
 ### 2. Service trả về `Connection refused` hoặc `503` dù Pod đang `Running`
 - **Triệu chứng:** Pod báo `1/1 Running` hoặc `0/1 Running`, gọi ClusterIP thất bại.
 - **Lệnh kiểm tra:**
-  ```bash
-  kubectl get endpointslices -l kubernetes.io/service-name=<svc>
-  kubectl describe pod <pod-name> | grep -A5 Readiness
-  ```
+
+  Cần một cluster nhỏ (kind hoặc minikube). Thay `<svc>` và `<pod-name>` bằng tên service và pod của bạn.
+
+```bash
+kubectl get endpointslices -l kubernetes.io/service-name=<svc>
+kubectl describe pod <pod-name> | grep -A5 Readiness
+```
 - **Ý nghĩa:** Nếu `EndpointSlice` trống (không có IP), kiểm tra hai thứ: (a) `selector` của Service không khớp `labels` của Pod; (b) `readinessProbe` đang fail nên EndpointSlice controller chưa đưa IP Pod vào danh sách nhận traffic.
 
 ### 3. Pod bị `Evicted` bất ngờ dù không chạm `limits.memory`

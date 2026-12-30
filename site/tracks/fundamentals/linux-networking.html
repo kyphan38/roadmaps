@@ -55,24 +55,21 @@
          v
    Gói tin đi ra (NIC)
 </code></pre>
-<p>Ba lệnh <code>ip</code> (thuộc bộ <code>iproute2</code>) giúp bạn đọc ngay trạng thái tầng IP, bảng định tuyến và bảng ARP của nhân Linux:</p>
-<pre><code class="language-bash">ip -br addr show
-ip route get 8.8.8.8
-ip neigh show | head -n 3
-</code></pre>
-<p>Output thực tế:</p>
-<pre><code class="language-text">lo               UNKNOWN        127.0.0.1/8 ::1/128
-eth0             UP             10.0.1.15/24 fe80::42/64
-docker0          UP             172.17.0.1/16
-
-8.8.8.8 via 10.0.1.1 dev eth0 src 10.0.1.15 uid 0
+<p>Ba lệnh <code>ip</code> (thuộc bộ <code>iproute2</code>) giúp bạn đọc ngay trạng thái tầng IP, bảng định tuyến và bảng ARP của nhân Linux. Cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>.</p>
+<pre><code class="language-bash">$ ip -br addr show
+lo               UNKNOWN        127.0.0.1/8 ::1/128
+...
+eth0@if42        UP             172.17.0.9/16
+$ ip route get 8.8.8.8
+8.8.8.8 via 172.17.0.1 dev eth0 src 172.17.0.9 uid 1001
     cache
-
-10.0.1.1 dev eth0 lladdr 52:54:00:12:35:02 REACHABLE
-10.0.1.22 dev eth0 lladdr 52:54:00:ab:cd:10 STALE
+$ ping -c 1 -W 1 &quot;$(ip route show default | awk '{print $3}')&quot; &gt;/dev/null
+$ ip neigh show | head -n 3
+172.17.0.1 dev eth0 lladdr 96:b3:69:28:a2:0d DELAY
 </code></pre>
-<p><strong>Đọc output:</strong> <code>ip -br addr</code> cho danh sách interface gọn gàng kèm IP. <code>ip route get 8.8.8.8</code> hỏi thẳng nhân Linux xem gói tin tới <code>8.8.8.8</code> sẽ đi qua gateway nào (<code>10.0.1.1</code>), ra card nào (<code>eth0</code>) và gắn IP nguồn nào (<code>10.0.1.15</code>). <code>ip neigh</code> hiển thị bảng ARP ánh xạ IP sang địa chỉ MAC (trạng thái <code>REACHABLE</code>, <code>STALE</code>, hoặc <code>FAILED</code> khi không phân giải được MAC).</p>
-<p><strong>Thử ở nhà:</strong> Chạy <code>ip route get 1.1.1.1</code> và <code>ip neigh show</code> trên máy Linux của bạn để xem gateway mặc định và địa chỉ MAC tương ứng.</p>
+<p>Tên card mạng, địa chỉ IP, <code>uid</code>, địa chỉ MAC và trạng thái (<code>REACHABLE</code> hoặc <code>DELAY</code>) trên máy bạn sẽ khác: output trên lấy từ môi trường lab (<code>eth0@if42</code>, <code>172.17.0.9</code>), còn trên Ubuntu thường card mạng sẽ là <code>enp...</code> hoặc <code>wlp...</code> với IP LAN (ví dụ <code>192.168.1.x</code>). Bạn sẽ luôn thấy <code>lo</code> (<code>127.0.0.1/8</code>), card mạng chính ở trạng thái <code>UP</code>, cùng dòng <code>via &lt;gateway&gt; dev &lt;interface&gt;</code>.</p>
+<p><strong>Đọc output:</strong> <code>ip -br addr</code> cho danh sách interface gọn gàng kèm IP (phần <code>...</code> ở trên là các interface tunnel mặc định ở trạng thái <code>DOWN</code>). <code>ip route get 8.8.8.8</code> hỏi thẳng nhân Linux xem gói tin tới <code>8.8.8.8</code> sẽ đi qua gateway nào (<code>172.17.0.1</code>), ra card nào (<code>eth0</code>) và gắn IP nguồn nào (<code>172.17.0.9</code>). Lệnh <code>ping</code> một gói tới gateway giúp nạp bảng ARP trước khi xem <code>ip neigh</code>, nơi ánh xạ IP sang địa chỉ MAC (trạng thái <code>REACHABLE</code>, <code>DELAY</code>, <code>STALE</code>, hoặc <code>FAILED</code> khi không phân giải được MAC).</p>
+<p><strong>Thử ở nhà:</strong> Chạy <code>ip route get 1.1.1.1</code> và <code>ip neigh show</code> trên máy Ubuntu của bạn để xem gateway mặc định và địa chỉ MAC tương ứng.</p>
 <h2 id="3-netfilter-iptables-nftables-va-conntrack">3. Netfilter, <code>iptables</code>, <code>nftables</code> và <code>conntrack</code></h2>
 <p><strong>Netfilter</strong> là khung xử lý gói tin nằm trong nhân Linux, còn <code>iptables</code> và thế hệ kế nhiệm <strong><code>nftables</code></strong> (<code>nft</code>) là công cụ user-space để nạp luật (rule) vào 5 hook ở trên. Các luật được nhóm vào các bảng (table) theo mục đích:</p>
 <ul>
@@ -80,39 +77,58 @@ docker0          UP             172.17.0.1/16
 <li><strong><code>nat</code>:</strong> dịch địa chỉ/cổng đích (<code>DNAT</code> ở <code>PREROUTING</code>/<code>OUTPUT</code>) và dịch địa chỉ nguồn (<code>SNAT</code>/<code>MASQUERADE</code> ở <code>POSTROUTING</code>).</li>
 <li><strong><code>mangle</code>:</strong> sửa tiêu đề gói tin (TTL, TOS, đánh dấu <code>MARK</code> để định tuyến chính sách).</li>
 </ul>
-<p>Đọc output lệnh <code>iptables -t nat -L -n -v</code> (trên máy chạy Docker):</p>
-<pre><code class="language-bash">sudo iptables -t nat -L DOCKER -n -v
-</code></pre>
-<p>Output thực tế:</p>
-<pre><code class="language-text">Chain DOCKER (2 references)
+<p>Đọc output lệnh <code>sudo iptables -t nat -L DOCKER -n -v</code> (chạy được trên máy Ubuntu có cài Docker và đang chạy container publish cổng <code>8080:80</code>):</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần có Docker đang chạy kèm một container map cổng <code>8080:80</code> mới thấy luật <code>DNAT</code> bên dưới.</p>
+<pre><code class="language-bash">$ sudo iptables -t nat -L DOCKER -n -v
+Chain DOCKER (2 references)
  pkts bytes target     prot opt in       out     source      destination
     0     0 RETURN     all  --  docker0  *       0.0.0.0/0   0.0.0.0/0
    42  2520 DNAT       tcp  --  !docker0 *       0.0.0.0/0   0.0.0.0/0    tcp dpt:8080 to:172.17.0.2:80
 </code></pre>
+<p>Nếu máy Ubuntu chưa cài Docker, lệnh sẽ báo <code>iptables: No chain/target/match by that name.</code> (cài bằng <code>sudo apt install -y iptables</code> nếu chưa có lệnh <code>iptables</code>).</p>
 <p><strong>Đọc output:</strong> Hai cột đầu <code>pkts</code> và <code>bytes</code> cực kỳ hữu ích khi debug: nếu <code>pkts</code> tăng lên (<code>42</code>), luật đó thực sự đang khớp gói tin. Dòng thứ hai dịch mọi gói TCP đi vào cổng <code>8080</code> (không xuất phát từ <code>docker0</code>) sang IP container <code>172.17.0.2</code> cổng <code>80</code> (<code>DNAT</code>).</p>
-<p>Trên Linux mới (Debian 11+, Ubuntu 22.04+, RHEL 9+), <code>nftables</code> thay thế <code>iptables</code> nhờ cấu trúc bảng băm/tập hợp nhanh hơn nhiều khi có hàng nghìn rule. Bạn có thể xem toàn bộ luật bằng:</p>
-<pre><code class="language-bash">sudo nft list ruleset | head -n 12
-</code></pre>
-<p>Output:</p>
-<pre><code class="language-text">table ip nat {
-    chain PREROUTING {
-        type nat hook prerouting priority dstnat; policy accept;
-        tcp dport 8080 dnat to 172.17.0.2:80
+<p>Trên Linux mới (Debian 11+, Ubuntu 22.04+, RHEL 9+), <code>nftables</code> thay thế <code>iptables</code> nhờ cấu trúc bảng băm/tập hợp nhanh hơn nhiều khi có hàng nghìn rule. Bạn có thể tự thêm một luật chuyển hướng cổng <code>8080 -&gt; 8000</code> bên trong một network namespace tạm (để không chạm vào tường lửa của máy) rồi xem lại bằng <code>nft list ruleset</code> và dọn sạch.</p>
+<p>Cần cài: <code>sudo apt install -y nftables</code>.</p>
+<pre><code class="language-bash">$ sudo ip netns add nftlab
+$ sudo ip netns exec nftlab ip link set lo up
+$ sudo ip netns exec nftlab nft add table ip nat
+$ sudo ip netns exec nftlab nft add chain ip nat output '{ type nat hook output priority -100; }'
+$ sudo ip netns exec nftlab nft add rule ip nat output ip daddr 127.0.0.1 tcp dport 8080 counter redirect to :8000
+$ sudo ip netns exec nftlab python3 -m http.server 8000 --bind 127.0.0.1 &gt;/dev/null 2&gt;&amp;1 &amp;
+$ srv=$!
+$ sleep 0.3 &amp;&amp; sudo ip netns exec nftlab curl -s http://127.0.0.1:8080/ &gt;/dev/null
+$ sudo ip netns exec nftlab nft list ruleset
+table ip nat {
+    chain output {
+        type nat hook output priority dstnat; policy accept;
+        ip daddr 127.0.0.1 tcp dport 8080 counter packets 1 bytes 60 redirect to :8000
     }
 }
+$ sudo kill $srv &amp;&amp; sudo ip netns del nftlab
 </code></pre>
+<p>Số <code>bytes</code> có thể khác đôi chút nếu máy có tùy chọn TCP khác, nhưng <code>counter packets 1</code> và <code>redirect to :8000</code> sẽ giống hệt.</p>
 <h3 id="connection-tracking-conntrack">Connection Tracking (<code>conntrack</code>)</h3>
-<p>Tường lửa có trạng thái (stateful firewall) và NAT cần nhớ mỗi kết nối đang ở trạng thái nào (ví dụ để tự động dịch ngược gói tin trả lời của <code>DNAT</code>). Bảng bộ nhớ trong nhân làm việc này gọi là <strong><code>nf_conntrack</code></strong>.</p>
-<pre><code class="language-bash">sudo conntrack -L -p tcp --dport 8080 2&gt;/dev/null | head -n 2
-sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
-</code></pre>
-<p>Output:</p>
-<pre><code class="language-text">tcp 6 431995 ESTABLISHED src=10.0.1.50 dst=10.0.1.15 sport=51234 dport=8080 src=172.17.0.2 dst=10.0.1.50 sport=80 dport=51234 [ASSURED]
-net.netfilter.nf_conntrack_count = 1420
+<p>Tường lửa có trạng thái (stateful firewall) và NAT cần nhớ mỗi kết nối đang ở trạng thái nào (ví dụ để tự động dịch ngược gói tin trả lời của <code>DNAT</code> hoặc <code>REDIRECT</code>). Bảng bộ nhớ trong nhân làm việc này gọi là <strong><code>nf_conntrack</code></strong>. Khối này cũng chạy trong network namespace tạm để không ảnh hưởng tới máy thật.</p>
+<p>Cần cài: <code>sudo apt install -y nftables conntrack</code>.</p>
+<pre><code class="language-bash">$ sudo ip netns add ctlab
+$ sudo ip netns exec ctlab ip link set lo up
+$ sudo ip netns exec ctlab nft add table ip nat
+$ sudo ip netns exec ctlab nft add chain ip nat output '{ type nat hook output priority -100; }'
+$ sudo ip netns exec ctlab nft add rule ip nat output ip daddr 127.0.0.1 tcp dport 8080 counter redirect to :8000
+$ sudo ip netns exec ctlab python3 -m http.server 8000 --bind 127.0.0.1 &gt;/dev/null 2&gt;&amp;1 &amp;
+$ srv=$!
+$ sleep 0.3 &amp;&amp; sudo ip netns exec ctlab curl -s http://127.0.0.1:8080/ &gt;/dev/null
+$ sudo ip netns exec ctlab conntrack -L -p tcp --dport 8080
+conntrack v1.4.8 (conntrack-tools): 1 flow entries have been shown.
+tcp      6 119 TIME_WAIT src=127.0.0.1 dst=127.0.0.1 sport=41234 dport=8080 src=127.0.0.1 dst=127.0.0.1 sport=8000 dport=41234 [ASSURED] mark=0 use=1
+$ sudo ip netns exec ctlab sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+net.netfilter.nf_conntrack_count = 1
 net.netfilter.nf_conntrack_max = 262144
+$ sudo kill $srv &amp;&amp; sudo ip netns del ctlab
 </code></pre>
-<p><strong>Đọc output:</strong> Mỗi dòng <code>conntrack</code> lưu đủ hai chiều: chiều đi (<code>10.0.1.50:51234 -&gt; 10.0.1.15:8080</code>) và chiều trả lời mong đợi sau khi <code>DNAT</code> (<code>172.17.0.2:80 -&gt; 10.0.1.50:51234</code>). Khi hệ thống có quá nhiều kết nối ngắn (như API gateway hoặc node Kubernetes tải cao) làm <code>nf_conntrack_count</code> chạm <code>nf_conntrack_max</code>, nhân Linux sẽ <strong>đánh rơi gói tin mới</strong> và ghi vào <code>dmesg</code>: <code>nf_conntrack: table full, dropping packet</code>.</p>
-<p><strong>Thử ở nhà:</strong> Kiểm tra tỷ lệ dùng bảng conntrack trên máy Linux bằng <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code> (nếu module đã nạp).</p>
+<p>Cổng nguồn <code>sport</code>, thời gian còn lại (ví dụ <code>119</code>) và giá trị <code>nf_conntrack_max</code> có thể khác trên máy bạn, nhưng hai chiều <code>dport=8080</code> và <code>sport=8000</code> kèm <code>[ASSURED]</code> sẽ giống nhau.</p>
+<p><strong>Đọc output:</strong> Mỗi dòng <code>conntrack</code> lưu đủ hai chiều: chiều đi (<code>127.0.0.1:41234 -&gt; 127.0.0.1:8080</code>) và chiều trả lời mong đợi sau khi chuyển hướng (<code>127.0.0.1:8000 -&gt; 127.0.0.1:41234</code>). Khi hệ thống có quá nhiều kết nối ngắn (như API gateway hoặc node Kubernetes tải cao) làm <code>nf_conntrack_count</code> chạm <code>nf_conntrack_max</code>, nhân Linux sẽ <strong>đánh rơi gói tin mới</strong> và ghi vào <code>dmesg</code>: <code>nf_conntrack: table full, dropping packet</code>.</p>
+<p><strong>Thử ở nhà:</strong> Trên máy Ubuntu, chạy <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code> để xem tỷ lệ dùng bảng conntrack (nếu module <code>nf_conntrack</code> đã nạp, ví dụ khi bật <code>ufw</code> hoặc Docker).</p>
 <h2 id="4-veth-linux-bridge-va-network-namespace-tu-noi-hai-namespace">4. <code>veth</code>, Linux Bridge và Network Namespace: Tự nối hai namespace</h2>
 <p>Mọi mạng container (Docker, Podman, Kubernetes) đều xây từ ba viên gạch có sẵn trong nhân Linux:</p>
 <ul>
@@ -128,43 +144,48 @@ net.netfilter.nf_conntrack_max = 262144
           +----[ veth1-br ]---( br0 )---[ veth2-br ]---+
                         (Host Network Namespace)
 </code></pre>
-<p>Dưới đây là toàn bộ lệnh tạo hai network namespace <code>ns1</code> và <code>ns2</code> nối qua bridge <code>br0</code> và <code>ping</code> nhau thành công:</p>
+<p>Dưới đây là toàn bộ lệnh tạo hai network namespace <code>ns1</code> và <code>ns2</code> nối qua bridge <code>br0</code>, <code>ping</code> nhau thành công rồi dọn sạch:</p>
 <pre><code class="language-bash"># 1. Tạo hai network namespace và một Linux bridge
-sudo ip netns add ns1
-sudo ip netns add ns2
-sudo ip link add br0 type bridge
-sudo ip link set br0 up
+$ sudo ip netns add ns1
+$ sudo ip netns add ns2
+$ sudo ip link add br0 type bridge
+$ sudo ip link set br0 up
 
 # 2. Tạo hai cặp veth pair
-sudo ip link add veth1 type veth peer name veth1-br
-sudo ip link add veth2 type veth peer name veth2-br
+$ sudo ip link add veth1 type veth peer name veth1-br
+$ sudo ip link add veth2 type veth peer name veth2-br
 
 # 3. Đưa một đầu vào từng namespace, đầu kia gắn vào bridge br0
-sudo ip link set veth1 netns ns1
-sudo ip link set veth2 netns ns2
-sudo ip link set veth1-br master br0 &amp;&amp; sudo ip link set veth1-br up
-sudo ip link set veth2-br master br0 &amp;&amp; sudo ip link set veth2-br up
+$ sudo ip link set veth1 netns ns1
+$ sudo ip link set veth2 netns ns2
+$ sudo ip link set veth1-br master br0 &amp;&amp; sudo ip link set veth1-br up
+$ sudo ip link set veth2-br master br0 &amp;&amp; sudo ip link set veth2-br up
 
 # 4. Gán IP và bật interface trong từng namespace
-sudo ip netns exec ns1 ip addr add 10.10.0.1/24 dev veth1
-sudo ip netns exec ns1 ip link set veth1 up
-sudo ip netns exec ns1 ip link set lo up
+$ sudo ip netns exec ns1 ip addr add 10.10.0.1/24 dev veth1
+$ sudo ip netns exec ns1 ip link set veth1 up
+$ sudo ip netns exec ns1 ip link set lo up
 
-sudo ip netns exec ns2 ip addr add 10.10.0.2/24 dev veth2
-sudo ip netns exec ns2 ip link set veth2 up
-sudo ip netns exec ns2 ip link set lo up
+$ sudo ip netns exec ns2 ip addr add 10.10.0.2/24 dev veth2
+$ sudo ip netns exec ns2 ip link set veth2 up
+$ sudo ip netns exec ns2 ip link set lo up
 
 # 5. Kiểm tra ping từ ns1 sang ns2
-sudo ip netns exec ns1 ping -c 2 10.10.0.2
+$ sudo ip netns exec ns1 ping -c 2 10.10.0.2
+PING 10.10.0.2 (10.10.0.2) 56(84) bytes of data.
+64 bytes from 10.10.0.2: icmp_seq=1 ttl=64 time=0.056 ms
+64 bytes from 10.10.0.2: icmp_seq=2 ttl=64 time=0.169 ms
+
+--- 10.10.0.2 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1029ms
+rtt min/avg/max/mdev = 0.056/0.112/0.169/0.056 ms
+
+# 6. Dọn sạch
+$ sudo ip netns del ns1 &amp;&amp; sudo ip netns del ns2 &amp;&amp; sudo ip link del br0
 </code></pre>
-<p>Output thực tế:</p>
-<pre><code class="language-text">PING 10.10.0.2 (10.10.0.2) 56(84) bytes of data.
-64 bytes from 10.10.0.2: icmp_seq=1 ttl=64 time=0.052 ms
-64 bytes from 10.10.0.2: icmp_seq=2 ttl=64 time=0.041 ms
-</code></pre>
-<p><strong>Đọc output:</strong> Thời gian phản hồi chỉ ~<code>0.04 ms</code> vì gói tin đi hoàn toàn trong RAM của nhân Linux: <code>ns1/veth1 -&gt; host/veth1-br -&gt; br0 -&gt; host/veth2-br -&gt; ns2/veth2</code>.</p>
-<p><strong>Thử ở nhà:</strong> Chạy đúng bộ lệnh trên trong một máy ảo Linux để tự trải nghiệm cách container nối mạng. Dọn sạch sau khi xong bằng:
-<code>sudo ip netns del ns1 &amp;&amp; sudo ip netns del ns2 &amp;&amp; sudo ip link del br0</code>.</p>
+<p>Thời gian <code>time</code> sẽ khác, nhưng phải thấy <code>0% packet loss</code> và <code>ttl=64</code>.</p>
+<p><strong>Đọc output:</strong> Thời gian phản hồi chỉ ~<code>0.05</code> đến <code>0.17 ms</code> vì gói tin đi hoàn toàn trong RAM của nhân Linux: <code>ns1/veth1 -&gt; host/veth1-br -&gt; br0 -&gt; host/veth2-br -&gt; ns2/veth2</code>.</p>
+<p><strong>Thử ở nhà:</strong> Chạy đúng bộ lệnh trên trên máy Ubuntu của bạn để tự trải nghiệm cách container nối mạng (bước 6 xóa sạch mọi thứ vừa tạo).</p>
 <h2 id="5-docker-bridge-networking-va-kubernetes-networking">5. Docker Bridge Networking và Kubernetes Networking</h2>
 <h3 id="docker-bridge-va-port-publishing-p-808080">Docker Bridge và Port Publishing (<code>-p 8080:80</code>)</h3>
 <p>Mạng mặc định <code>bridge</code> của Docker chính là mô hình ở mục 4: Docker tạo bridge <code>docker0</code> (<code>172.17.0.1/16</code>), mỗi container có một <code>netns</code> riêng nối vào <code>docker0</code> qua cặp <code>veth</code>.</p>
@@ -210,76 +231,114 @@ sudo ip netns exec ns1 ping -c 2 10.10.0.2
 <li><strong>SYN Queue (incomplete connections):</strong> chứa các kết nối mới nhận gói <code>SYN</code> và đang chờ <code>ACK</code> cuối của 3-way handshake.</li>
 <li><strong>Accept Queue (completed connections):</strong> chứa các kết nối đã hoàn tất 3-way handshake, đang xếp hàng chờ ứng dụng gọi hàm <code>accept()</code>. Độ dài tối đa bị giới hạn bởi <code>min(backlog_của_app, net.core.somaxconn)</code>.</li>
 </ol>
-<p>Nếu ứng dụng bận không gọi <code>accept()</code> kịp, Accept Queue đầy và nhân Linux sẽ đánh rơi gói hoặc trả <code>RST</code>, gây lỗi kết nối dù CPU chưa chắc 100%. Lệnh <code>ss</code> (thay thế <code>netstat</code>) giúp kiểm tra ngay:</p>
-<pre><code class="language-bash">ss -ltnp
-ss -tan state time-wait | wc -l
+<p>Nếu ứng dụng bận không gọi <code>accept()</code> kịp, Accept Queue đầy và nhân Linux sẽ đánh rơi gói hoặc trả <code>RST</code>, gây lỗi kết nối dù CPU chưa chắc 100%. Lệnh <code>ss</code> (thay thế <code>netstat</code>) giúp kiểm tra ngay. Dưới đây ta tạo một HTTP server bình thường trên cổng <code>8000</code>, một socket không gọi <code>accept()</code> với backlog <code>1</code> trên cổng <code>9001</code> để giả lập hàng đợi đầy, và gọi <code>curl</code> 3 lần để sinh socket <code>TIME-WAIT</code>:</p>
+<pre><code class="language-bash">$ python3 -m http.server 8000 --bind 127.0.0.1 &gt;/dev/null 2&gt;&amp;1 &amp;
+$ srv=$!
+$ python3 -c 'import socket,time; s=socket.socket(); s.bind((&quot;127.0.0.1&quot;,9001)); s.listen(1); cs=[socket.create_connection((&quot;127.0.0.1&quot;,9001)) for _ in range(2)]; time.sleep(10)' &amp;
+$ bl=$!
+$ sleep 0.4
+$ for i in 1 2 3; do curl -s http://127.0.0.1:8000/ &gt;/dev/null; done
+$ ss -ltnp &quot;sport = :8000 or sport = :9001&quot;
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 2      1          127.0.0.1:9001      0.0.0.0:*    users:((&quot;python3&quot;,pid=559,fd=3))
+LISTEN 0      5          127.0.0.1:8000      0.0.0.0:*    users:((&quot;python3&quot;,pid=558,fd=3))
+$ ss -tanH state time-wait &quot;sport = :8000 or dport = :8000&quot; | wc -l
+3
+$ kill $srv $bl
 </code></pre>
-<p>Output thực tế:</p>
-<pre><code class="language-text">State   Recv-Q  Send-Q  Local Address:Port   Peer Address:Port  Process
-LISTEN  0       511     0.0.0.0:80           0.0.0.0:*          users:((&quot;nginx&quot;,pid=1204,fd=6))
-LISTEN  128     128     127.0.0.1:5432       0.0.0.0:*          users:((&quot;postgres&quot;,pid=2109,fd=3))
-
-482
-</code></pre>
+<p>Số <code>pid</code> sẽ khác (user thường thấy PID của chính mình; cần <code>sudo ss -ltnp</code> để xem tiến trình của user khác, và nếu thiếu <code>-H</code> thì <code>wc -l</code> đếm dư 1 dòng tiêu đề). Với cổng <code>8000</code> bình thường, <code>Recv-Q</code> là <code>0</code>; với cổng <code>9001</code> không gọi <code>accept()</code>, <code>Recv-Q</code> đã vượt <code>Send-Q</code> (<code>2</code> so với <code>1</code>). Số <code>TIME-WAIT</code> là <code>3</code> trên máy chưa gọi cổng <code>8000</code> trước đó (sẽ cao hơn nếu chạy lặp lại trong vòng 60 giây).</p>
 <p><strong>Đọc output:</strong></p>
 <ul>
-<li>Với socket trạng thái <code>LISTEN</code>, ý nghĩa của hai cột <code>Recv-Q</code> và <code>Send-Q</code> rất dễ nhầm: <strong><code>Send-Q</code> là sức chứa tối đa của Accept Queue</strong> (<code>511</code> cho nginx, <code>128</code> cho postgres), còn <strong><code>Recv-Q</code> là số kết nối đang xếp hàng chờ <code>accept()</code></strong>. Ở dòng postgres, <code>Recv-Q</code> = <code>128</code> bằng đúng <code>Send-Q</code> = <code>128</code>: Accept Queue đã đầy tràn!</li>
+<li>Với socket trạng thái <code>LISTEN</code>, ý nghĩa của hai cột <code>Recv-Q</code> và <code>Send-Q</code> rất dễ nhầm: <strong><code>Send-Q</code> là giá trị backlog cấu hình cho Accept Queue</strong> (<code>5</code> cho <code>http.server</code>, <code>1</code> cho socket ở cổng <code>9001</code>), còn <strong><code>Recv-Q</code> là số kết nối đang xếp hàng chờ <code>accept()</code></strong>. Trên Linux, nhân cho phép tối đa <code>backlog + 1</code> kết nối trong Accept Queue, nên ở cổng <code>9001</code>, <code>Recv-Q</code> = <code>2</code> với <code>Send-Q</code> = <code>1</code> nghĩa là Accept Queue đã đầy tràn!</li>
 <li>Với kết nối đã thiết lập (<code>ESTABLISHED</code>), <code>Recv-Q</code> là số byte đã nhận nhưng app chưa <code>read()</code>, <code>Send-Q</code> là số byte đã gửi nhưng phía kia chưa <code>ACK</code>.</li>
-<li>Lệnh thứ hai đếm số socket đang ở trạng thái <code>TIME-WAIT</code> (<code>482</code>). Quá nhiều <code>TIME-WAIT</code> (hàng chục nghìn) có thể làm cạn dải port nguồn tạm (<code>ip_local_port_range</code>, thường 28,232 port) khi gọi outbound ngắn liên tục.</li>
+<li>Lệnh thứ hai đếm số socket đang ở trạng thái <code>TIME-WAIT</code> trên cổng <code>8000</code> (<code>-H</code> để bỏ dòng tiêu đề). Trên server thật, quá nhiều <code>TIME-WAIT</code> (hàng chục nghìn) có thể làm cạn dải port nguồn tạm (<code>ip_local_port_range</code>, thường 28,232 port) khi gọi outbound ngắn liên tục.</li>
 </ul>
 <p><strong>Thử ở nhà:</strong> Chạy <code>ss -ltn</code> trên máy Linux để xem mọi cổng TCP đang lắng nghe cùng kích thước backlog <code>Send-Q</code> mặc định của chúng.</p>
 <h2 id="7-oc-output-tcpdump-tung-dong-va-xu-ly-loi-mtu">7. Đọc output <code>tcpdump</code> từng dòng và xử lý lỗi MTU</h2>
-<p>Khi mọi công cụ cao cấp đều mù mờ, <strong><code>tcpdump</code></strong> cho bạn nhìn thẳng từng gói tin thực sự đi qua card mạng:</p>
-<pre><code class="language-bash">sudo tcpdump -nn -i any port 443 -c 6
+<p>Khi mọi công cụ cao cấp đều mù mờ, <strong><code>tcpdump</code></strong> cho bạn nhìn thẳng từng gói tin thực sự đi qua card mạng. Dưới đây ta chạy trong thư mục tạm <code>~/lab/tcpdump</code> và bắt 10 gói tin HTTP đầu tiên đi qua <code>lo</code> (cổng <code>8000</code>):</p>
+<pre><code class="language-bash">$ mkdir -p ~/lab/tcpdump &amp;&amp; cd ~/lab/tcpdump
+$ python3 -m http.server 8000 --bind 127.0.0.1 &gt;/dev/null 2&gt;&amp;1 &amp;
+$ srv=$!
+$ sudo tcpdump -nn -i lo port 8000 -c 10 &gt; td.log 2&gt;&amp;1 &amp;
+$ td=$!
+$ sleep 0.5 &amp;&amp; curl -s http://127.0.0.1:8000/ &gt;/dev/null
+$ wait $td &amp;&amp; cat td.log
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on lo, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+01:39:17.765654 IP 127.0.0.1.38548 &gt; 127.0.0.1.8000: Flags [S], seq 3481565377, win 65495, options [mss 65495,sackOK,TS val 603991348 ecr 0,nop,wscale 7], length 0
+01:39:17.765669 IP 127.0.0.1.8000 &gt; 127.0.0.1.38548: Flags [S.], seq 3147818336, ack 3481565378, win 65483, options [mss 65495,sackOK,TS val 603991348 ecr 603991348,nop,wscale 7], length 0
+01:39:17.765679 IP 127.0.0.1.38548 &gt; 127.0.0.1.8000: Flags [.], ack 1, win 512, options [nop,nop,TS val 603991348 ecr 603991348], length 0
+01:39:17.765755 IP 127.0.0.1.38548 &gt; 127.0.0.1.8000: Flags [P.], seq 1:78, ack 1, win 512, options [nop,nop,TS val 603991348 ecr 603991348], length 77
+01:39:17.765759 IP 127.0.0.1.8000 &gt; 127.0.0.1.38548: Flags [.], ack 78, win 511, options [nop,nop,TS val 603991348 ecr 603991348], length 0
+01:39:17.767186 IP 127.0.0.1.8000 &gt; 127.0.0.1.38548: Flags [P.], seq 1:156, ack 78, win 512, options [nop,nop,TS val 603991350 ecr 603991348], length 155
+01:39:17.767206 IP 127.0.0.1.38548 &gt; 127.0.0.1.8000: Flags [.], ack 156, win 511, options [nop,nop,TS val 603991350 ecr 603991350], length 0
+01:39:17.767230 IP 127.0.0.1.8000 &gt; 127.0.0.1.38548: Flags [P.], seq 156:380, ack 78, win 512, options [nop,nop,TS val 603991350 ecr 603991350], length 224
+01:39:17.767233 IP 127.0.0.1.38548 &gt; 127.0.0.1.8000: Flags [.], ack 380, win 510, options [nop,nop,TS val 603991350 ecr 603991350], length 0
+01:39:17.767282 IP 127.0.0.1.8000 &gt; 127.0.0.1.38548: Flags [F.], seq 380, ack 78, win 512, options [nop,nop,TS val 603991350 ecr 603991350], length 0
+10 packets captured
+24 packets received by filter
+0 packets dropped by kernel
+$ kill $srv
+$ cd ~ &amp;&amp; rm -r ~/lab/tcpdump
 </code></pre>
-<p>Output thực tế:</p>
-<pre><code class="language-text">10:30:11.100120 eth0 Out IP 10.0.1.15.54320 &gt; 93.184.216.34.443: Flags [S], seq 1000, win 64240, options [mss 1460], length 0
-10:30:11.118450 eth0 In  IP 93.184.216.34.443 &gt; 10.0.1.15.54320: Flags [S.], seq 5000, ack 1001, win 65160, options [mss 1440], length 0
-10:30:11.118510 eth0 Out IP 10.0.1.15.54320 &gt; 93.184.216.34.443: Flags [.], ack 1, win 502, length 0
-10:30:11.119020 eth0 Out IP 10.0.1.15.54320 &gt; 93.184.216.34.443: Flags [P.], seq 1:518, ack 1, win 502, length 517
-10:30:11.139800 eth0 In  IP 93.184.216.34.443 &gt; 10.0.1.15.54320: Flags [F.], seq 3400, ack 518, win 509, length 0
-10:30:11.139910 eth0 Out IP 10.0.1.15.54320 &gt; 93.184.216.34.443: Flags [R], seq 518, win 0, length 0
-</code></pre>
+<p>Mốc thời gian, cổng nguồn (<code>38548</code>), số <code>seq</code>/<code>ack</code>, <code>TS val</code> và độ dài body HTML (<code>224</code>) sẽ khác trên máy bạn, nhưng chuỗi cờ <code>[S]</code>, <code>[S.]</code>, <code>[.]</code>, <code>[P.]</code>, <code>[F.]</code> sẽ giống nhau.</p>
 <p><strong>Đọc output (ý nghĩa các cờ TCP trong <code>Flags [...]</code>):</strong></p>
 <ul>
 <li><code>-nn</code>: không phân giải DNS và tên port (nhanh và rõ số IP/port).</li>
 <li><code>[S]</code> (<code>SYN</code>): mở kết nối. <code>[S.]</code> (<code>SYN-ACK</code>): phía kia đồng ý (dấu <code>.</code> đại diện cho <code>ACK</code>). <code>[.]</code> (<code>ACK</code>): hoàn tất 3-way handshake.</li>
-<li><code>[P.]</code> (<code>PSH-ACK</code>): đang đẩy dữ liệu ứng dụng (<code>length 517</code>, ví dụ TLS ClientHello).</li>
-<li><code>[F.]</code> (<code>FIN-ACK</code>): yêu cầu đóng kết nối êm ái.</li>
-<li><code>[R]</code> (<code>RST</code>): ngắt kết nối đột ngột (thường do cổng đóng, tiến trình chết hoặc tường lửa/LB cắt phiên).</li>
+<li><code>[P.]</code> (<code>PSH-ACK</code>): đang đẩy dữ liệu ứng dụng (ví dụ <code>length 77</code> là request HTTP <code>GET</code>, <code>length 155</code> và <code>224</code> là header và body trả về).</li>
+<li><code>[F.]</code> (<code>FIN-ACK</code>): server yêu cầu đóng kết nối êm ái.</li>
+<li><code>[R]</code> (<code>RST</code>, không có trong phiên đóng bình thường ở trên): ngắt kết nối đột ngột (thường do cổng đóng, tiến trình chết hoặc tường lửa/LB cắt phiên).</li>
 </ul>
 <h3 id="loi-mtu-va-phan-manh-goi-tin-fragmentation">Lỗi MTU và Phân mảnh gói tin (Fragmentation)</h3>
 <p><strong>MTU (Maximum Transmission Unit)</strong> là kích thước tối đa của một gói IP trên một liên kết (mặc định Ethernet là <strong>1500 byte</strong>). Trong mạng overlay (VXLAN, WireGuard, VPN), phần header bọc thêm tốn 50 đến 80 byte, khiến MTU hữu dụng giảm xuống còn khoảng <strong>1420 đến 1450 byte</strong>.</p>
 <p>Nếu ứng dụng gửi gói 1500 byte có bật cờ <code>DF</code> (Don't Fragment) qua đường hầm MTU 1450 mà tường lửa lại chặn gói phản hồi <code>ICMP Fragmentation Needed</code>, bạn sẽ gặp "hố đen PMTU" (Path MTU Black Hole): <strong><code>ping</code> nhỏ và SSH login vẫn chạy, nhưng tải trang lớn hoặc TLS handshake lại bị treo cứng</strong>.</p>
-<p>Kiểm tra MTU thực tế bằng <code>ping</code> không phân mảnh (<code>-M do</code>):</p>
+<p>Kiểm tra MTU thực tế bằng <code>ping</code> không phân mảnh (<code>-M do</code>). Để tự thấy đúng lỗi <code>mtu=1450</code> ngay trên máy mà không phụ thuộc đường truyền Internet, ta hạ MTU của <code>lo</code> xuống <code>1450</code> trong một network namespace tạm rồi xóa sau khi xong:</p>
 <pre><code class="language-bash"># 1472 byte payload + 20 byte IP header + 8 byte ICMP header = đúng 1500 byte
-ping -c 2 -M do -s 1472 1.1.1.1
-</code></pre>
-<p>Output khi gặp đường truyền MTU nhỏ hơn 1500 (ví dụ 1450):</p>
-<pre><code class="language-text">PING 1.1.1.1 (1.1.1.1) 1472(1500) bytes of data.
+$ sudo ip netns add mtulab
+$ sudo ip netns exec mtulab ip link set lo up mtu 1450
+$ sudo ip netns exec mtulab ping -c 2 -M do -s 1472 127.0.0.1
 ping: local error: message too long, mtu=1450
+PING 127.0.0.1 (127.0.0.1) 1472(1500) bytes of data.
+ping: local error: message too long, mtu=1450
+
+--- 127.0.0.1 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1051ms
+$ sudo ip netns exec mtulab ping -c 2 -M do -s 1422 127.0.0.1
+PING 127.0.0.1 (127.0.0.1) 1422(1450) bytes of data.
+1430 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.085 ms
+1430 bytes from 127.0.0.1: icmp_seq=2 ttl=64 time=0.110 ms
+
+--- 127.0.0.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1014ms
+rtt min/avg/max/mdev = 0.085/0.097/0.110/0.012 ms
+$ sudo ip netns del mtulab
 </code></pre>
-<p><strong>Đọc output:</strong> Khi <code>-s 1472</code> báo <code>message too long, mtu=1450</code> (hoặc 100% packet loss trong khi <code>-s 1300</code> lại thông), bạn đã tìm ra đúng điểm nghẽn MTU trên đường truyền.</p>
-<p><strong>Thử ở nhà:</strong> Chạy <code>ping -c 2 -M do -s 1472 1.1.1.1</code> và <code>ping -c 2 -M do -s 1473 1.1.1.1</code> để thấy ranh giới đúng 1500 byte trên mạng Ethernet thông thường.</p>
+<p>Thời gian <code>time</code> sẽ khác (và dòng <code>ping: local error</code> đầu có thể in trước hoặc sau dòng <code>PING</code> do stderr/stdout), nhưng gói <code>1472</code> phải báo <code>message too long, mtu=1450</code> còn gói <code>1422</code> phải nhận <code>0% packet loss</code>.</p>
+<p><strong>Đọc output:</strong> Khi <code>-s 1472</code> báo <code>message too long, mtu=1450</code> (hoặc 100% packet loss trong khi <code>-s 1422</code> lại thông), bạn đã tìm ra đúng điểm nghẽn MTU trên đường truyền.</p>
+<p><strong>Thử ở nhà:</strong> Trên máy Ubuntu có card mạng Ethernet/Wi-Fi MTU <code>1500</code>, chạy <code>ping -c 2 -M do -s 1472 1.1.1.1</code> (sẽ thông) và <code>ping -c 2 -M do -s 1473 1.1.1.1</code> (sẽ báo <code>message too long, mtu=1500</code>).</p>
 <h2 id="8-ebpf-o-muc-tong-quan-quan-sat-va-inh-tuyen-ngay-trong-nhan">8. eBPF ở mức tổng quan: Quan sát và định tuyến ngay trong nhân</h2>
 <p>Trước đây, muốn thêm tính năng mạng hiệu năng cao hoặc theo dõi sâu trong nhân Linux, bạn phải viết kernel module (rất dễ làm panic cả máy chủ). <strong>eBPF (extended Berkeley Packet Filter)</strong> cho phép chạy các chương trình nhỏ an toàn <strong>ngay bên trong nhân Linux</strong> mà không cần sửa mã nguồn nhân hay tải kernel module.</p>
 <p>Trước khi chạy, mọi chương trình eBPF đều phải đi qua <strong>eBPF Verifier</strong> để kiểm chứng: không có vòng lặp vô hạn, không truy cập bộ nhớ ngoài vùng cho phép, không làm treo nhân. Nhờ đó eBPF vừa nhanh như code nhân, vừa an toàn.</p>
 <p>Trong DevOps hiện đại, eBPF nổi bật ở hai mảng:</p>
-<ol>
-<li><strong>Observability và Debug (bộ công cụ <code>bcc</code> và <code>bpftrace</code>):</strong> gắn vào các điểm móc của nhân (<code>kprobe</code>, <code>tracepoint</code>) với chi phí CPU cực thấp:
-   ```bash
-   # Theo dõi mọi kết nối TCP outbound mới theo thời gian thực (bcc)
-   sudo tcpconnect
-   # Output:
-   # PID    COMM         IP SADDR            DADDR            DPORT
-   # 18422  curl         4  10.0.1.15        93.184.216.34    443</li>
-</ol>
-<p># Theo dõi mọi tiến trình mới được chạy bằng execve() (bcc)
-   sudo execsnoop
-   <code>``
-2. **Mạng và Bảo mật Kubernetes (Cilium CNI):** Thay vì để</code>kube-proxy<code>tạo hàng chục nghìn luật</code>iptables<code>duyệt tuyến tính, **Cilium** dùng eBPF gắn thẳng vào tầng socket và</code>tc<code>/</code>XDP<code>để cân bằng tải Service</code>O(1)<code>, thực thi NetworkPolicy (tới tận tầng L7 HTTP/gRPC) và ghi log mạng (Hubble) mà không cần</code>kube-proxy`.</p>
+<ul>
+<li><strong>Observability và Debug (bộ công cụ <code>bcc</code> và <code>bpftrace</code>):</strong> gắn vào các điểm móc của nhân (<code>kprobe</code>, <code>tracepoint</code>) với chi phí CPU cực thấp:</li>
+</ul>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần cài thêm bộ <code>bpfcc-tools</code> (và chạy với <code>sudo</code>).</p>
+<pre><code class="language-bash"># Theo dõi mọi kết nối TCP outbound mới theo thời gian thực (bcc)
+$ sudo tcpconnect-bpfcc
+PID    COMM         IP SADDR            DADDR            DPORT
+18422  curl         4  10.0.1.15        93.184.216.34    443
+
+# Theo dõi mọi tiến trình mới được chạy bằng execve() (bcc)
+$ sudo execsnoop-bpfcc
+</code></pre>
+<p>Trên Ubuntu, các lệnh này có đuôi <code>-bpfcc</code> (distro khác thường gọi thẳng <code>tcpconnect</code>). Nếu chưa cài <code>bpfcc-tools</code>, shell sẽ báo <code>command not found</code>.</p>
+<ul>
+<li><strong>Mạng và Bảo mật Kubernetes (Cilium CNI):</strong> Thay vì để <code>kube-proxy</code> tạo hàng chục nghìn luật <code>iptables</code> duyệt tuyến tính, <strong>Cilium</strong> dùng eBPF gắn thẳng vào tầng socket và <code>tc</code>/<code>XDP</code> để cân bằng tải Service <code>O(1)</code>, thực thi NetworkPolicy (tới tận tầng L7 HTTP/gRPC) và ghi log mạng (Hubble) mà không cần <code>kube-proxy</code>.</li>
+</ul>
 <p>Để tìm hiểu sâu hơn về kiến trúc eBPF, verifier và các dự án hệ sinh thái, hãy xem trang chính thức <a href="https://ebpf.io/" target="_blank" rel="noopener">ebpf.io</a>.</p>
-<p><strong>Thử ở nhà:</strong> Nếu máy Linux có cài <code>bpftrace</code>, chạy thử một dòng đếm số lần gọi <code>execve</code> theo tên tiến trình trong 5 giây: <code>sudo timeout 5 bpftrace -e 'tracepoint:syscalls:sys_enter_execve { @[comm] = count(); }'</code>.</p>
+<p><strong>Thử ở nhà:</strong> Trên máy Ubuntu (cài <code>sudo apt install -y bpftrace</code>), chạy thử một dòng đếm số lần gọi <code>execve</code> theo tên tiến trình trong 5 giây: <code>sudo timeout 5 bpftrace -e 'tracepoint:syscalls:sys_enter_execve { @[comm] = count(); }'</code>.</p>
 <h2 id="9-con-so-va-mac-inh-can-nho">9. Con số và mặc định cần nhớ</h2>
 <div class="fx-table"><table>
 <thead>
@@ -331,13 +390,13 @@ ping: local error: message too long, mtu=1450
 <h3 id="1-mat-goi-ngau-nhien-duoi-tai-cao-nf_conntrack-table-full">1. Mất gói ngẫu nhiên dưới tải cao: <code>nf_conntrack: table full</code></h3>
 <ul>
 <li><strong>Triệu chứng:</strong> Kết nối mới thỉnh thoảng timeout hoặc rớt dù CPU/RAM rảnh.</li>
-<li><strong>Kiểm tra:</strong> <code>dmesg -T | grep conntrack</code> và <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code>.</li>
+<li><strong>Kiểm tra:</strong> <code>sudo dmesg -T | grep conntrack</code> và <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code>.</li>
 <li><strong>Xử lý:</strong> Tăng <code>nf_conntrack_max</code> (kèm <code>hashsize</code>), dùng HTTP keep-alive để giảm tốc độ tạo/đóng kết nối mới, hoặc bỏ qua conntrack (<code>NOTRACK</code>) cho traffic không cần stateful NAT.</li>
 </ul>
 <h3 id="2-ket-noi-toi-service-bi-connection-reset-hoac-treo-du-app-van-song">2. Kết nối tới service bị <code>Connection reset</code> hoặc treo dù app vẫn sống</h3>
 <ul>
 <li><strong>Triệu chứng:</strong> Client thỉnh thoảng bị timeout lúc bắt tay TCP khi traffic tăng đột biến.</li>
-<li><strong>Kiểm tra:</strong> <code>ss -ltn</code> (xem <code>Recv-Q</code> có chạm <code>Send-Q</code> không) và <code>nstat -az TcpExtListenOverflows TcpExtListenDrops</code>.</li>
+<li><strong>Kiểm tra:</strong> <code>ss -ltn</code> (xem <code>Recv-Q</code> có chạm hoặc vượt <code>Send-Q</code> không) và <code>nstat -az TcpExtListenOverflows TcpExtListenDrops</code>.</li>
 <li><strong>Xử lý:</strong> Nếu <code>TcpExtListenOverflows</code> tăng, Accept Queue đang tràn: tăng <code>backlog</code> trong cấu hình ứng dụng (nginx/postgres/gunicorn), tăng <code>net.core.somaxconn</code> và kiểm tra vì sao ứng dụng xử lý chậm.</li>
 </ul>
 <h3 id="3-ping-nho-thong-nhung-curl-https-bi-treo-path-mtu-black-hole">3. <code>ping</code> nhỏ thông nhưng <code>curl</code> HTTPS bị treo (Path MTU Black Hole)</h3>

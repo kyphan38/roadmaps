@@ -53,7 +53,7 @@ Execution Time: 0.095 ms
 
 Để học sâu về tối ưu index và SQL, xem hướng dẫn miễn phí cực kỳ dễ hiểu tại [use-the-index-luke.com](https://use-the-index-luke.com/).
 
-**Thử ở nhà:** Chạy PostgreSQL bằng Docker (`docker run -d --name pg -e POSTGRES_PASSWORD=pass postgres:16`), tạo bảng 100,000 dòng bằng `generate_series`, rồi chạy `EXPLAIN (ANALYZE, BUFFERS)` trước và sau khi tạo `CREATE INDEX` để so sánh `Seq Scan` với `Index Scan`. Dọn bằng `docker rm -f pg`.
+**Thử ở nhà:** Cần Docker trên máy. Chạy PostgreSQL bằng Docker (`docker run -d --name lab-pg -e POSTGRES_PASSWORD=pass postgres:16`), tạo bảng 100,000 dòng bằng `generate_series`, rồi chạy `EXPLAIN (ANALYZE, BUFFERS)` trước và sau khi tạo `CREATE INDEX` để so sánh `Seq Scan` với `Index Scan`. Dọn bằng `docker rm -f lab-pg`.
 
 ## 3. ACID, Isolation Levels, MVCC, `VACUUM` và Deadlock
 
@@ -151,37 +151,60 @@ Ba chỉ số đĩa cứng bắt buộc phải tách bạch:
 - **Throughput (MB/s):** lượng dữ liệu truyền mỗi giây (`Throughput = IOPS * Block Size`, quan trọng với backup, scan bảng lớn, data analytics).
 - **Latency (ms):** thời gian chờ xong 1 thao tác I/O (`await`). Khi hàng đợi I/O đầy, latency tăng vọt trước khi throughput đạt trần.
 
-Đọc output thực tế của `iostat -xz 1` khi đĩa đang chịu tải:
+Cách chuẩn bị máy nằm ở đầu [trang Linux](linux.html).
+
+Đọc output thực tế của `iostat -xz 1 2` trên máy đang rảnh:
 
 ```bash
-iostat -xz 1 2 | tail -n 5
+$ iostat -xz 1 2
+Linux 6.10.14-linuxkit (lab) 	12/30/26 	_aarch64_	(10 CPU)
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           0.03    0.00    0.04    0.00    0.00   99.93
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+vda              0.03      0.49     0.01  18.58    0.34    17.92    3.00     67.17     1.39  31.58    1.11    22.38    0.10   5517.79     0.00   0.00    0.12 52684.46    0.22    0.26    0.00   0.01
+...
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           0.00    0.00    0.00    0.00    0.00  100.00
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
 ```
 
-Output:
+Tên thiết bị và số liệu sẽ khác tùy máy (trên laptop/desktop Ubuntu thường là `nvme0n1` hoặc `sda`, còn output mẫu này hiện `vda`); bản báo đầu là trung bình từ lúc khởi động, bản báo sau là 1 giây gần nhất (bỏ trống khi đĩa không có hoạt động).
+
+**Chỉ đọc, không cần chạy:** đây là output sự cố khi một ổ đĩa thật đang nghẽn ghi (chạm trần IOPS hoặc bão checkpoint).
 
 ```text
 Device    r/s     w/s    rkB/s    wkB/s  r_await  w_await  aqu-sz  %util
 nvme0n1  45.0  1820.0   720.0  29120.0     0.85    14.20   26.10   96.4
 ```
 
-**Đọc output:** Ổ `nvme0n1` đang nhận `1820` lệnh ghi/giây (`w/s`) tương ứng ~`29 MB/s` (`wkB/s`). Độ trễ ghi trung bình `w_await` đã vọt lên `14.20 ms` (rất chậm với NVMe/gp3 vốn dưới 1 ms), hàng đợi `aqu-sz = 26.10` và `%util = 96.4%` chứng tỏ đĩa đang bị nghẽn ghi (thường do chạm trần IOPS của ổ EBS `gp3` mặc định 3,000 IOPS hoặc bão checkpoint).
+Trên máy mới không có tải ghi lớn, `w_await`, `aqu-sz` và `%util` đều sẽ ở mức rất thấp.
 
-Đo thử sức mạnh đĩa bằng `fio` (chỉ chạy trong thư mục tạm, tuyệt đối không trỏ thẳng vào device `/dev/sdX` đang có dữ liệu):
+**Đo thử sức mạnh đĩa bằng `fio`** (chỉ chạy file test nhỏ trong `~/lab`, tuyệt đối không trỏ thẳng vào device `/dev/sdX` đang có dữ liệu; tránh `/tmp` vì nhiều máy mount `/tmp` trên `tmpfs`, nơi `--direct=1` có thể lỗi ở kernel cũ hoặc đo nhầm RAM thay vì ổ đĩa).
+
+Cần cài: `sudo apt install -y fio`.
 
 ```bash
-fio --name=randwrite-test --filename=/tmp/fio-test --size=256M --bs=4k \
-    --ioengine=libaio --iodepth=16 --rw=randwrite --direct=1 --runtime=10 --group_reporting
+$ mkdir -p ~/lab/fio && cd ~/lab/fio
+$ fio --name=randwrite-test --filename="$HOME/lab/fio/fio-test" --size=32M --bs=4k \
+    --ioengine=libaio --iodepth=16 --rw=randwrite --direct=1 --time_based --runtime=3 --group_reporting
+randwrite-test: (g=0): rw=randwrite, bs=(R) 4096B-4096B, (W) 4096B-4096B, (T) 4096B-4096B, ioengine=libaio, iodepth=16
+...
+  write: IOPS=162k, BW=632MiB/s (663MB/s)(1898MiB/3001msec); 0 zone resets
+    slat (nsec): min=458, max=1410.9k, avg=1069.64, stdev=2563.69
+    clat (usec): min=14, max=2182, avg=97.53, stdev=70.62
+...
+     | 99.00th=[  297], 99.50th=[  545], 99.90th=[ 1123], 99.95th=[ 1270],
+...
+$ cd ~ && rm -r ~/lab/fio
 ```
 
-Output tóm tắt:
+Số `IOPS`, `BW` và `clat` sẽ khác rất nhiều tùy ổ đĩa (trên máy Ubuntu thường là NVMe SSD `/dev/nvme0n1` hoặc SATA SSD/HDD `/dev/sda`); định dạng dòng `write:` và `clat percentiles` sẽ giống nhau.
 
-```text
-  write: IOPS=2980, BW=11.6MiB/s (12.2MB/s)(116MiB/10004msec)
-    clat (usec): min=120, max=42100, avg=5350.12, stdev=2140.50
-    clat percentiles (usec): | 99.00th=[12400]
-```
-
-**Đọc output:** Ghi ngẫu nhiên block `4k` bỏ qua page cache (`--direct=1`) đạt `2,980 IOPS` (~`11.6 MiB/s`) với p99 latency `12.4 ms`. Đây là cách chuẩn xác nhất để kiểm chứng ổ đĩa mới có đủ nhanh cho PostgreSQL hay `etcd` hay không.
+**Đọc output:** Ghi ngẫu nhiên block `4k` bỏ qua page cache (`--direct=1`) trên máy chụp mẫu đạt `162k IOPS` (~`632 MiB/s`) với p99 latency `297 usec`. Đây là cách chuẩn xác nhất để kiểm chứng ổ đĩa mới có đủ nhanh cho PostgreSQL hay `etcd` hay không (trên EBS `gp3` mặc định bạn sẽ thấy gần mức trần `3,000 IOPS`).
 
 ### RAID 0 / 1 / 5 / 10 tóm tắt
 
@@ -192,7 +215,7 @@ Output tóm tắt:
 | **RAID 5** (Striping + Parity) | 3 | `(N-1)/N` | 1 đĩa | Tiết kiệm dung lượng, nhưng ghi chậm (write penalty) và rebuild lâu dễ chết đĩa thứ 2 |
 | **RAID 10** (1 + 0) | 4 | `50%` | 1 đĩa mỗi cặp | Vừa nhanh vừa an toàn, tiêu chuẩn cho database trên bare-metal |
 
-**Thử ở nhà:** Trên máy ảo Linux, cài `sysstat` và `fio`, chạy lệnh `fio` ở trên với `--filename=/tmp/fio-test`, rồi mở terminal thứ hai chạy `iostat -xz 1` để xem `w/s`, `w_await`, `%util` nhảy lên theo thời gian thực. Xóa `/tmp/fio-test` khi xong.
+**Thử ở nhà:** Trên máy Ubuntu, cài `sysstat` và `fio`, tạo thư mục `~/lab/fio` rồi chạy lệnh `fio` ở trên với `--filename="$HOME/lab/fio/fio-test"` và `--size=32M`, mở terminal thứ hai chạy `iostat -xz 1` để xem `w/s`, `w_await`, `%util` nhảy lên theo thời gian thực. Xóa `~/lab/fio` khi xong.
 
 ## 7. Backup: RPO, RTO, PITR và nguyên tắc vàng
 

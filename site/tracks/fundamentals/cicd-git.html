@@ -52,18 +52,24 @@
 <li><strong><code>HEAD</code></strong>: con trỏ cho biết bạn đang đứng ở nhánh nào (thường trỏ tới <code>ref: refs/heads/main</code>, hoặc trỏ thẳng vào một commit SHA ở trạng thái <em>detached HEAD</em>).</li>
 <li><strong><code>git reflog</code></strong>: nhật ký cục bộ ghi lại <strong>mọi lần <code>HEAD</code> di chuyển</strong> (commit, reset, rebase, checkout) trong khoảng 30-90 ngày gần nhất. Nó là "phao cứu sinh" giúp khôi phục các commit tưởng như đã mất sau khi lỡ <code>reset</code> hoặc <code>rebase</code> sai (nhưng lưu ý: <code>reflog</code> <strong>không cứu được</strong> các thay đổi <strong>chưa từng được commit</strong>).</li>
 </ul>
-<pre><code class="language-bash">$ git cat-file -t HEAD
+<p>Cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>. Cần cài: <code>sudo apt install -y git</code>.</p>
+<pre><code class="language-bash">$ mkdir -p ~/lab/git-demo &amp;&amp; cd ~/lab/git-demo
+$ git init -q -b main &amp;&amp; git config user.name &quot;DevOps Learner&quot; &amp;&amp; git config user.email &quot;dev@example.com&quot;
+$ echo &quot;v1&quot; &gt; app.txt &amp;&amp; git add app.txt &amp;&amp; git commit -q -m &quot;init&quot;
+$ echo &quot;v2&quot; &gt; app.txt &amp;&amp; git add app.txt &amp;&amp; git commit -q -m &quot;feat: update app&quot;
+$ git cat-file -t HEAD
 commit
-
 $ git cat-file -p HEAD
-tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904
-parent 9a21f3c8e7b10d4a5c6e8f21b3a4d5c6e7f8a9b0
-author DevOps Engineer &lt;dev@example.com&gt; 1765890000 +0700
-committer DevOps Engineer &lt;dev@example.com&gt; 1765890000 +0700
+tree 488921aa03076cfedfb96a3038c11b1f521d1f1e
+parent 578dd314fe748be5e3c8ea0094c239028e5288b2
+author DevOps Learner &lt;dev@example.com&gt; 1798594230 +0000
+committer DevOps Learner &lt;dev@example.com&gt; 1798594230 +0000
 
-feat: add readiness probe to api deployment
+feat: update app
+$ cd ~ &amp;&amp; rm -rf ~/lab/git-demo
 </code></pre>
-<p>Đọc output: commit hiện tại (<code>HEAD</code>) liên kết ngược về commit cha <code>9a21f3c8...</code> và chụp ảnh thư mục tại <code>tree 4b825dc6...</code>. Chỉ cần sửa một ký tự trong commit cha, mã SHA của commit cha đổi, kéo theo mã SHA của mọi commit con phía sau đổi theo. Đây chính là lý do <strong>viết lại lịch sử trên nhánh dùng chung rất nguy hiểm</strong>.</p>
+<p>Mã SHA và dấu thời gian trên máy bạn sẽ khác, nhưng kiểu đối tượng <code>commit</code> cùng các dòng <code>tree</code>, <code>parent</code>, <code>author</code>, <code>committer</code> và nội dung message sẽ giống nhau.</p>
+<p>Đọc output: commit hiện tại (<code>HEAD</code>) liên kết ngược về commit cha <code>578dd314...</code> và chụp ảnh thư mục tại <code>tree 488921aa...</code>. Chỉ cần sửa một ký tự trong commit cha, mã SHA của commit cha đổi, kéo theo mã SHA của mọi commit con phía sau đổi theo. Đây chính là lý do <strong>viết lại lịch sử trên nhánh dùng chung rất nguy hiểm</strong>.</p>
 <h2 id="3-cac-lenh-va-quy-trinh-lam-viec-git-thiet-yeu">3. Các lệnh và quy trình làm việc Git thiết yếu</h2>
 <h3 id="hoan-tac-thay-oi-revert-reset-va-rebase">Hoàn tác thay đổi: <code>revert</code>, <code>reset</code> và <code>rebase</code></h3>
 <p>Đây là nhóm lệnh hay gây tai nạn nhất trong môi trường làm việc nhóm:</p>
@@ -108,15 +114,40 @@ feat: add readiness probe to api deployment
 <li><strong><code>git stash</code> và <code>git stash pop</code></strong>: khi bạn đang sửa dở code (chưa muốn commit) nhưng phải chuyển gấp sang nhánh khác xử lý sự cố, <code>git stash</code> cất tạm các thay đổi chưa commit vào ngăn xếp để Working Directory sạch bóng; xong việc quay lại chạy <code>git stash pop</code> để lấy ra làm tiếp.</li>
 <li><strong><code>git bisect</code></strong>: công cụ tự động chạy <strong>tìm kiếm nhị phân (binary search)</strong> trên lịch sử commit với độ phức tạp <strong><code>O(log N)</code></strong>. Nếu bộ test từng chạy xanh 200 commit trước nhưng hôm nay bị đỏ, thay vì kiểm tra từng commit (mất 200 lần), <code>git bisect</code> chỉ cần tối đa <code>log2(200) ≈ 8</code> bước để tìm chính xác thủ phạm. (Phân biệt với <code>git blame</code> chỉ xem ai sửa dòng code nào gần nhất).</li>
 </ul>
-<pre><code class="language-bash"># Tìm commit gây hỏng test tự động trong 200 commit gần nhất
-$ git bisect start
-$ git bisect bad HEAD              # Commit hiện tại đang lỗi
-$ git bisect good v2.0.0           # Tag cũ chắc chắn chạy đúng
-$ git bisect run pytest tests/     # Git tự checkout và chạy test cho tới khi ra thủ phạm
-a4c91f2e8b... is the first bad commit
-$ git bisect reset                 # Thoát bisect, quay về nhánh cũ
+<pre><code class="language-bash">$ mkdir -p ~/lab/git-bisect &amp;&amp; cd ~/lab/git-bisect
+$ git init -q -b main &amp;&amp; git config user.name &quot;DevOps Learner&quot; &amp;&amp; git config user.email &quot;dev@example.com&quot;
+$ echo &quot;ok&quot; &gt; status.txt &amp;&amp; git add status.txt &amp;&amp; git commit -q -m &quot;c1: ok&quot; &amp;&amp; git tag v2.0.0
+$ echo &quot;ok&quot; &gt;&gt; status.txt &amp;&amp; git add status.txt &amp;&amp; git commit -q -m &quot;c2: still ok&quot;
+$ echo &quot;fail&quot; &gt; status.txt &amp;&amp; git add status.txt &amp;&amp; git commit -q -m &quot;c3: break status&quot;
+$ echo &quot;note&quot; &gt;&gt; README.md &amp;&amp; git add README.md &amp;&amp; git commit -q -m &quot;c4: docs&quot;
+$ echo &quot;more&quot; &gt;&gt; README.md &amp;&amp; git add README.md &amp;&amp; git commit -q -m &quot;c5: more docs&quot;
+$ git bisect start &amp;&amp; git bisect bad HEAD &amp;&amp; git bisect good v2.0.0
+status: waiting for both good and bad commits
+status: waiting for good commit(s), bad commit known
+Bisecting: 1 revision left to test after this (roughly 1 step)
+[219d15a2a6ed17b8bd197649ae67617fa83e952b] c3: break status
+$ git bisect run grep -q ok status.txt
+running 'grep' '-q' 'ok' 'status.txt'
+Bisecting: 0 revisions left to test after this (roughly 0 steps)
+[48db6bc08bb972ebd1eb5d1a7d43f9739b5bc4ab] c2: still ok
+running 'grep' '-q' 'ok' 'status.txt'
+219d15a2a6ed17b8bd197649ae67617fa83e952b is the first bad commit
+commit 219d15a2a6ed17b8bd197649ae67617fa83e952b
+Author: DevOps Learner &lt;dev@example.com&gt;
+Date:   Wed Dec 30 01:30:30 2026 +0000
+
+    c3: break status
+
+ status.txt | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+bisect found first bad commit
+$ git bisect reset
+Previous HEAD position was 48db6bc c2: still ok
+Switched to branch 'main'
+$ cd ~ &amp;&amp; rm -rf ~/lab/git-bisect
 </code></pre>
-<p>Đọc output: Git tự động chia đôi khoảng lịch sử, chạy <code>pytest</code> ở mỗi điểm giữa, và chỉ ra đúng commit đầu tiên <code>a4c91f2e8b</code> làm hỏng test trong vài giây.</p>
+<p>Mã SHA và ngày tháng sẽ khác trên máy bạn, nhưng dòng <code>is the first bad commit</code> phải trỏ đúng vào commit <code>c3: break status</code>.</p>
+<p>Đọc output: Git tự động chia đôi khoảng lịch sử từ <code>v2.0.0</code> đến <code>HEAD</code>, chạy <code>grep -q ok status.txt</code> ở mỗi điểm giữa, và chỉ ra đúng commit đầu tiên <code>219d15a2...</code> (<code>c3: break status</code>) làm hỏng kiểm tra. Trong dự án thật bạn chỉ cần thay <code>grep -q ok status.txt</code> bằng lệnh test như <code>pytest tests/</code>.</p>
 <h3 id="xu-ly-su-co-lo-bi-mat-secret-tren-git">Xử lý sự cố lộ bí mật (Secret) trên Git</h3>
 <p>Nếu một kỹ sư lỡ commit và <strong>push một khóa API production lên Git remote</strong>, hãy nhớ quy tắc bất di bất dịch:</p>
 <ol>
@@ -221,6 +252,7 @@ $ git bisect reset                 # Thoát bisect, quay về nhánh cũ
 <li>Chạy <strong><code>helm rollback api &lt;revision&gt;</code></strong> để quay về bản cũ (Helm sẽ tạo thêm một revision mới với nội dung của bản cũ).</li>
 <li><strong>Tránh</strong> chạy <code>helm uninstall</code> rồi <code>install</code> lại (gây downtime và mất lịch sử), và <strong>tránh</strong> dùng tay <code>kubectl rollout undo</code> trên từng Deployment bên trong chart vì sẽ làm trạng thái cluster lệch khỏi lịch sử release của Helm.</li>
 </ul>
+<p><strong>Chỉ đọc, không cần chạy:</strong> cần cụm Kubernetes, công cụ <code>helm</code> và release <code>api</code> đang chạy trong namespace <code>prod</code>.</p>
 <pre><code class="language-bash">$ helm history api -n prod
 REVISION  UPDATED                   STATUS      CHART      APP VERSION  DESCRIPTION
 1         Mon Dec 14 10:00:00 2026  superseded  api-1.2.0  1.2.0        Install complete
@@ -229,6 +261,7 @@ REVISION  UPDATED                   STATUS      CHART      APP VERSION  DESCRIPT
 $ helm rollback api 1 -n prod
 Rollback was a success! Happy Helming!
 </code></pre>
+<p>Trên máy mới chưa cài Helm hoặc chưa kết nối cluster, lệnh sẽ báo <code>helm: command not found</code> hoặc lỗi không kết nối được cluster.</p>
 <p>Đọc output: <code>helm rollback api 1</code> đưa toàn bộ tài nguyên trong release <code>api</code> về đúng trạng thái ở revision <code>1</code> và ghi nhận thành revision <code>3</code> trong lịch sử.</p>
 <h3 id="gitops-argo-cd-flux-vs-push-based-ci">GitOps (Argo CD, Flux) vs Push-based CI</h3>
 <ul>

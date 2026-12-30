@@ -181,6 +181,8 @@ Tối đa ceil(log2(1,000)) = 10 bước: tìm đúng 1 thủ phạm.
 
 Bản `v2.1.0` chạy ổn, `HEAD` hôm nay (cách 1,000 commit) bị tăng p99 latency. `git bisect` tìm đúng commit lỗi trong tối đa `ceil(log2(1000)) = 10` bước:
 
+**Chỉ đọc, không cần chạy:** cần một repo Git thật có 1,000 commit, tag `v2.1.0` và script `./scripts/bench-check.sh`.
+
 ```bash
 $ git bisect start
 $ git bisect bad HEAD
@@ -201,31 +203,50 @@ $ git bisect good
 $ git bisect reset
 ```
 
+Nếu gõ lệnh này ngoài một repo Git trên máy mới, bạn sẽ thấy `fatal: not a git repository`. Muốn tự chạy thật, xem bài thực hành tạo repo 16 commit ở cuối mục này.
+
 Đọc output: mỗi bước Git cắt một nửa số commit (500 -> 250 -> 125 -> ... -> 1). Có script test tự động (exit 0 = good, 1 = bad), chỉ cần chạy `git bisect run ./scripts/bench-check.sh`.
 
 ### Ví dụ 2: Tìm lỗi đầu tiên trong file log lớn đã sắp xếp theo thời gian
 
 File `app.log` nặng 20 GB (~20 triệu dòng) sắp xếp theo timestamp ISO-8601 ở đầu dòng. Quét `grep` toàn bộ file mất vài phút; lệnh `look` dùng binary search trực tiếp bằng `fseek` chỉ tốn ~25 lần nhảy (`log2(20,000,000)`):
 
+Cần cài: `sudo apt install -y bsdextrautils`.
+
 ```bash
-$ look "2026-12-17T09:30:" /var/log/app/app.log | head -n 3
+$ mkdir -p ~/lab/look-log && cd ~/lab/look-log
+$ cat <<'EOF' > app.log
+2026-12-17T09:29:58Z INFO  worker-11 processed batch=4809 ok=true
+2026-12-17T09:29:59Z WARN  pool active=98 max=100
+2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
+2026-12-17T09:30:01Z ERROR worker-04 db connection refused host=10.2.1.8
+2026-12-17T09:30:01Z ERROR worker-07 db connection refused host=10.2.1.8
+2026-12-17T09:30:02Z INFO  worker-03 retry ok=true
+EOF
+$ look "2026-12-17T09:30:" app.log | head -n 3
 2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
 2026-12-17T09:30:01Z ERROR worker-04 db connection refused host=10.2.1.8
 2026-12-17T09:30:01Z ERROR worker-07 db connection refused host=10.2.1.8
 ```
 
+Output trên máy bạn phải giống hệt 3 dòng bắt đầu bằng `2026-12-17T09:30:`.
+
 Khi cần xem dòng ngay trước mốc lỗi, dùng `grep -n -m 1` (dừng ở dòng khớp đầu tiên) kết hợp `sed -n` có cờ `q` (dừng ngay sau khi in):
 
 ```bash
-$ grep -n -m 1 "2026-12-17T09:30:" /var/log/app/app.log
-14820412:2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
-$ sed -n '14820410,14820414p;14820415q' /var/log/app/app.log
+$ grep -n -m 1 "2026-12-17T09:30:" app.log
+3:2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
+$ LINE=$(grep -n -m 1 "2026-12-17T09:30:" app.log | cut -d: -f1)
+$ sed -n "$((LINE-1)),$((LINE+1))p;$((LINE+2))q" app.log
 2026-12-17T09:29:59Z WARN  pool active=98 max=100
 2026-12-17T09:30:00Z INFO  worker-12 processed batch=4810 ok=true
 2026-12-17T09:30:01Z ERROR worker-04 db connection refused host=10.2.1.8
+$ cd ~ && rm -r ~/lab/look-log
 ```
 
-Đọc output: `look` định vị mốc `09:30:` trong vài mili-giây; `sed` cắt đúng cửa sổ quanh lỗi mà không đọc phần còn lại của file 20 GB.
+Output trên máy bạn phải giống hệt (dòng `3` là mốc `09:30:00Z`).
+
+Đọc output: ở file mẫu 6 dòng, `grep` trả về dòng `3` và `sed` in cửa sổ từ dòng `2` tới `4` rồi thoát ngay bằng `q`. Trên file thật 20 GB, `look` định vị mốc `09:30:` trong vài mili-giây bằng `fseek`, còn `sed ...q` tránh đọc phần còn lại của file.
 
 ### Ví dụ 3: Cô lập 1 trong 64 thay đổi cấu hình
 
@@ -239,6 +260,22 @@ Cụm 200 node sau Load Balancer có tỷ lệ lỗi `0.5%` (`1/200`) do rơi g�
 
 Áp dụng để tìm kích thước batch lớn nhất không OOM, số connection tối đa giữ p99 < 100 ms, hoặc **Path MTU** (kích thước gói IP lớn nhất không bị phân mảnh). Dùng `ping -M do -s <payload>` trên Linux (`-M do` bật Don't Fragment; gói IP = `payload + 28 B` header IP+ICMP):
 
+Trên mạng bình thường (MTU 1500), gói `1472 + 28 = 1500` byte đi qua không bị phân mảnh:
+
+```bash
+$ ping -c 1 -M do -s 1472 1.1.1.1
+PING 1.1.1.1 (1.1.1.1) 1472(1500) bytes of data.
+1480 bytes from 1.1.1.1: icmp_seq=1 ttl=63 time=38.6 ms
+
+--- 1.1.1.1 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 38.619/38.619/38.619/0.000 ms
+```
+
+Giá trị `ttl` và `time` trên máy bạn sẽ khác; nếu mạng đạt MTU 1500 thì phải thấy `1480 bytes from 1.1.1.1` và `0% packet loss`.
+
+**Chỉ đọc, không cần chạy:** `10.20.0.5` là IP nội bộ mẫu đi qua đường hầm có MTU `1420`; máy mới không tới được IP này và trên mạng thường sẽ không hiện `Frag needed`.
+
 ```bash
 $ ping -c 1 -M do -s 1472 10.20.0.5
 From 10.20.0.1 icmp_seq=1 Frag needed and DF set (mtu = 1420)
@@ -250,6 +287,8 @@ From 10.20.0.1 icmp_seq=1 Frag needed and DF set            # Quá lớn -> gi�
 $ ping -c 1 -M do -s 1392 10.20.0.5
 1400 bytes from 10.20.0.5: icmp_seq=1 ttl=62 time=4.08 ms   # OK (1392+28=1420)
 ```
+
+Nếu thay `10.20.0.5` bằng IP công cộng trên mạng chuẩn, gói `1472` byte sẽ đi qua ngay mà không gặp cảnh báo phân mảnh.
 
 Đọc output: `1392 + 28 = 1420` là Path MTU tối đa, tìm ra chỉ sau vài lệnh `ping`.
 
@@ -269,17 +308,39 @@ $ ping -c 1 -M do -s 1392 10.20.0.5
 
 **Thử ở nhà:** Tạo repo Git tạm 16 commit, làm hỏng từ commit 11, chạy `git bisect run`:
 
+Cần cài: `sudo apt install -y git`.
+
 ```bash
-mkdir -p /tmp/bisect-lab && cd /tmp/bisect-lab && git init -q
-for i in $(seq 1 16); do
+$ mkdir -p ~/lab/bisect-lab && cd ~/lab/bisect-lab
+$ git init -q && git config user.name "Learner" && git config user.email "learner@example.com"
+$ for i in $(seq 1 16); do
   [ "$i" -ge 11 ] && echo "broken" > app.txt || echo "ok" > app.txt
-  git add app.txt && git commit -q -m "commit $i"
+  git add app.txt && git commit -q --allow-empty -m "commit $i"
 done
-git bisect start HEAD $(git rev-list --max-parents=0 HEAD)
-git bisect run grep -q "^ok$" app.txt && git bisect reset
+$ git bisect start HEAD $(git rev-list --max-parents=0 HEAD)
+Bisecting: 7 revisions left to test after this (roughly 3 steps)
+[ffd4cddb125a6934f545726d36a8c190a2a63923] commit 8
+$ git bisect run grep -q "^ok$" app.txt
+running 'grep' '-q' '^ok$' 'app.txt'
+Bisecting: 3 revisions left to test after this (roughly 2 steps)
+...
+Bisecting: 0 revisions left to test after this (roughly 0 steps)
+[c2dda725b56cdaa36a9291cadf3514365791f507] commit 11
+running 'grep' '-q' '^ok$' 'app.txt'
+c2dda725b56cdaa36a9291cadf3514365791f507 is the first bad commit
+commit c2dda725b56cdaa36a9291cadf3514365791f507
+Author: Learner <learner@example.com>
+Date:   Wed Dec 30 01:22:27 2026 +0000
+
+    commit 11
+
+ app.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+bisect found first bad commit
+$ git bisect reset && cd ~ && rm -rf ~/lab/bisect-lab
 ```
 
-Kết quả mong đợi: Git tự chạy 4 bước và báo đúng `commit 11` là `first bad commit`.
+Mã hash commit và ngày giờ trên máy bạn sẽ khác; dòng cuối phải tìm đúng `commit 11` là `first bad commit`. Cờ `--allow-empty` giữ đủ 16 commit kể cả khi nội dung `app.txt` không đổi từ commit 2-10 và 12-16.
 
 ---
 

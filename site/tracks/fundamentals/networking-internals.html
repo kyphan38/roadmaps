@@ -77,24 +77,39 @@ Chặng 6 (Router 5 -&gt; Server):   Src MAC = Router5,  Dst MAC = Server  | Src
 </tr>
 </tbody>
 </table></div>
+<p>Cách chuẩn bị máy nằm ở đầu <a href="linux.html">trang Linux</a>.</p>
 <pre><code class="language-bash">$ ip route show
-default via 10.0.1.1 dev eth0 proto dhcp
-10.0.1.0/24 dev eth0 proto kernel scope link src 10.0.1.10
+default via 172.17.0.1 dev eth0
+172.17.0.0/16 dev eth0 proto kernel scope link src 172.17.0.10
 </code></pre>
-<p>Đọc output: khi <code>10.0.1.10</code> gửi gói tới <code>10.0.1.25</code> (khớp <code>10.0.1.0/24</code>, tiền tố <code>/24</code> dài hơn <code>/0</code> của <code>default</code>), switch chuyển thẳng frame theo bảng MAC. Khi gửi tới <code>10.0.2.25</code> (khác subnet), gói rơi vào tuyến <code>default</code> và đi tới router <code>10.0.1.1</code>.</p>
+<p>Trên máy Ubuntu của bạn, tên giao diện mạng thường là <code>enp...</code> (Ethernet) hoặc <code>wlp...</code> (Wi-Fi) và IP gateway là router nhà bạn (như <code>192.168.1.1</code>) thay vì <code>eth0</code> và <code>172.17.0.1</code> trong output mẫu trên. Dù vậy, vẫn luôn có một dòng <code>default via ...</code> và một tuyến mạng con nội bộ.</p>
+<p>Đọc output: khi <code>172.17.0.10</code> gửi gói tới <code>172.17.0.25</code> (khớp <code>172.17.0.0/16</code>, tiền tố <code>/16</code> dài hơn <code>/0</code> của <code>default</code>), switch chuyển thẳng frame theo bảng MAC. Khi gửi tới <code>10.0.2.25</code> (khác subnet), gói rơi vào tuyến <code>default</code> và đi tới router <code>172.17.0.1</code>.</p>
 <h3 id="ip-ttl-hop-limit-va-giai-ma-trong-traceroute">IP TTL (Hop Limit) và giải mã <code>* * *</code> trong <code>traceroute</code></h3>
 <p>Mỗi header gói IPv4 đều có trường <strong><code>TTL</code></strong> (Time To Live, trên IPv6 gọi là <strong><code>Hop Limit</code></strong>, Linux thường khởi tạo là <code>64</code>). Khác hoàn toàn với DNS TTL (tính bằng giây), IP TTL đếm <strong>số chặng router tối đa</strong>. Mỗi router đi qua trừ TTL đi <code>1</code>; nếu TTL chạm <code>0</code>, router hủy gói tin và gửi thông điệp <strong><code>ICMP Time Exceeded</code></strong> về máy nguồn. Cơ chế này ngăn các gói tin bị kẹt trong vòng lặp định tuyến (<strong>routing loop</strong>) chạy vô hạn làm sập mạng.</p>
 <pre><code class="language-bash">$ ping -c 1 1.1.1.1
-64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=11.2 ms
+PING 1.1.1.1 (1.1.1.1) 56(84) bytes of data.
+64 bytes from 1.1.1.1: icmp_seq=1 ttl=63 time=36.4 ms
 
-$ traceroute -n 203.0.113.50
+--- 1.1.1.1 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 36.366/36.366/36.366/0.000 ms
+
+$ sudo traceroute -n -I -m 10 -w 1 -q 1 1.1.1.1
+traceroute to 1.1.1.1 (1.1.1.1), 10 hops max, 60 byte packets
+ 1  172.17.0.1  0.349 ms
+ 2  1.1.1.1  39.926 ms
+</code></pre>
+<p>Giá trị <code>ttl</code>, IP gateway, số chặng router và thời gian <code>ms</code> sẽ khác tùy mạng nhà bạn và ISP. Trên mạng gia đình thật, <code>ping</code> thường trả <code>ttl</code> thấp hơn (như <code>55</code> đến <code>58</code>) và <code>traceroute</code> (cờ <code>-I</code> gửi ICMP thay cho UDP mặc định) đi qua nhiều router trung gian hơn thay vì chỉ <code>2</code> chặng như môi trường lấy mẫu ở trên.</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> <code>203.0.113.50</code> là IP minh họa (TEST-NET-3, không được định tuyến trên internet), nên không có đích thật để chạm tới.</p>
+<pre><code class="language-bash">$ traceroute -n 203.0.113.50
  3  10.20.0.1      4.1 ms   4.0 ms   4.2 ms
  4  * * *
  5  * * *
  6  198.51.100.1  12.5 ms  12.3 ms  12.4 ms
 10  203.0.113.50  18.1 ms  18.0 ms  18.2 ms
 </code></pre>
-<p>Đọc output: trong <code>ping</code>, <code>ttl=57</code> (so với mốc <code>64</code>) cho biết gói trả lời đã đi qua khoảng <code>7</code> chặng router. Trong <code>traceroute</code>, các dấu <code>* * *</code> ở chặng 4 và 5 <strong>không có nghĩa là đứt cáp hay mất gói thật</strong>, vì các chặng 6 đến đích cuối (chặng 10) vẫn phản hồi 18 ms với 0% mất gói. Lý do: việc tạo gói ICMP trả lời chạy trên CPU quản trị (<strong>control plane</strong>) độ ưu tiên thấp, nên nhiều router cốt lõi cố tình bỏ qua hoặc giới hạn trả lời ICMP trong khi vẫn chuyển tiếp lưu lượng thật (<strong>data plane</strong>) hoàn toàn bình thường. Chỉ khi mất gói kéo dài từ một chặng xuyên suốt đến tận đích cuối mới là sự cố đường truyền thật.</p>
+<p>Nếu gõ lệnh này với IP <code>203.0.113.50</code> trên máy bạn, bạn sẽ chỉ thấy toàn dấu <code>*</code> cho đến hết số chặng tối đa.</p>
+<p>Đọc output: trong <code>ping</code> trên mạng thật, nếu thấy <code>ttl=57</code> (so với mốc <code>64</code>) tức gói trả lời đã đi qua khoảng <code>7</code> chặng router. Trong <code>traceroute</code> minh họa ở trên, các dấu <code>* * *</code> ở chặng 4 và 5 <strong>không có nghĩa là đứt cáp hay mất gói thật</strong>, vì các chặng 6 đến đích cuối (chặng 10) vẫn phản hồi 18 ms với 0% mất gói. Lý do: việc tạo gói ICMP trả lời chạy trên CPU quản trị (<strong>control plane</strong>) độ ưu tiên thấp, nên nhiều router cốt lõi cố tình bỏ qua hoặc giới hạn trả lời ICMP trong khi vẫn chuyển tiếp lưu lượng thật (<strong>data plane</strong>) hoàn toàn bình thường. Chỉ khi mất gói kéo dài từ một chặng xuyên suốt đến tận đích cuối mới là sự cố đường truyền thật.</p>
 <h2 id="3-noi-tai-tcp-seqack-4-way-close-rst-5-tuple-va-syn-cookies">3. Nội tại TCP: <code>seq</code>/<code>ack</code>, 4-way Close, <code>RST</code>, 5-Tuple và SYN Cookies</h2>
 <h3 id="dong-byte-tcp-so-seq-va-ack">Dòng byte TCP: Số <code>seq</code> và <code>ack</code></h3>
 <p>TCP xem toàn bộ dữ liệu trên một kết nối là một dòng byte liên tục được đánh số. Số <strong><code>seq</code></strong> (sequence number) là vị trí byte đầu tiên của segment hiện tại. Số <strong><code>ack</code></strong> (acknowledgment number) là xác nhận cộng dồn mang nghĩa: "Tôi đã nhận đủ mọi byte đứng trước số này, hãy gửi tiếp từ byte số này trở đi".</p>
@@ -106,19 +121,55 @@ Server -&gt; Client: Flags [.],  seq 500, ack 1500, length 0
 <h3 id="ong-ket-noi-4-buoc-finack-va-rst-trong-tcpdump">Đóng kết nối 4 bước (<code>FIN</code>/<code>ACK</code>) và <code>RST</code> trong <code>tcpdump</code></h3>
 <p>Trong <code>tcpdump</code>, ký hiệu cờ cần thuộc: <code>[S]</code> là <code>SYN</code>, <code>[S.]</code> là <code>SYN-ACK</code>, <code>[.]</code> là <code>ACK</code>, <code>[P.]</code> là <code>PSH-ACK</code>, <code>[F.]</code> là <code>FIN-ACK</code>, và <code>[R.]</code> là <code>RST-ACK</code>.</p>
 <p>Khác với bắt tay mở kết nối 3 bước, đóng kết nối TCP êm đẹp gồm <strong>4 bước</strong> (<code>FIN</code>, <code>ACK</code>, <code>FIN</code>, <code>ACK</code>) vì TCP là kênh <strong>full-duplex</strong> (hai chiều gửi độc lập nhau):</p>
-<pre><code class="language-bash">$ sudo tcpdump -nn tcp port 8080
-10.0.1.10.52104 &gt; 10.0.1.20.8080: Flags [F.], seq 410, ack 920
-10.0.1.20.8080  &gt; 10.0.1.10.52104: Flags [.],  ack 411
-10.0.1.20.8080  &gt; 10.0.1.10.52104: Flags [F.], seq 920, ack 411
-10.0.1.10.52104 &gt; 10.0.1.20.8080: Flags [.],  ack 921
+<pre><code class="language-bash">$ mkdir -p ~/lab/tcp-close &amp;&amp; cd ~/lab/tcp-close
+$ sudo tcpdump -i lo -nn -l tcp port 8080 &gt; td.log 2&gt;&amp;1 &amp;
+$ TD=$!
+$ sleep 0.5
+$ python3 -c '
+import socket, threading, time
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind((&quot;127.0.0.1&quot;, 8080))
+srv.listen(1)
+def handle():
+    c, _ = srv.accept()
+    c.recv(1024); c.sendall(b&quot;ok&quot;); c.recv(1024)
+    time.sleep(0.1)
+    c.close(); srv.close()
+t = threading.Thread(target=handle); t.start()
+cli = socket.create_connection((&quot;127.0.0.1&quot;, 8080))
+cli.sendall(b&quot;hi&quot;); cli.recv(1024)
+cli.shutdown(socket.SHUT_WR)
+cli.recv(1024); cli.close(); t.join()
+'
+$ sleep 0.5; sudo kill $TD; wait $TD 2&gt;/dev/null
+$ tail -n 8 td.log
+$ cd ~ &amp;&amp; rm -r ~/lab/tcp-close
+...
+01:43:08.159189 IP 127.0.0.1.46456 &gt; 127.0.0.1.8080: Flags [F.], seq 3, ack 3, win 512, options [nop,nop,TS val 604221743 ecr 604221743], length 0
+01:43:08.204883 IP 127.0.0.1.8080 &gt; 127.0.0.1.46456: Flags [.], ack 4, win 512, options [nop,nop,TS val 604221789 ecr 604221743], length 0
+01:43:08.260800 IP 127.0.0.1.8080 &gt; 127.0.0.1.46456: Flags [F.], seq 3, ack 4, win 512, options [nop,nop,TS val 604221844 ecr 604221743], length 0
+01:43:08.260865 IP 127.0.0.1.46456 &gt; 127.0.0.1.8080: Flags [.], ack 4, win 512, options [nop,nop,TS val 604221844 ecr 604221844], length 0
+...
 </code></pre>
-<p>Đọc output: Client gửi <code>[F.]</code> đóng chiều gửi của mình; Server xác nhận <code>ack 411</code> (<code>FIN</code> tốn 1 số sequence) nhưng vẫn ở trạng thái nửa đóng (<strong>half-closed</strong>) cho phép Server gửi nốt dữ liệu còn lại trước khi tự gửi <code>[F.]</code> đóng chiều ngược lại. (Nếu Server cũng xong ngay, bước 2 và 3 có thể gộp thành 1 gói <code>[F.]</code>.)</p>
+<p>Mốc thời gian, cổng nguồn (<code>46456</code>) và giá trị <code>TS val</code> trên máy bạn sẽ khác, nhưng 4 gói đóng kết nối phải lần lượt mang cờ <code>[F.]</code>, <code>[.]</code>, <code>[F.]</code>, <code>[.]</code> và số <code>ack</code> tăng thêm <code>1</code> sau mỗi <code>FIN</code>.</p>
+<p>Đọc output: Client gửi <code>hi</code> (2 byte -&gt; <code>seq</code> từ 1 đến 3) rồi gửi <code>[F.], seq 3</code> để đóng chiều gửi của mình; Server xác nhận <code>ack 4</code> (<code>FIN</code> tốn 1 số sequence) nhưng vẫn ở trạng thái nửa đóng (<strong>half-closed</strong>), chờ <code>0.1s</code> rồi mới tự gửi <code>[F.], seq 3</code> đóng chiều ngược lại; Client trả lời <code>[.], ack 4</code> để hoàn tất. (Nếu Server cũng xong ngay, bước 2 và 3 có thể gộp thành 1 gói <code>[F.]</code>.)</p>
 <p>Còn khi client gửi <code>[S]</code> tới một port và nhận ngay <strong><code>[R.]</code> (<code>RST, ACK</code>)</strong> trong <code>tcpdump</code>:</p>
-<pre><code class="language-bash">$ sudo tcpdump -nn host 10.0.2.20 and port 8443
-10.0.1.10.54112 &gt; 10.0.2.20.8443: Flags [S],  seq 2891021, length 0
-10.0.2.20.8443  &gt; 10.0.1.10.54112: Flags [R.], seq 0, ack 2891022, length 0
+<pre><code class="language-bash">$ mkdir -p ~/lab/tcp-rst &amp;&amp; cd ~/lab/tcp-rst
+$ sudo tcpdump -i lo -nn -l tcp port 8443 &gt; td_rst.log 2&gt;&amp;1 &amp;
+$ TD=$!
+$ sleep 0.5
+$ curl -s --max-time 2 http://127.0.0.1:8443 &gt; /dev/null || true
+$ sleep 0.5; sudo kill $TD; wait $TD 2&gt;/dev/null
+$ cat td_rst.log
+$ cd ~ &amp;&amp; rm -r ~/lab/tcp-rst
+...
+01:43:09.343672 IP 127.0.0.1.45872 &gt; 127.0.0.1.8443: Flags [S], seq 3362174756, win 65495, options [mss 65495,sackOK,TS val 604222927 ecr 0,nop,wscale 7], length 0
+01:43:09.343684 IP 127.0.0.1.8443 &gt; 127.0.0.1.45872: Flags [R.], seq 0, ack 3362174757, win 0, length 0
+...
 </code></pre>
-<p>Đọc output: <code>[R.]</code> phản hồi ngay lập tức (<code>Connection refused</code>) chứng minh đường mạng L2/L3 tới <code>10.0.2.20</code> <strong>hoàn toàn thông suốt</strong>, chỉ là không có tiến trình nào đang lắng nghe trên port <code>8443</code> (hoặc firewall đặt quy tắc chủ động <code>REJECT</code>). Ngược lại, thấy <code>[S]</code> lặp lại nhiều lần mà không có bất kỳ gói trả lời nào là dấu hiệu gói bị âm thầm <code>DROP</code> hoặc đứt tuyến (<code>Connection timed out</code>).</p>
+<p>Mốc thời gian, cổng nguồn (<code>45872</code>) và số <code>seq</code>/<code>ack</code> trên máy bạn sẽ khác (<code>mss 65495</code> là vì chạy qua <code>lo</code>, còn trên Ethernet/Wi-Fi MTU 1500 thường là <code>mss 1460</code>), nhưng hai dòng bắt được phải có cờ <code>[S]</code> rồi <code>[R.]</code>, với <code>ack</code> của <code>[R.]</code> bằng <code>seq</code> của <code>[S]</code> cộng <code>1</code>.</p>
+<p>Đọc output: <code>[R.]</code> phản hồi ngay lập tức (<code>Connection refused</code>) chứng minh đường mạng L2/L3 tới <code>127.0.0.1</code> (hoặc bất kỳ máy đích nào) <strong>hoàn toàn thông suốt</strong>, chỉ là không có tiến trình nào đang lắng nghe trên port <code>8443</code> (hoặc firewall đặt quy tắc chủ động <code>REJECT</code>). Ngược lại, thấy <code>[S]</code> lặp lại nhiều lần mà không có bất kỳ gói trả lời nào là dấu hiệu gói bị âm thầm <code>DROP</code> hoặc đứt tuyến (<code>Connection timed out</code>).</p>
 <h3 id="socket-5-tuple-va-can-kiet-ephemeral-port-eaddrnotavail">Socket 5-Tuple và Cạn kiệt Ephemeral Port (<code>EADDRNOTAVAIL</code>)</h3>
 <p>Tại sao số port TCP chỉ có <code>65,535</code>, nhưng một web server trên duy nhất port <code>443</code> vẫn có thể phục vụ <strong>100,000+ client đồng thời</strong>?</p>
 <p>Kernel Linux định danh mỗi kết nối TCP bằng <strong>bộ 5 giá trị (5-tuple)</strong> lưu trong bảng băm (<code>O(1)</code>):</p>
@@ -133,14 +184,23 @@ Server -&gt; Client: Flags [.],  seq 500, ack 1500, length 0
 <h3 id="syn-flood-va-syn-cookies">SYN Flood và SYN Cookies</h3>
 <p>Khi nhận một gói <code>SYN</code>, kernel Linux đưa kết nối nửa mở (trạng thái <strong><code>SYN_RECV</code></strong>) vào hàng đợi <strong>SYN backlog queue</strong> và gửi trả <code>SYN-ACK</code>. Trong tấn công <strong>SYN flood</strong>, kẻ xấu dùng hàng triệu IP nguồn giả mạo gửi tràn ngập <code>SYN</code> nhưng không bao giờ trả <code>ACK</code> cuối, làm đầy cứng hàng đợi <code>tcp_max_syn_backlog</code> khiến khách hàng thật không thể kết nối.</p>
 <p>Cơ chế bảo vệ chuẩn của Linux là <strong>SYN cookies</strong> (<code>net.ipv4.tcp_syncookies = 1</code>):</p>
-<pre><code class="language-bash">$ ss -tan state syn-recv | wc -l
+<pre><code class="language-bash">$ ss -Htan state syn-recv | wc -l
+0
+$ sysctl net.ipv4.tcp_max_syn_backlog net.ipv4.tcp_syncookies
+net.ipv4.tcp_max_syn_backlog = 512
+net.ipv4.tcp_syncookies = 1
+</code></pre>
+<p>Trên máy Ubuntu rảnh rỗi, số kết nối <code>syn-recv</code> là <code>0</code> (dùng <code>-H</code> để bỏ dòng tiêu đề <code>Recv-Q Send-Q ...</code>, tránh bị <code>wc -l</code> đếm dư thành <code>1</code>). Giá trị <code>tcp_max_syn_backlog</code> tùy vào cấu hình kernel và RAM của máy (output trên là <code>512</code>, server production thường tăng lên <code>4096</code>).</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> không tạo SYN flood thật trên máy cá nhân để tránh làm treo mạng.</p>
+<pre><code class="language-bash">$ ss -Htan state syn-recv | wc -l
 4096
 $ sysctl net.ipv4.tcp_max_syn_backlog net.ipv4.tcp_syncookies
 net.ipv4.tcp_max_syn_backlog = 4096
 net.ipv4.tcp_syncookies = 1
-$ dmesg -T | grep -i syncookies
+$ sudo dmesg -T | grep -i syncookies
 [Wed Dec 16 22:18:10 2026] TCP: request_sock_TCP: Possible SYN flooding on port 443. Sending cookies.
 </code></pre>
+<p>Trên máy Ubuntu bình thường không bị tấn công, <code>ss -Htan state syn-recv | wc -l</code> ra <code>0</code> và <code>sudo dmesg -T | grep -i syncookies</code> không in ra dòng nào.</p>
 <p>Đọc output: khi SYN queue đầy, kernel chuyển bước <code>SYN_RECV</code> thành <strong>stateless</strong> (không cấp phát RAM lưu trạng thái nữa). Nó mã hóa băm thông tin kết nối vào chính số sequence ban đầu (<code>ISN</code>) của gói <code>SYN-ACK</code> gửi ra. IP giả sẽ không nhận được <code>SYN-ACK</code>. Khi khách thật trả về gói <code>ACK</code> mang số <code>ISN + 1</code>, kernel kiểm chứng chữ ký toán học trong <code>O(1)</code> rồi lúc đó mới cấp RAM tạo socket thật. (Kernel chỉ bật SYN cookies khi hàng đợi đầy vì cookie chỉ nhét được một ít tùy chọn TCP cơ bản.)</p>
 <h2 id="4-flow-control-congestion-control-mat-goi-va-bdp">4. Flow Control, Congestion Control, Mất gói và BDP</h2>
 <h3 id="flow-control-rwnd-vs-congestion-control-cwnd">Flow Control (<code>rwnd</code>) vs Congestion Control (<code>cwnd</code>)</h3>
@@ -152,11 +212,13 @@ $ dmesg -T | grep -i syncookies
 <p>Tại mọi thời điểm, tổng lượng dữ liệu đang bay trên mạng chưa nhận ACK (<strong>in-flight data</strong>) luôn bị chặn bởi giá trị nhỏ hơn:</p>
 <pre><code class="language-text">in_flight &lt;= min(cwnd, rwnd)
 </code></pre>
-<pre><code class="language-bash">$ ss -tin dst 10.0.1.20
-ESTAB 0 0 10.0.1.10:53120 10.0.1.20:443
-      cubic wscale:7,7 rtt:12.4/1.2 cwnd:24 ssthresh:18 rcv_space:65536
+<pre><code class="language-bash">$ (exec 3&lt;&gt;/dev/tcp/1.1.1.1/443; ss -tin dst 1.1.1.1; exec 3&lt;&amp;-)
+State Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
+ESTAB 0      0        172.17.0.10:52408      1.1.1.1:443
+     cubic wscale:7,7 rto:239 rtt:38.711/19.355 mss:32704 pmtu:65535 rcvmss:536 advmss:65483 cwnd:10 ...
 </code></pre>
-<p>Đọc output: <code>ss -tin</code> (<code>-i</code> in thông số nội bộ TCP) cho thấy kết nối đang dùng thuật toán tắc nghẽn <code>cubic</code>, bật window scaling (<code>wscale:7,7</code>), <code>rtt = 12.4 ms</code>, <code>cwnd = 24</code> gói MSS và ngưỡng <code>ssthresh = 18</code>.</p>
+<p>IP cục bộ, cổng nguồn (<code>52408</code>), <code>rtt</code>, <code>rto</code> và <code>mss</code> sẽ khác tùy mạng nhà bạn. Trên máy Ubuntu nối Ethernet hoặc Wi-Fi (MTU 1500), <code>mss</code> thường là <code>1460</code> thay vì <code>32704</code> như trong output mẫu trên. Thuật toán <code>cubic</code> và <code>cwnd:10</code> khi mới mở kết nối thường giống nhau.</p>
+<p>Đọc output: <code>ss -tin</code> (<code>-i</code> in thông số nội bộ TCP) cho thấy kết nối đang dùng thuật toán tắc nghẽn <code>cubic</code>, bật window scaling (<code>wscale:7,7</code>), <code>rtt = 38.7 ms</code>, và <code>cwnd = 10</code> gói MSS (ngưỡng <code>ssthresh</code> sẽ xuất hiện sau khi kết nối từng gặp mất gói hoặc tắc nghẽn).</p>
 <h3 id="slow-start-fast-retransmit-vs-rto-va-cu-sup-o-duoi-1-packet-loss">Slow Start, Fast Retransmit vs RTO và Cú sụp đổ dưới 1% Packet Loss</h3>
 <p>Khi một kết nối TCP mới mở, máy gửi chưa biết mạng rộng bao nhiêu nên bắt đầu bằng giai đoạn <strong>Slow Start</strong>: khởi điểm với <code>cwnd</code> nhỏ (thường <strong><code>10 MSS</code></strong> ~14.6 KB trên Linux hiện đại), rồi cứ mỗi vòng <strong>RTT</strong> nhận đủ ACK lại <strong>nhân đôi</strong> <code>cwnd</code> theo hàm mũ <code>O(2^k)</code> (10 -&gt; 20 -&gt; 40 -&gt; 80 gói) cho tới khi chạm ngưỡng <strong><code>ssthresh</code></strong> (sau đó tăng tuyến tính khoảng 1 MSS mỗi RTT trong giai đoạn Congestion Avoidance) hoặc gặp mất gói.</p>
 <p>TCP phát hiện gói bị mất theo hai cách với chênh lệch tốc độ rất lớn:</p>
@@ -165,7 +227,7 @@ ESTAB 0 0 10.0.1.10:53120 10.0.1.20:443
 <li><strong>RTO (Retransmission Timeout, chậm)</strong>: nếu gói cuối rơi hoặc mất sạch gói sau nên không có 3 dup ACK, máy gửi phải đợi đồng hồ RTO (tối thiểu ~200 ms và tăng gấp đôi theo exponential backoff mỗi lần thất bại).</li>
 </ul>
 <p>Điều đáng kinh ngạc với các thuật toán kiểm soát tắc nghẽn dựa trên mất gói (<strong>loss-based</strong>) như Reno hay CUBIC là <strong>chỉ 1% packet loss trên đường truyền RTT cao có thể làm tốc độ sụt giảm tới 99%</strong>, không phải 1%:</p>
-<pre><code class="language-python">$ python3 -c '
+<pre><code class="language-bash">$ python3 -c '
 # Công thức xấp xỉ cho TCP loss-based: BW &lt;= (MSS / RTT) * (1 / sqrt(p))
 mss_bits = 1460 * 8
 rtt_sec = 0.080    # 80 ms RTT
@@ -186,7 +248,7 @@ print(f&quot;Đường 10 Gbps nhưng 1 luồng TCP tụt còn khoảng: {mbps:.
 <pre><code class="language-text">BDP = Bandwidth x RTT
 </code></pre>
 <p>Nếu TCP receive window bị kẹt ở mức nhỏ (ví dụ <strong>64 KiB</strong>, giới hạn 16-bit gốc khi tắt TCP Window Scaling) trên một đường truyền 1 Gbps có RTT 100 ms:</p>
-<pre><code class="language-python">$ python3 -c '
+<pre><code class="language-bash">$ python3 -c '
 bdp_mb = (1e9 / 8) * 0.100 / 1e6         # 1 Gbps x 0.1s = 12.5 MB
 max_mbps = (65536 * 8) / 0.100 / 1e6     # Tối đa 64 KiB mỗi 0.1s
 print(f&quot;BDP = {bdp_mb:.1f} MB | Throughput tối đa với window 64 KiB = {max_mbps:.2f} Mbps&quot;)
@@ -202,13 +264,29 @@ BDP = 12.5 MB | Throughput tối đa với window 64 KiB = 5.24 Mbps
                                +-- 3. Hỏi Authoritative NS -&gt; trả A record + TTL
 </code></pre>
 <p>Bạn xem trực tiếp toàn bộ chuỗi này bằng <code>dig +trace</code>:</p>
-<pre><code class="language-bash">$ dig +trace api.example.com
-.                        518400  IN  NS  a.root-servers.net.
-com.                     172800  IN  NS  a.gtld-servers.net.
-example.com.             172800  IN  NS  ns1.example.net.
-api.example.com.            300  IN  A   203.0.113.42
+<pre><code class="language-bash">$ dig +trace example.com
+; &lt;&lt;&gt;&gt; DiG 9.18.39-0ubuntu0.24.04.9-Ubuntu &lt;&lt;&gt;&gt; +trace example.com
+;; global options: +cmd
+.           4502    IN  NS  a.root-servers.net.
+...
+;; Received 420 bytes from 192.168.65.7#53(192.168.65.7) in 3 ms
+
+com.            172800  IN  NS  h.gtld-servers.net.
+...
+;; Received 1199 bytes from 192.36.148.17#53(i.root-servers.net) in 175 ms
+
+example.com.        172800  IN  NS  hera.ns.cloudflare.com.
+example.com.        172800  IN  NS  elliott.ns.cloudflare.com.
+...
+;; Received 506 bytes from 192.41.162.30#53(l.gtld-servers.net) in 187 ms
+
+example.com.        300 IN  A   104.20.23.154
+example.com.        300 IN  A   172.66.147.243
+...
+;; Received 179 bytes from 172.64.32.162#53(hera.ns.cloudflare.com) in 36 ms
 </code></pre>
-<p>Đọc output: sau khi nhận <code>203.0.113.42</code> với <code>TTL = 300</code>, recursive resolver lưu kết quả vào cache và trả lời các truy vấn sau trong <code>O(1)</code> mà không hỏi lại authoritative NS cho tới khi hết 300 giây.</p>
+<p>Danh sách server trung gian, IP resolver cục bộ (trên Ubuntu thường là <code>127.0.0.53</code> của <code>systemd-resolved</code> hoặc IP router nhà bạn), độ trễ (<code>ms</code>) và giá trị TTL đếm ngược sẽ khác trên máy bạn, nhưng chuỗi phải đi đủ 4 bước: <code>.</code> -&gt; <code>com.</code> -&gt; <code>example.com.</code> -&gt; bản ghi <code>A</code> của <code>example.com.</code>.</p>
+<p>Đọc output: sau khi nhận <code>104.20.23.154</code> / <code>172.66.147.243</code> với <code>TTL = 300</code>, recursive resolver lưu kết quả vào cache và trả lời các truy vấn sau trong <code>O(1)</code> mà không hỏi lại authoritative NS cho tới khi hết 300 giây.</p>
 <h3 id="bay-van-hanh-khi-ha-ttl-qua-tre-truoc-luc-oi-ip">Bẫy vận hành khi hạ TTL quá trễ trước lúc đổi IP</h3>
 <p>DNS hoạt động theo cơ chế <strong>kéo (pull &amp; cache)</strong>, hoàn toàn không có lệnh đẩy để xóa cache trên các recursive resolver toàn cầu. Nếu một bản ghi <code>A</code> đang có <code>TTL = 3600</code> (1 giờ) và bạn chỉ hạ TTL xuống <code>60</code> giây <strong>10 phút trước khi đổi IP</strong>:</p>
 <pre><code class="language-text">10:00  Resolver A hỏi và cache: api.example.com -&gt; 198.51.100.10 (hợp lệ tới 11:00)
@@ -304,21 +382,29 @@ Có connection pool (tái sử dụng kết nối đã mở):
 </ol>
 <p>Bạn đo trực tiếp từng mốc thời gian này bằng <code>curl -w</code>:</p>
 <pre><code class="language-bash">$ curl -w 'dns:%{time_namelookup}s tcp:%{time_connect}s tls:%{time_appconnect}s total:%{time_total}s\n' \
-  -o /dev/null -s https://example.com
-dns:0.014s tcp:0.038s tls:0.068s total:0.105s
+  -o /dev/null -s https://www.example.com
+dns:0.015100s tcp:0.051851s tls:0.097044s total:0.137515s
 </code></pre>
-<p>Đọc output: thời gian cộng dồn tăng dần theo đúng thứ tự 4 pha mạng: DNS xong lúc <code>14 ms</code>, TCP handshake xong lúc <code>38 ms</code> (+24 ms), TLS xong lúc <code>68 ms</code> (+30 ms), và nhận xong toàn bộ HTTP response lúc <code>105 ms</code>.</p>
+<p>Số giây trên máy bạn sẽ khác tùy mạng nhà bạn, nhưng luôn tăng dần theo thứ tự <code>dns &lt; tcp &lt; tls &lt; total</code>.</p>
+<p>Đọc output: thời gian cộng dồn tăng dần theo đúng thứ tự 4 pha mạng: DNS xong lúc <code>~15 ms</code>, TCP handshake xong lúc <code>~52 ms</code>, TLS xong lúc <code>~97 ms</code>, và nhận xong toàn bộ HTTP response lúc <code>~138 ms</code>.</p>
 <h2 id="8-nat-nf_conntrack-bgp-anycast-va-l4-dsr-vs-l7">8. NAT, <code>nf_conntrack</code>, BGP, Anycast và L4 (DSR) vs L7</h2>
 <h3 id="nat-va-bang-nf_conntrack-trong-linux-kernel">NAT và Bảng <code>nf_conntrack</code> trong Linux Kernel</h3>
 <p>Để <strong>NAT</strong> (dịch IP/port giữa mạng nội bộ và internet) hoặc stateful firewall biết gói tin trả về thuộc về máy nội bộ nào, hệ thống Netfilter trong kernel Linux duy trì một bảng theo dõi kết nối trong RAM gọi là <strong>conntrack table</strong> (<code>nf_conntrack</code>). Mỗi luồng TCP/UDP đi qua chiếm 1 mục (khoảng ~300 byte RAM).</p>
 <p>Khi lưu lượng tăng đột biến làm số mục chạm trần <strong><code>nf_conntrack_max</code></strong>, kernel lập tức vứt bỏ các gói mở kết nối mới và ghi log vào <code>dmesg</code>:</p>
 <pre><code class="language-bash">$ sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+net.netfilter.nf_conntrack_count = 8
+net.netfilter.nf_conntrack_max = 262144
+</code></pre>
+<p>Hai con số trên máy bạn sẽ khác tùy số kết nối đang mở và cấu hình kernel/RAM (nếu máy Ubuntu chưa nạp module <code>nf_conntrack</code>, <code>sysctl</code> có thể báo không tìm thấy khóa).</p>
+<p><strong>Chỉ đọc, không cần chạy:</strong> không nên làm tràn bảng <code>nf_conntrack</code> trên máy làm việc hằng ngày.</p>
+<pre><code class="language-bash">$ sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
 net.netfilter.nf_conntrack_count = 65536
 net.netfilter.nf_conntrack_max = 65536
 
-$ dmesg -T | tail -n 1
+$ sudo dmesg -T | tail -n 1
 [Wed Dec 16 22:15:02 2026] nf_conntrack: table full, dropping packet
 </code></pre>
+<p>Trên máy Ubuntu bình thường, <code>nf_conntrack_count</code> rất nhỏ so với <code>nf_conntrack_max</code>, còn <code>sudo dmesg -T | tail -n 1</code> chỉ in dòng log kernel gần nhất không liên quan tới <code>nf_conntrack</code>.</p>
 <p>Đọc output: thấy thông báo <code>nf_conntrack: table full, dropping packet</code> nghĩa là bảng theo dõi trạng thái Netfilter trong RAM kernel đã đầy cứng (không liên quan tới dung lượng đĩa <code>/var/log</code> hay bảng route). Cách xử lý là tăng <code>net.netfilter.nf_conntrack_max</code> (và tăng kích thước bảng băm <code>hashsize</code> tương ứng), đồng thời rà soát timeout của các phiên cũ.</p>
 <h3 id="bgp-va-anycast-routing">BGP và Anycast Routing</h3>
 <p>Internet là tập hợp hàng chục nghìn mạng độc lập (ISP, nhà cung cấp cloud, tổ chức lớn), mỗi mạng là một <strong>Autonomous System (AS)</strong> có một mã số duy nhất (<strong>ASN</strong>). <strong>BGP</strong> (Border Gateway Protocol, chạy trên <strong>TCP port 179</strong>) là giao thức định tuyến kiểu <strong>path-vector</strong> để các AS trao đổi thông tin về các dải IP (<strong>IP prefixes</strong>) mà chúng có thể đi tới.</p>
@@ -405,13 +491,13 @@ Chiều về (lớn, ~50 MB):  Backend ----------------------------------&gt; Cl
 <h3 id="1-reverse-proxy-bao-cannot-assign-requested-address-eaddrnotavail-duoi-tai-cao">1. Reverse proxy báo <code>Cannot assign requested address</code> (<code>EADDRNOTAVAIL</code>) dưới tải cao</h3>
 <ul>
 <li><strong>Triệu chứng</strong>: sau 10 đến 20 giây tải cao, các lời gọi từ proxy sang cùng một backend bắt đầu báo <code>EADDRNOTAVAIL</code>.</li>
-<li><strong>Lệnh kiểm tra</strong>: <code>ss -tan state time-wait | wc -l</code> và <code>cat /proc/sys/net/ipv4/ip_local_port_range</code>.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>ss -Htan state time-wait | wc -l</code> và <code>cat /proc/sys/net/ipv4/ip_local_port_range</code>.</li>
 <li><strong>Ý nghĩa</strong>: proxy không dùng keep-alive/connection pool nên hơn 28,000 cổng tạm tới cùng 1 <code>(dst_ip, dst_port)</code> bị kẹt hết trong <code>TIME_WAIT</code>. Bật <code>keepalive</code> cho upstream (ví dụ trong Nginx hoặc HTTP client) là cách sửa tận gốc.</li>
 </ul>
 <h3 id="2-nat-gateway-hoac-node-kubernetes-ot-ngot-drop-ket-noi-moi-khi-traffic-tang-vot">2. NAT Gateway hoặc node Kubernetes đột ngột drop kết nối mới khi traffic tăng vọt</h3>
 <ul>
 <li><strong>Triệu chứng</strong>: khách hàng gặp timeout ngẫu nhiên lúc cao điểm dù CPU và băng thông mạng vẫn thấp.</li>
-<li><strong>Lệnh kiểm tra</strong>: <code>dmesg -T | grep conntrack</code> và <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code>.</li>
+<li><strong>Lệnh kiểm tra</strong>: <code>sudo dmesg -T | grep conntrack</code> và <code>sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max</code>.</li>
 <li><strong>Ý nghĩa</strong>: <code>nf_conntrack_count</code> chạm trần <code>nf_conntrack_max</code> kèm thông báo <code>nf_conntrack: table full, dropping packet</code>. Cần tăng <code>nf_conntrack_max</code> (và <code>hashsize</code>) tương xứng với lượng RAM khả dụng.</li>
 </ul>
 <h3 id="3-uong-truyen-1-gbps-lien-vung-nhung-truyen-file-chi-at-5-mbps">3. Đường truyền 1 Gbps liên vùng nhưng truyền file chỉ đạt ~5 Mbps</h3>

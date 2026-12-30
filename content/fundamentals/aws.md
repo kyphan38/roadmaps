@@ -61,6 +61,8 @@ Nguyên tắc bảo mật cốt lõi của AWS là **ưu tiên IAM Role với th
   - **Task Execution Role**: cấp quyền cho **hạ tầng ECS agent** (kéo image từ ECR, đẩy log lên CloudWatch Logs, lấy secret lúc khởi chạy container).
   - **Task Role**: cấp quyền cho **chính mã nguồn ứng dụng** đang chạy bên trong container (ví dụ app gọi S3, SQS, DynamoDB).
 
+**Chỉ đọc, không cần chạy:** cần cài AWS CLI, có tài khoản AWS và IAM role `DeployFromAccountA` ở account `222222222222` đã cấp quyền assume. Trên máy mới sẽ báo không tìm thấy lệnh `aws` (hoặc lỗi thiếu credentials nếu đã cài CLI).
+
 ```bash
 $ aws sts assume-role \
     --role-arn arn:aws:iam::222222222222:role/DeployFromAccountA \
@@ -113,6 +115,8 @@ AWS cung cấp hai lớp tường lửa mạng độc lập với cơ chế ho�
 
 - **VPC Peering** nối trực tiếp hai VPC với nhau nhưng **không có tính bắc cầu (non-transitive)**: nếu A nối B và B nối C, A vẫn không thể nói chuyện với C. Khi bạn có 25 VPC cần nối mạng toàn phần (full mesh), số liên kết Peering là `25 * 24 / 2 = 300` đường, cực kỳ khó quản lý.
 - **AWS Transit Gateway** đóng vai trò bộ định tuyến trung tâm (hub-and-spoke): mọi VPC, kết nối VPN và Direct Connect từ on-premises chỉ cần nối một đường về Transit Gateway, hỗ trợ định tuyến bắc cầu gọn gàng qua nhiều Region.
+
+**Chỉ đọc, không cần chạy:** cần cài AWS CLI, có tài khoản AWS và route table ID `rtb-0a1b2c3d` thật trong VPC của bạn. Trên máy mới sẽ báo không tìm thấy lệnh `aws` (hoặc lỗi credentials/ID không tồn tại).
 
 ```bash
 $ aws ec2 describe-route-tables --route-table-ids rtb-0a1b2c3d \
@@ -233,6 +237,8 @@ Lưu ý rất quan trọng về **CloudWatch Metrics cho EC2**: mặc định AW
 - **Secrets Manager vs SSM Parameter Store**:
   - Chọn **AWS Secrets Manager** khi cần **tự động xoay vòng mật khẩu (automatic rotation)** tích hợp sẵn (ví dụ RDS, Redshift, Lambda) và chia sẻ bí mật **cross-account** (tính phí theo mỗi secret/tháng).
   - Chọn **SSM Parameter Store (Standard tier)** khi lưu các cấu hình ứng dụng không nhạy cảm (feature flag, URL) hoặc bí mật đơn giản mã hóa KMS (`SecureString`) mà muốn **miễn phí** chi phí lưu trữ từng tham số.
+
+**Chỉ đọc, không cần chạy:** cần cài AWS CLI kèm Session Manager plugin, có tài khoản AWS và một EC2 instance `i-0a1b2c3d4e5f67890` đang chạy SSM Agent. Trên máy mới sẽ báo không tìm thấy lệnh `aws` (hoặc lỗi credentials/instance không tồn tại).
 
 ```bash
 # Mở shell vào EC2 trong private subnet mà không cần SSH hay IP public

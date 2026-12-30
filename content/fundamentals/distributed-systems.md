@@ -148,6 +148,8 @@ Nếu cụm 5 node có **2 node chết**, vẫn còn 3 node sống (`3 >= Quorum
 
 Đọc trạng thái thực tế của một cụm `etcd` 3 node:
 
+**Chỉ đọc, không cần chạy:** cần cài `etcdctl` và kết nối tới một cụm `etcd` 3 node đang chạy (kèm cấu hình endpoint và chứng chỉ TLS). Trên máy mới sẽ báo không tìm thấy lệnh `etcdctl` (hoặc lỗi không kết nối được cụm nếu đã cài CLI).
+
 ```bash
 etcdctl endpoint status --cluster -w table
 ```
