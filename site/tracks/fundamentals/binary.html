@@ -105,7 +105,7 @@ Y2K38 limit: 2038-01-19 03:14:07+00:00
 <p>Đọc output: cùng một byte <code>0xFF</code> cho ra <code>255</code> hay <code>-1</code> tùy cách đọc; <code>int32</code> chạm <code>2.147.483.647</code> rồi <code>+ 1</code> lập tức nhảy sang <code>-2.147.483.648</code>, và mốc giây đó rơi đúng vào ngày <code>19/01/2038</code>.</p>
 <h2 id="4-phep-toan-bitwise-bitmask-cidr-va-chmod">4. Phép toán Bitwise, Bitmask, CIDR và <code>chmod</code></h2>
 <h3 id="bon-thao-tac-bitmask-co-ban-va-phep-dich-bit-bit-shift">Bốn thao tác Bitmask cơ bản và phép dịch bit (Bit Shift)</h3>
-<p>Code hệ thống (Linux kernel, cờ mở file <code>O_RDONLY</code>, cờ gói TCP <code>SYN/ACK/FIN</code>) đóng gói nhiều cờ bật/tắt vào một số nguyên duy nhất gọi là <strong>bitfield</strong>, rồi dùng <strong>bitmask (mặt nạ bit)</strong> để thao tác từng bit trong đúng 1 chu kỳ CPU (<strong>O(1)</strong>):</p>
+<p>Code hệ thống (Linux kernel, cờ mở file <code>O_CREAT</code>, cờ gói TCP <code>SYN/ACK/FIN</code>) đóng gói nhiều cờ bật/tắt vào một số nguyên duy nhất gọi là <strong>bitfield</strong>, rồi dùng <strong>bitmask (mặt nạ bit)</strong> để thao tác từng bit trong đúng 1 chu kỳ CPU (<strong>O(1)</strong>):</p>
 <div class="fx-table"><table>
 <thead>
 <tr>

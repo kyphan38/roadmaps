@@ -124,7 +124,7 @@ Y2K38 limit: 2038-01-19 03:14:07+00:00
 
 ### Bốn thao tác Bitmask cơ bản và phép dịch bit (Bit Shift)
 
-Code hệ thống (Linux kernel, cờ mở file `O_RDONLY`, cờ gói TCP `SYN/ACK/FIN`) đóng gói nhiều cờ bật/tắt vào một số nguyên duy nhất gọi là **bitfield**, rồi dùng **bitmask (mặt nạ bit)** để thao tác từng bit trong đúng 1 chu kỳ CPU (**O(1)**):
+Code hệ thống (Linux kernel, cờ mở file `O_CREAT`, cờ gói TCP `SYN/ACK/FIN`) đóng gói nhiều cờ bật/tắt vào một số nguyên duy nhất gọi là **bitfield**, rồi dùng **bitmask (mặt nạ bit)** để thao tác từng bit trong đúng 1 chu kỳ CPU (**O(1)**):
 
 | Mục đích | Biểu thức | Quy tắc bit | Ví dụ (`flags = 0b1001`, `MASK = 0b0100`) |
 | :--- | :--- | :--- | :--- |
