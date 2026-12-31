@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DevOps Mindset | Fundamentals</title>
+  <link rel="stylesheet" href="../../_shared/editorial.css" />
+  <link rel="stylesheet" href="fundamentals.css" />
+  <script src="../../_shared/shell.js" data-hub="../../index.html" data-crumb="Fundamentals / DevOps Mindset" defer></script>
+</head>
+<body>
+  <div class="ed-container">
+    <div class="ed-kicker"><a href="index.html">Fundamentals</a> / Bắt đầu ở đây</div>
+    <h1 class="ed-h1">DevOps Mindset</h1>
+    <p class="ed-lead">10 câu hỏi về cách nghĩ DevOps trong phỏng vấn, kèm khung trả lời 5 bước, câu trả lời mẫu tiếng Anh dễ nói và câu hỏi đào sâu.</p>
+    <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-mindset-la-gi-va-nguoi-ta-kiem-tra-the-nao">1. Mindset là gì, và người ta kiểm tra thế nào?</a></li><li><a href="#2-khung-5-buoc-dung-cho-moi-cau">2. Khung 5 bước dùng cho mọi câu</a></li><li><a href="#3-10-cau-hoi">3. 10 câu hỏi</a></li><li><a href="#4-khi-bi-hoi-why-lien-tuc">4. Khi bị hỏi &quot;why?&quot; liên tục</a></li><li><a href="#5-loi-hay-gap">5. Lỗi hay gặp</a></li><li><a href="#6-tu-kiem-tra">6. Tự kiểm tra</a></li><li><a href="#7-oc-them">7. Đọc thêm</a></li></ol></details>
+    <article class="fx-article">
+<h2 id="1-mindset-la-gi-va-nguoi-ta-kiem-tra-the-nao">1. Mindset là gì, và người ta kiểm tra thế nào?</h2>
+<p>Câu hỏi về tool kiểm tra bạn <strong>biết gì</strong>. Câu hỏi về mindset kiểm tra bạn <strong>nghĩ thế nào</strong> khi không có đáp án sẵn.</p>
+<p>Cùng một câu hỏi, hai cách trả lời: <em>"How would you improve our deployment?"</em></p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th>Trả lời yếu</th>
+<th>Trả lời có mindset</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"I would use Argo CD and Kubernetes."</td>
+<td>"First, I would ask what hurts today. Is it slow, or does it fail often?"</td>
+</tr>
+<tr>
+<td>Bắt đầu bằng tên tool</td>
+<td>Bắt đầu bằng vấn đề</td>
+</tr>
+<tr>
+<td>Không nói đánh đổi</td>
+<td>Nói được cái giá phải trả</td>
+</tr>
+<tr>
+<td>"It will be better."</td>
+<td>"Now it takes 45 minutes. I want 10. I will measure it after the change."</td>
+</tr>
+</tbody>
+</table></div>
+<p>Người phỏng vấn thường mở đầu bằng câu đơn giản, rồi hỏi "why?" nhiều lần. Học thuộc thì chỉ qua được câu đầu. Hiểu lý do thì đi tiếp được.</p>
+<h2 id="2-khung-5-buoc-dung-cho-moi-cau">2. Khung 5 bước dùng cho mọi câu</h2>
+<pre><code>Vấn đề -&gt; Cách làm và lý do -&gt; Đo -&gt; Người khác dùng được không? -&gt; Còn thiếu gì?
+</code></pre>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th>Bước</th>
+<th>Tự hỏi</th>
+<th>Câu mở đầu tiếng Anh</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Vấn đề</td>
+<td>Ai đang bị chậm, bị rủi ro, hay phải làm tay?</td>
+<td>"The problem was that..."</td>
+</tr>
+<tr>
+<td>2. Cách làm và lý do</td>
+<td>Vì sao chọn cách này? Bỏ cách nào? Đánh đổi gì?</td>
+<td>"I chose... because... The trade-off is..."</td>
+</tr>
+<tr>
+<td>3. Đo</td>
+<td>Trước và sau khác nhau bao nhiêu?</td>
+<td>"Before, it took... Now it takes..."</td>
+</tr>
+<tr>
+<td>4. Người khác</td>
+<td>Người khác tự làm được không, hay phải chờ mình?</td>
+<td>"Now other people can run it themselves."</td>
+</tr>
+<tr>
+<td>5. Còn thiếu</td>
+<td>Bước tiếp theo là gì?</td>
+<td>"It is not perfect yet. The next step is..."</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="vi-du-ap-khung-vao-mot-viec-nho">Ví dụ: áp khung vào một việc nhỏ</h3>
+<p>Tình huống chung: trước mỗi lần release, một kỹ sư kiểm tra tay 20 server, mất 40 phút.</p>
+<ol>
+<li><strong>Vấn đề:</strong> chậm, dễ sót, và cả team phải chờ một người.</li>
+<li><strong>Cách làm:</strong> viết một job chạy các bước kiểm tra. Chọn job trong CI có sẵn thay vì dựng tool mới, vì ít thứ phải bảo trì hơn. Đánh đổi: script cũng cần được cập nhật khi hệ thống đổi.</li>
+<li><strong>Đo:</strong> từ 40 phút còn 5 phút.</li>
+<li><strong>Người khác:</strong> developer tự bấm chạy, không cần nhắn ai.</li>
+<li><strong>Còn thiếu:</strong> job vẫn bấm tay. Bước sau là cho nó chạy tự động trước mỗi release.</li>
+</ol>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The problem was that one engineer checked 20 servers by hand before each release. It took 40 minutes and people had to wait. I put the checks in a CI job, because we already had CI and I did not want to run a new tool. The trade-off is that we must keep the script up to date. Now it takes 5 minutes and developers can run it themselves. The next step is to run it automatically before every release.</p>
+</blockquote>
+<p>Đây là ví dụ để luyện khung. Khi phỏng vấn, thay bằng <strong>chuyện thật và số thật của bạn</strong>.</p>
+<h2 id="3-10-cau-hoi">3. 10 câu hỏi</h2>
+<p>Cách luyện: đọc câu hỏi, tự nói 60 giây, rồi mới xem câu mẫu. Chỗ <code>[...]</code> là chỗ điền ví dụ thật của bạn.</p>
+<h3 id="1-what-does-devops-mean-to-you">1. What does DevOps mean to you?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn coi DevOps là tool, là chức danh, hay là cách làm việc chung.</p>
+<p><strong>Ý chính:</strong> dev và ops cùng chịu trách nhiệm đưa thay đổi lên production <strong>nhanh và an toàn</strong>. Tool chỉ giúp việc đó dễ hơn.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> For me, DevOps is a way of working, not a tool or a job title. Developers and operations share one goal: to deliver changes fast and safely. Tools like CI/CD help, but the important part is shared responsibility and quick feedback. For example, [a time you helped another team do something without waiting for you].</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"Can a team have CI/CD but no DevOps?"</em> Có. Nếu dev ném code qua cho ops rồi thôi, pipeline chỉ làm việc đó nhanh hơn.</p>
+<h3 id="2-how-is-sre-different-from-devops">2. How is SRE different from DevOps?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn có hiểu vai trò mình đang ứng tuyển không.</p>
+<p><strong>Ý chính:</strong> DevOps là nguyên tắc. SRE là một cách làm cụ thể, có số đo: SLO, error budget, giới hạn toil (việc tay lặp lại), postmortem.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> DevOps gives the principles, and SRE is one practical way to do them. SRE uses clear numbers. For example, a service has an SLO of 99.9%. If we use all of the error budget, we slow down new releases and fix reliability first. So the decision comes from data, not from opinions.</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"Why not 100%?"</em> Mỗi số 9 thêm vào tốn nhiều tiền và làm chậm việc ra tính năng, còn người dùng thường không nhận ra khác biệt. Xem <a href="sre-practice.html">SRE in Practice</a>.</p>
+<h3 id="3-what-makes-a-good-release">3. What makes a good release?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn nghĩ tới rủi ro, hay chỉ nghĩ tới việc deploy xong.</p>
+<p><strong>Ý chính:</strong> nhỏ, lặp lại được, kiểm tra được, quay lại được. Không cần "anh hùng" thức đêm.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> A good release is small, repeatable and easy to roll back. We know before the release what "healthy" means, and we check it after. It should be boring. If a release needs one special person, that is a risk. In my experience, [your release process and one real number].</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"Why small?"</em> Thay đổi ít thì khi lỗi tìm nguyên nhân nhanh, và rollback ảnh hưởng ít hơn.</p>
+<h3 id="4-how-do-you-decide-what-to-automate">4. How do you decide what to automate?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn tự động hóa vì có lý do, hay vì thích.</p>
+<p><strong>Ý chính:</strong> nhìn 3 thứ: làm thường xuyên không, làm tay có dễ sai không, có làm người khác phải chờ không.</p>
+<p><strong>Tính nhanh:</strong> một việc 20 phút, 3 lần mỗi tuần là 1 giờ mỗi tuần, khoảng 52 giờ mỗi năm. Viết script mất 16 giờ thì khoảng 16 tuần là hòa vốn. Việc 20 phút, 1 lần mỗi năm thì chỉ cần viết runbook (tài liệu từng bước).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I look at three things: how often we do it, how easy it is to make a mistake, and who has to wait. If a task takes 20 minutes, three times a week, that is about 52 hours a year, so it is worth it. If we do it once a year, a clear runbook is enough. I also start small: write the steps down, automate one part, then the rest.</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"When would you not automate?"</em> Khi quy trình còn đang thay đổi, khi việc rất hiếm, hoặc khi quyết định cần con người, ví dụ lúc chốt cutover. Tự động hóa một quy trình sai chỉ làm lỗi xảy ra nhanh hơn.</p>
+<h3 id="5-the-change-process-here-is-heavy-what-do-you-do">5. The change process here is heavy. What do you do?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn có tôn trọng quy định không, và có cải tiến được trong khuôn khổ đó không.</p>
+<p><strong>Ý chính:</strong> <strong>không đi đường vòng.</strong> Hiểu quy trình bảo vệ điều gì, rồi làm cho việc tuân thủ tốn ít công hơn.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I would not skip the process. First, I want to understand what risk it protects us from. Then I would make it cheaper to follow. For example, we can create the change document from a template, collect test results automatically, and review it before we submit. The control stays, but the manual work goes down.</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"What if it is still too slow?"</em> Mang số liệu tới người sở hữu quy trình: bao nhiêu thay đổi rủi ro thấp, bao lâu chờ duyệt. Đề xuất luồng "standard change" được duyệt trước cho loại thay đổi nhỏ, làm nhiều lần và chưa từng gây sự cố.</p>
+<h3 id="6-a-release-breaks-production-who-is-responsible">6. A release breaks production. Who is responsible?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn đổ lỗi, hay tìm lỗ hổng của hệ thống.</p>
+<p><strong>Ý chính:</strong> cả team. Khôi phục dịch vụ trước, tìm nguyên nhân sau. Câu hỏi đúng là "vì sao hệ thống để lỗi này lọt qua?".</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> The whole team. First, we restore the service, usually with a rollback. After that, we ask why our process let this problem go to production, not who made the mistake. Maybe a test was missing, or the check after the release was too simple. Then we agree on actions, with an owner and a date for each one.</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"But one person did make a mistake."</em> Đúng, và người khác sẽ lặp lại nếu hệ thống không đổi. Nếu phạt, lần sau mọi người giấu lỗi. Blameless không có nghĩa là không ai làm gì: mỗi việc cần sửa vẫn có người phụ trách.</p>
+<h3 id="7-what-do-you-think-about-you-build-it-you-run-it">7. What do you think about "You build it, you run it"?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn có thấy cả mặt lợi và mặt hại không.</p>
+<p><strong>Ý chính:</strong> người viết code cũng vận hành nó thì phản hồi nhanh hơn. Nhưng cần tool, đào tạo và lịch trực hợp lý, nếu không sẽ kiệt sức.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I like the idea, because the team feels the problems of its own service and fixes them faster. But it needs support: good monitoring, clear runbooks and a fair on-call schedule. If another team runs production, we can still keep the feedback short. For example, we can review incidents together and share the same dashboards.</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"Should every team do it?"</em> Không bắt buộc. Team quá nhỏ khó trực 24/7. Khi đó có thể chia sẻ on-call, hoặc để SRE cùng vận hành các dịch vụ quan trọng.</p>
+<h3 id="8-why-is-self-service-important">8. Why is self-service important?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn có tự biến mình thành nút cổ chai không.</p>
+<p><strong>Ý chính:</strong> nếu chỉ một người làm được, mọi người phải chờ người đó. Self-service cần có <strong>guardrail</strong> (giới hạn an toàn).</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> If only one person can do a task, that person becomes a bottleneck. With self-service, other teams can do it at any time. But it must be safe, so I add guardrails: limited options, input checks, permissions and logs. For example, a developer can create a test environment with a form, but only in approved sizes, and it is deleted after seven days.</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"What can go wrong?"</em> Chi phí tăng vì ai cũng tạo tài nguyên, hoặc quyền quá rộng. Vì vậy cần hạn mức, thời hạn tự xóa và log ghi ai làm gì.</p>
+<h3 id="9-how-do-you-measure-if-devops-is-working">9. How do you measure if DevOps is working?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn có dùng số không, và có hiểu số có thể gây hiểu nhầm không.</p>
+<p><strong>Ý chính:</strong> 4 chỉ số DORA quen thuộc. Hai chỉ số về tốc độ, hai về độ ổn định. Phải nhìn cùng nhau.</p>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th>Chỉ số</th>
+<th>Hỏi gì</th>
+<th>Ví dụ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Deployment frequency</td>
+<td>Deploy bao lâu một lần?</td>
+<td>20 lần mỗi tháng</td>
+</tr>
+<tr>
+<td>Lead time for changes</td>
+<td>Từ commit tới production mất bao lâu?</td>
+<td>2 ngày</td>
+</tr>
+<tr>
+<td>Change failure rate</td>
+<td>Bao nhiêu phần trăm lần deploy gây lỗi?</td>
+<td>2 / 20 = 10%</td>
+</tr>
+<tr>
+<td>Failed deployment recovery time</td>
+<td>Deploy lỗi thì bao lâu khôi phục?</td>
+<td>30 phút</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I would use the four DORA metrics. Two are about speed: how often we deploy and how long a change takes to reach production. Two are about stability: how many deployments fail and how fast we recover. I look at them together, because it is easy to be fast and unsafe. For example, 2 failed deployments out of 20 is a 10% failure rate.</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"Your team does not measure this yet. What would you do first?"</em> Nói thật là chưa đo. Bắt đầu bằng dữ liệu đã có: lịch sử pipeline và ticket rollback. Lấy số hiện tại làm mốc rồi mới đặt mục tiêu. Đừng dùng số này để so sánh cá nhân, vì người ta sẽ làm đẹp số.</p>
+<h3 id="10-do-you-use-ai-at-work-how-do-you-control-the-risk">10. Do you use AI at work? How do you control the risk?</h3>
+<p><strong>Kiểm tra gì:</strong> bạn cởi mở với cái mới, nhưng vẫn cẩn thận.</p>
+<p><strong>Ý chính:</strong> AI gợi ý, <strong>người kiểm tra và chịu trách nhiệm</strong>. Không đưa bí mật vào. Không để AI tự sửa production.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Yes, I use it to write drafts, explain errors and review documents. But AI can be wrong and still sound sure. So I read the code, test it, and use the normal review process. I never paste secrets or customer data, and I only use tools that the company allows. I am still responsible for the result. For example, [a time AI was wrong and you found it].</p>
+</blockquote>
+<p><strong>Đào sâu:</strong> <em>"Would you let an AI agent change production?"</em> Bắt đầu với quyền chỉ đọc. Sau đó cho nó đề xuất, người duyệt. Chỉ tự động với việc nhỏ, dễ quay lại và có log.</p>
+<h2 id="4-khi-bi-hoi-why-lien-tuc">4. Khi bị hỏi "why?" liên tục</h2>
+<p>Mỗi lần "why?" là đi xuống một lớp. Ví dụ với câu 3:</p>
+<pre><code>A good release is small.          Why?
+-&gt; Easier to find the problem.    Why does that matter?
+-&gt; We recover faster.             Why not just test more?
+-&gt; Tests do not catch everything. Real traffic is different.
+-&gt; So we also need a fast rollback and a gradual rollout.
+</code></pre>
+<ul>
+<li><strong>Bí thì nói ra:</strong> "I am not sure, but my guess is... I would check it by...".</li>
+<li><strong>Được gợi ý thì nhận:</strong> "Good point. A health check is not enough. I would also compare the error rate."</li>
+<li><strong>Chưa làm thật thì nói thật:</strong> "I have not done this in production. I understand the idea, and I would start with...".</li>
+<li><strong>Không chắc đề bài thì hỏi lại:</strong> "Do you mean one service, or the whole platform?"</li>
+</ul>
+<h2 id="5-loi-hay-gap">5. Lỗi hay gặp</h2>
+<div class="fx-table"><table>
+<thead>
+<tr>
+<th>Lỗi</th>
+<th>Sửa thế nào</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bắt đầu bằng tên tool</td>
+<td>Câu đầu tiên luôn nói về vấn đề</td>
+</tr>
+<tr>
+<td>Nói toàn điều hay</td>
+<td>Thêm một đánh đổi: "The downside is..."</td>
+</tr>
+<tr>
+<td>Nói chung chung</td>
+<td>Thêm một ví dụ thật và một con số</td>
+</tr>
+<tr>
+<td>Dùng "we" cho mọi thứ</td>
+<td>Nói rõ phần của mình: "My part was..."</td>
+</tr>
+<tr>
+<td>Chê team cũ hoặc quy trình cũ</td>
+<td>Nói điều muốn cải thiện, không nói xấu</td>
+</tr>
+<tr>
+<td>Học thuộc từng chữ</td>
+<td>Chỉ nhớ 5 bước và ví dụ của mình</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="6-tu-kiem-tra">6. Tự kiểm tra</h2>
+<p>Đóng trang này lại. Mỗi câu nói 60 giây và ghi âm:</p>
+<ol>
+<li>Câu 1, 3 và 6, mỗi câu có một ví dụ thật.</li>
+<li>Một việc bạn từng tự động hóa, theo đủ 5 bước.</li>
+<li>Một việc bạn <strong>không</strong> nên tự động hóa, và lý do.</li>
+</ol>
+<p>Nghe lại và đếm: có nói vấn đề trước không, có đánh đổi không, có con số không.</p>
+<h2 id="7-oc-them">7. Đọc thêm</h2>
+<ul>
+<li><a href="devops-general.html">DevOps tổng quan</a>: CALMS, DORA và các chiến lược deploy.</li>
+<li><a href="sre-practice.html">SRE in Practice</a>: SLO, error budget, toil, postmortem.</li>
+<li><a href="scenario-playbook.html">Scenario Playbook</a>: câu hỏi tình huống về automation, monitoring và migration.</li>
+<li><a href="https://sre.google/sre-book/eliminating-toil/" target="_blank" rel="noopener">Google SRE Book: Eliminating Toil</a></li>
+<li><a href="https://sre.google/sre-book/postmortem-culture/" target="_blank" rel="noopener">Google SRE Book: Postmortem Culture</a></li>
+<li><a href="https://dora.dev/guides/dora-metrics/" target="_blank" rel="noopener">DORA: các chỉ số đo việc giao phần mềm</a></li>
+</ul>
+    </article>
+    <nav class="fx-nav"><a class="fx-nav-prev" href="scenario-playbook.html">&larr; Scenario Playbook</a><a class="fx-nav-next" href="kubernetes.html">Kubernetes &rarr;</a></nav>
+  </div>
+</body>
+</html>
