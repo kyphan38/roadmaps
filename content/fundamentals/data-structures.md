@@ -483,7 +483,7 @@ ring: ['eth0 up', 'disk warn', 'oom kill']
 
 Trong Python, Java và Go, kiểu chuỗi (**string**) là **immutable (bất biến)**: một khi chuỗi được tạo trong RAM, bạn không thể sửa hay nối thêm byte trực tiếp vào cuối nó. Nếu viết `s += chunk` bên trong vòng lặp `n` lần, chương trình có thể phải cấp phát chuỗi mới và chép lại toàn bộ `s` cũ ở mỗi bước. Tổng số byte sao chép là `1 + 2 + ... + n = n(n+1)/2`, trở thành **O(n^2)** thời gian! (CPython có một số tối ưu cục bộ cho `+=`, nhưng ở Java, Go và nhiều tình huống Python vẫn rơi vào O(n^2).)
 
-Cách viết chuẩn luôn là gom các mảnh vào `list` rồi gọi `''.join(parts)` ở Python, hoặc dùng `strings.Builder` (Go) / `StringBuilder` (Java) để cấp phát đúng một lần và giữ độ phức tạp ở **O(n)**.
+Cách viết chuẩn luôn là gom các mảnh vào `list` rồi gọi `''.join(parts)` ở Python, hoặc dùng `strings.Builder` (Go) / `StringBuilder` (Java) để giữ độ phức tạp ở **O(n)**. `join` cấp phát chuỗi kết quả đúng một lần; hai loại builder tự nới buffer vài lần khi cần.
 
 ```bash
 $ python3 -c "import time

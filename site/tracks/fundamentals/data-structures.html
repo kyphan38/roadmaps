@@ -442,7 +442,7 @@ ring: ['eth0 up', 'disk warn', 'oom kill']
 <p>Đọc output: khi thông điệp thứ tư <code>'oom kill'</code> tới, bản ghi cũ nhất <code>'boot'</code> tự động bị đẩy ra, giữ kích thước bộ đệm cố định ở 3 phần tử.</p>
 <h3 id="immutable-string-va-bay-noi-chuoi-on2">Immutable String và bẫy nối chuỗi O(n^2)</h3>
 <p>Trong Python, Java và Go, kiểu chuỗi (<strong>string</strong>) là <strong>immutable (bất biến)</strong>: một khi chuỗi được tạo trong RAM, bạn không thể sửa hay nối thêm byte trực tiếp vào cuối nó. Nếu viết <code>s += chunk</code> bên trong vòng lặp <code>n</code> lần, chương trình có thể phải cấp phát chuỗi mới và chép lại toàn bộ <code>s</code> cũ ở mỗi bước. Tổng số byte sao chép là <code>1 + 2 + ... + n = n(n+1)/2</code>, trở thành <strong>O(n^2)</strong> thời gian! (CPython có một số tối ưu cục bộ cho <code>+=</code>, nhưng ở Java, Go và nhiều tình huống Python vẫn rơi vào O(n^2).)</p>
-<p>Cách viết chuẩn luôn là gom các mảnh vào <code>list</code> rồi gọi <code>''.join(parts)</code> ở Python, hoặc dùng <code>strings.Builder</code> (Go) / <code>StringBuilder</code> (Java) để cấp phát đúng một lần và giữ độ phức tạp ở <strong>O(n)</strong>.</p>
+<p>Cách viết chuẩn luôn là gom các mảnh vào <code>list</code> rồi gọi <code>''.join(parts)</code> ở Python, hoặc dùng <code>strings.Builder</code> (Go) / <code>StringBuilder</code> (Java) để giữ độ phức tạp ở <strong>O(n)</strong>. <code>join</code> cấp phát chuỗi kết quả đúng một lần; hai loại builder tự nới buffer vài lần khi cần.</p>
 <pre><code class="language-bash">$ python3 -c &quot;import time
 parts = ['line\n'] * 100_000
 t = time.perf_counter()

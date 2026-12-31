@@ -128,13 +128,13 @@ execve("/bin/true", ["/bin/true"], 0xaaaaca20a470 /* 6 vars */) = 0
 
 Số PID, địa chỉ bộ nhớ và số biến môi trường trên máy bạn sẽ khác; bạn vẫn phải thấy `clone(...)` trả về một PID con và chính PID đó gọi `execve("/bin/true", ...)`. Đọc output: `bash` chạy 2 lệnh `/bin/true` nên tạo tiến trình con PID `104` qua `clone()` cho lệnh đầu, còn lệnh cuối cùng `bash` tối ưu bằng cách gọi thẳng `execve()` mà không cần `clone()` thêm lần nữa (nếu chỉ viết `bash -c '/bin/true'`, Bash 5 tối ưu bỏ qua luôn `clone()`). Việc tách hai bước giúp tiến trình con kịp thiết lập lại chuyển hướng `stdin`/`stdout` (như `> out.log`), biến môi trường hoặc quyền user trước khi chạy chương trình đích.
 
-Một câu hỏi rất hay gặp: nếu một database (như Redis) đang chiếm **12 GiB RAM** gọi `fork()` để ghi bản sao lưu nền trên máy chỉ còn **4 GiB RAM trống**, tại sao `fork()` vẫn thành công trong vài mili-giây mà không hết RAM?
+Một câu hỏi rất hay gặp: nếu một database (như Redis) đang chiếm **12 GiB RAM** gọi `fork()` để ghi bản sao lưu nền trên máy chỉ còn **4 GiB RAM trống**, tại sao `fork()` vẫn xong trong thời gian tính bằng mili-giây mà không hết RAM?
 
-Câu trả lời là **Copy-on-Write (CoW)**. Khi gọi `fork()`, kernel **không sao chép 12 GiB dữ liệu**. Nó chỉ sao chép bảng ánh xạ trang (**page table**, chỉ vài MB) rồi cho cả tiến trình cha và tiến trình con trỏ chung vào **cùng các trang RAM vật lý 4 KiB** và đánh dấu chúng là chỉ đọc (**read-only**). Chỉ khi nào cha hoặc con thực sự ghi sửa vào một trang 4 KiB cụ thể, phần cứng báo lỗi ghi vào kernel, lúc đó kernel mới nhân bản riêng trang 4 KiB đó cho bên vừa ghi:
+Câu trả lời là **Copy-on-Write (CoW)**. Khi gọi `fork()`, kernel **không sao chép 12 GiB dữ liệu**. Nó chỉ sao chép bảng ánh xạ trang (**page table**, chỉ khoảng 24 MB: hơn 3 triệu trang x 8 byte) rồi cho cả tiến trình cha và tiến trình con trỏ chung vào **cùng các trang RAM vật lý 4 KiB** và đánh dấu chúng là chỉ đọc (**read-only**). Chỉ khi nào cha hoặc con thực sự ghi sửa vào một trang 4 KiB cụ thể, phần cứng báo lỗi ghi vào kernel, lúc đó kernel mới nhân bản riêng trang 4 KiB đó cho bên vừa ghi:
 
 ```text
 Trước fork():       Parent (12 GiB) -> [Page 1, Page 2, ..., Page 3,145,728]
-Ngay sau fork():    Parent & Child trỏ chung toàn bộ trang (chỉ tốn vài MB page table)
+Ngay sau fork():    Parent & Child trỏ chung toàn bộ trang (chỉ tốn khoảng 24 MB page table)
 Parent sửa 100 trang trong lúc backup: Kernel copy đúng 100 x 4 KiB = 400 KiB RAM mới!
 ```
 
@@ -146,7 +146,7 @@ Parent sửa 100 trang trong lúc backup: Kernel copy đúng 100 x 4 KiB = 400 K
 
 Khi máy chủ có 4 lõi CPU nhưng có 100 luồng muốn chạy, **scheduler** (bộ lập lịch, trên Linux hiện đại là CFS/EEVDF) chia nhỏ thời gian CPU thành từng lát ngắn (vài mili-giây) cho từng luồng. Mỗi lần chuyển đổi giữa hai luồng gọi là **context switch** (chuyển đổi ngữ cảnh): kernel lưu lại các thanh ghi CPU và con trỏ stack của luồng cũ, rồi nạp trạng thái của luồng mới.
 
-Chuyển đổi giữa hai **thread cùng process** rẻ hơn đáng kể so với chuyển đổi giữa hai **process khác nhau**. Khi đổi process, ngoài việc lưu thanh ghi, CPU còn phải nạp thanh ghi bảng trang mới (như thanh ghi `CR3` trên x86-64), làm mất hiệu lực các mục dịch địa chỉ cũ trong **TLB** và gây lạnh cache L1/L2 (chi phí gián tiếp tốn nhiều microsecond).
+Chuyển đổi giữa hai **thread cùng process** rẻ hơn đáng kể so với chuyển đổi giữa hai **process khác nhau**. Khi đổi process, ngoài việc lưu thanh ghi, CPU còn phải nạp thanh ghi bảng trang mới (như thanh ghi `CR3` trên x86-64), có thể làm mất hiệu lực các mục dịch địa chỉ cũ trong **TLB** và gây lạnh cache L1/L2 (chi phí gián tiếp tốn nhiều microsecond).
 
 ```bash
 $ vmstat 1 3

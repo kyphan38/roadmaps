@@ -255,7 +255,7 @@ node   0   1
 </code></pre>
 <p>Đọc kết quả: cùng 10 GB dữ liệu trên cùng một ổ cứng, đọc ngẫu nhiên 4 KiB chậm hơn đọc tuần tự gần <strong>300 lần</strong> vì phải lặp lại seek và chờ đĩa quay ở từng block. Đây chính là lý do kiến trúc phần mềm hiện đại như <strong>Write-Ahead Log (WAL)</strong> của PostgreSQL, <strong>LSM-Tree</strong> hay <strong>Kafka</strong> đều biến các thao tác ghi ngẫu nhiên thành ghi nối tiếp tuần tự (append-only).</p>
 <h3 id="oc-chi-so-bao-hoa-ia-tren-nvme-bang-iostat">Đọc chỉ số bão hòa đĩa trên NVMe bằng <code>iostat</code></h3>
-<p>Trên HDD cũ, <code>%util</code> chạm 100% đồng nghĩa ổ đĩa đã hết công suất. Nhưng trên <strong>NVMe SSD</strong>, ổ đĩa xử lý song song hàng chục hàng đợi I/O cùng lúc, nên <code>%util</code> có thể đạt 90% dù độ trễ vẫn cực thấp. Để biết NVMe có thật sự bị bão hòa và ùn tắc hay không, bạn phải đọc cặp chỉ số <strong><code>aqu-sz</code></strong> (độ dài hàng đợi trung bình) và <strong><code>r_await</code> / <code>w_await</code></strong> (tổng thời gian chờ + phục vụ mỗi lệnh đọc/ghi, tính bằng ms):</p>
+<p>Trên HDD cũ, <code>%util</code> chạm 100% đồng nghĩa ổ đĩa đã hết công suất. Nhưng trên <strong>NVMe SSD</strong>, ổ đĩa xử lý song song hàng chục hàng đợi I/O cùng lúc, nên <code>%util</code> có thể đạt 90% dù độ trễ vẫn cực thấp. Để biết NVMe có thật sự bị bão hòa và ùn tắc hay không, bạn phải đọc cặp chỉ số <strong><code>aqu-sz</code></strong> (số lệnh I/O trung bình đang chờ hoặc đang được xử lý) và <strong><code>r_await</code> / <code>w_await</code></strong> (tổng thời gian chờ + phục vụ mỗi lệnh đọc/ghi, tính bằng ms):</p>
 <p>Trên máy đang rảnh, chạy <code>iostat -xz 1 2</code> (số <code>2</code> giúp lệnh tự dừng sau 2 lần báo, tránh chạy mãi mãi):</p>
 <pre><code class="language-bash">$ iostat -xz 1 2
 Linux 6.10.14-linuxkit (lab)    12/30/26    _aarch64_   (10 CPU)
@@ -276,10 +276,10 @@ Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB
 <p><strong>Chỉ đọc, không cần chạy:</strong> đây là output mẫu khi một ổ NVMe thật bị bão hòa I/O nặng.</p>
 <pre><code class="language-bash">$ iostat -xz 1 2
 Device            r/s     rkB/s   r_await   w/s     wkB/s   w_await  aqu-sz  %util
-nvme0n1      48200.00  385600.0     18.40 12000.0  96000.0    22.10   34.50  96.20
+nvme0n1       1800.00  460800.0     18.40    62.0  15872.0    22.10   34.50  96.20
 </code></pre>
 <p>Trên máy mới không có tải đĩa lớn, <code>aqu-sz</code> sẽ gần <code>0</code> và <code>r_await</code>/<code>w_await</code> chỉ ở mức dưới vài ms.</p>
-<p>Đọc output: bình thường NVMe phục vụ một lệnh đọc chỉ mất 0.1 đến 0.2 ms. Ở đây <code>aqu-sz</code> nhảy lên <code>34.50</code> và <code>r_await</code> vọt lên <code>18.40 ms</code> (chậm gấp gần 100 lần bình thường). Điều này chứng tỏ ổ đĩa đang bị bão hòa nặng và yêu cầu I/O phải xếp hàng dài chờ xử lý.</p>
+<p>Đọc output: bình thường NVMe phục vụ một lệnh đọc chỉ mất 0.1 đến 0.2 ms. Ở đây <code>aqu-sz</code> nhảy lên <code>34.50</code> và <code>r_await</code> vọt lên <code>18.40 ms</code> (chậm gấp gần 100 lần bình thường). Điều này chứng tỏ ổ đĩa đang bị bão hòa nặng và yêu cầu I/O phải xếp hàng dài chờ xử lý. Kiểm tra nhanh: <code>1800 r/s x 0.0184 s ≈ 33</code> lệnh đọc cùng lúc, cộng khoảng 1 lệnh ghi, khớp với <code>aqu-sz</code>.</p>
 <h2 id="6-giao-tiep-thiet-bi-hardware-interrupt-polling-va-dma">6. Giao tiếp Thiết bị: Hardware Interrupt, Polling và DMA</h2>
 <h3 id="hardware-interrupt-vs-busy-polling">Hardware Interrupt vs Busy Polling</h3>
 <p>CPU nhanh hơn thiết bị ngoại vi (ổ đĩa, card mạng) hàng nghìn đến hàng triệu lần. Nếu CPU dùng cách <strong>polling</strong> (liên tục hỏi card mạng "có gói tin mới chưa?"), lõi CPU sẽ bị đốt 100% chỉ để hỏi thăm mà không làm được việc gì khác.</p>

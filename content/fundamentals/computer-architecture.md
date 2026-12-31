@@ -288,7 +288,7 @@ Sự chênh lệch giữa đọc tuần tự (**sequential I/O**) và đọc ng�
 
 ### Đọc chỉ số bão hòa đĩa trên NVMe bằng `iostat`
 
-Trên HDD cũ, `%util` chạm 100% đồng nghĩa ổ đĩa đã hết công suất. Nhưng trên **NVMe SSD**, ổ đĩa xử lý song song hàng chục hàng đợi I/O cùng lúc, nên `%util` có thể đạt 90% dù độ trễ vẫn cực thấp. Để biết NVMe có thật sự bị bão hòa và ùn tắc hay không, bạn phải đọc cặp chỉ số **`aqu-sz`** (độ dài hàng đợi trung bình) và **`r_await` / `w_await`** (tổng thời gian chờ + phục vụ mỗi lệnh đọc/ghi, tính bằng ms):
+Trên HDD cũ, `%util` chạm 100% đồng nghĩa ổ đĩa đã hết công suất. Nhưng trên **NVMe SSD**, ổ đĩa xử lý song song hàng chục hàng đợi I/O cùng lúc, nên `%util` có thể đạt 90% dù độ trễ vẫn cực thấp. Để biết NVMe có thật sự bị bão hòa và ùn tắc hay không, bạn phải đọc cặp chỉ số **`aqu-sz`** (số lệnh I/O trung bình đang chờ hoặc đang được xử lý) và **`r_await` / `w_await`** (tổng thời gian chờ + phục vụ mỗi lệnh đọc/ghi, tính bằng ms):
 
 Trên máy đang rảnh, chạy `iostat -xz 1 2` (số `2` giúp lệnh tự dừng sau 2 lần báo, tránh chạy mãi mãi):
 
@@ -316,12 +316,12 @@ Tên ổ đĩa và các con số sẽ khác tùy máy (trên laptop/desktop Ubun
 ```bash
 $ iostat -xz 1 2
 Device            r/s     rkB/s   r_await   w/s     wkB/s   w_await  aqu-sz  %util
-nvme0n1      48200.00  385600.0     18.40 12000.0  96000.0    22.10   34.50  96.20
+nvme0n1       1800.00  460800.0     18.40    62.0  15872.0    22.10   34.50  96.20
 ```
 
 Trên máy mới không có tải đĩa lớn, `aqu-sz` sẽ gần `0` và `r_await`/`w_await` chỉ ở mức dưới vài ms.
 
-Đọc output: bình thường NVMe phục vụ một lệnh đọc chỉ mất 0.1 đến 0.2 ms. Ở đây `aqu-sz` nhảy lên `34.50` và `r_await` vọt lên `18.40 ms` (chậm gấp gần 100 lần bình thường). Điều này chứng tỏ ổ đĩa đang bị bão hòa nặng và yêu cầu I/O phải xếp hàng dài chờ xử lý.
+Đọc output: bình thường NVMe phục vụ một lệnh đọc chỉ mất 0.1 đến 0.2 ms. Ở đây `aqu-sz` nhảy lên `34.50` và `r_await` vọt lên `18.40 ms` (chậm gấp gần 100 lần bình thường). Điều này chứng tỏ ổ đĩa đang bị bão hòa nặng và yêu cầu I/O phải xếp hàng dài chờ xử lý. Kiểm tra nhanh: `1800 r/s x 0.0184 s ≈ 33` lệnh đọc cùng lúc, cộng khoảng 1 lệnh ghi, khớp với `aqu-sz`.
 
 ## 6. Giao tiếp Thiết bị: Hardware Interrupt, Polling và DMA
 
