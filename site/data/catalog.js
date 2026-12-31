@@ -9,9 +9,9 @@ window.ROADMAP_CATALOG = [
     layer: 'Sprint',
     status: 'Active',
     accent: 'amber',
-    title: '7-Day DevOps & SRE Sprint',
+    title: '9-Day DevOps & SRE Sprint',
     summary:
-      'A daily checklist from 28 Dec to 3 Jan: Linux, networking and Docker, Kubernetes with a broken-cluster lab, AWS and Terraform, SRE practice, then scenarios and mock interviews. Each day links to the theory pages and drills.',
+      'A daily checklist from 28 Dec to 5 Jan: Linux, networking and Docker, Kubernetes with a broken-cluster lab, AWS and Terraform, SRE practice, then scenarios, speaking and mock interviews. Each day links to the theory pages and drills.',
     entryHref: 'tracks/seven-day-sprint/index.html',
     entryLabel: 'Open Checklist ->',
     children: []
