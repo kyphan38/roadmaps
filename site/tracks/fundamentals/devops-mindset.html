@@ -98,13 +98,18 @@
 </blockquote>
 <p>Đây là ví dụ để luyện khung. Khi phỏng vấn, thay bằng <strong>chuyện thật và số thật của bạn</strong>.</p>
 <h2 id="3-10-cau-hoi">3. 10 câu hỏi</h2>
-<p>Cách luyện: đọc câu hỏi, tự nói 60 giây, rồi mới xem câu mẫu. Chỗ <code>[...]</code> là chỗ điền ví dụ thật của bạn.</p>
+<p>Cách luyện: đọc câu hỏi, tự nói 60 giây, rồi mới xem câu mẫu. Chỗ <code>[...]</code> là chỗ điền ví dụ thật của bạn. Câu 1, 3 và 10 có thêm một <strong>ví dụ điền mẫu</strong>. Đó là tình huống giả định để bạn thấy độ dài và cách kể, đừng kể nó như chuyện của mình.</p>
 <h3 id="1-what-does-devops-mean-to-you">1. What does DevOps mean to you?</h3>
 <p><strong>Kiểm tra gì:</strong> bạn coi DevOps là tool, là chức danh, hay là cách làm việc chung.</p>
 <p><strong>Ý chính:</strong> dev và ops cùng chịu trách nhiệm đưa thay đổi lên production <strong>nhanh và an toàn</strong>. Tool chỉ giúp việc đó dễ hơn.</p>
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> For me, DevOps is a way of working, not a tool or a job title. Developers and operations share one goal: to deliver changes fast and safely. Tools like CI/CD help, but the important part is shared responsibility and quick feedback. For example, [a time you helped another team do something without waiting for you].</p>
 </blockquote>
+<p><strong>Ví dụ điền mẫu (giả định):</strong></p>
+<blockquote>
+<p>For example, developers had to send us a ticket to restart a test server, and they waited about two hours. I made a small job with a list of allowed servers. Now they restart it themselves in three minutes, and the job keeps a log.</p>
+</blockquote>
+<p>Đủ 3 ý: trước đây chờ gì, bạn làm gì, bây giờ khác bao nhiêu.</p>
 <p><strong>Đào sâu:</strong> <em>"Can a team have CI/CD but no DevOps?"</em> Có. Nếu dev ném code qua cho ops rồi thôi, pipeline chỉ làm việc đó nhanh hơn.</p>
 <h3 id="2-how-is-sre-different-from-devops">2. How is SRE different from DevOps?</h3>
 <p><strong>Kiểm tra gì:</strong> bạn có hiểu vai trò mình đang ứng tuyển không.</p>
@@ -119,6 +124,11 @@
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> A good release is small, repeatable and easy to roll back. We know before the release what "healthy" means, and we check it after. It should be boring. If a release needs one special person, that is a risk. In my experience, [your release process and one real number].</p>
 </blockquote>
+<p><strong>Ví dụ điền mẫu (giả định):</strong></p>
+<blockquote>
+<p>In my experience, one big release every month was stressful. We had about 30 changes in one night, so it was hard to find the bad one. We moved to one small release every week, with about 7 changes. We check the error rate for 15 minutes after each release. If it is above 1%, we roll back.</p>
+</blockquote>
+<p>Nếu team bạn vẫn release lớn, cứ nói thật, rồi nói bạn muốn chia nhỏ phần nào trước.</p>
 <p><strong>Đào sâu:</strong> <em>"Why small?"</em> Thay đổi ít thì khi lỗi tìm nguyên nhân nhanh, và rollback ảnh hưởng ít hơn.</p>
 <h3 id="4-how-do-you-decide-what-to-automate">4. How do you decide what to automate?</h3>
 <p><strong>Kiểm tra gì:</strong> bạn tự động hóa vì có lý do, hay vì thích.</p>
@@ -200,6 +210,11 @@
 <blockquote>
 <p><strong>Trả lời bằng tiếng Anh:</strong> Yes, I use it to write drafts, explain errors and review documents. But AI can be wrong and still sound sure. So I read the code, test it, and use the normal review process. I never paste secrets or customer data, and I only use tools that the company allows. I am still responsible for the result. For example, [a time AI was wrong and you found it].</p>
 </blockquote>
+<p><strong>Ví dụ điền mẫu (giả định):</strong></p>
+<blockquote>
+<p>For example, I asked AI for a script to delete old log files. It used <code>find /var/log/app -mtime +7 -delete</code>. This also deletes files that are not logs. I ran it with <code>-print</code> first, saw a config file in the list, and added <code>-name "*.log"</code>. So I always do a dry run before I delete anything.</p>
+</blockquote>
+<p>Dry run là chạy thử, chỉ in ra chứ chưa làm thật. Chuyện của bạn nên có đủ 3 ý: AI sai ở đâu, bạn phát hiện bằng cách nào, bây giờ bạn làm khác đi thế nào.</p>
 <p><strong>Đào sâu:</strong> <em>"Would you let an AI agent change production?"</em> Bắt đầu với quyền chỉ đọc. Sau đó cho nó đề xuất, người duyệt. Chỉ tự động với việc nhỏ, dễ quay lại và có log.</p>
 <h2 id="4-khi-bi-hoi-why-lien-tuc">4. Khi bị hỏi "why?" liên tục</h2>
 <p>Mỗi lần "why?" là đi xuống một lớp. Ví dụ với câu 3:</p>

@@ -49,7 +49,7 @@ Tình huống chung: trước mỗi lần release, một kỹ sư kiểm tra tay
 
 ## 3. 10 câu hỏi
 
-Cách luyện: đọc câu hỏi, tự nói 60 giây, rồi mới xem câu mẫu. Chỗ `[...]` là chỗ điền ví dụ thật của bạn.
+Cách luyện: đọc câu hỏi, tự nói 60 giây, rồi mới xem câu mẫu. Chỗ `[...]` là chỗ điền ví dụ thật của bạn. Câu 1, 3 và 10 có thêm một **ví dụ điền mẫu**. Đó là tình huống giả định để bạn thấy độ dài và cách kể, đừng kể nó như chuyện của mình.
 
 ### 1. What does DevOps mean to you?
 
@@ -58,6 +58,12 @@ Cách luyện: đọc câu hỏi, tự nói 60 giây, rồi mới xem câu mẫu
 **Ý chính:** dev và ops cùng chịu trách nhiệm đưa thay đổi lên production **nhanh và an toàn**. Tool chỉ giúp việc đó dễ hơn.
 
 > **Trả lời bằng tiếng Anh:** For me, DevOps is a way of working, not a tool or a job title. Developers and operations share one goal: to deliver changes fast and safely. Tools like CI/CD help, but the important part is shared responsibility and quick feedback. For example, [a time you helped another team do something without waiting for you].
+
+**Ví dụ điền mẫu (giả định):**
+
+> For example, developers had to send us a ticket to restart a test server, and they waited about two hours. I made a small job with a list of allowed servers. Now they restart it themselves in three minutes, and the job keeps a log.
+
+Đủ 3 ý: trước đây chờ gì, bạn làm gì, bây giờ khác bao nhiêu.
 
 **Đào sâu:** *"Can a team have CI/CD but no DevOps?"* Có. Nếu dev ném code qua cho ops rồi thôi, pipeline chỉ làm việc đó nhanh hơn.
 
@@ -78,6 +84,12 @@ Cách luyện: đọc câu hỏi, tự nói 60 giây, rồi mới xem câu mẫu
 **Ý chính:** nhỏ, lặp lại được, kiểm tra được, quay lại được. Không cần "anh hùng" thức đêm.
 
 > **Trả lời bằng tiếng Anh:** A good release is small, repeatable and easy to roll back. We know before the release what "healthy" means, and we check it after. It should be boring. If a release needs one special person, that is a risk. In my experience, [your release process and one real number].
+
+**Ví dụ điền mẫu (giả định):**
+
+> In my experience, one big release every month was stressful. We had about 30 changes in one night, so it was hard to find the bad one. We moved to one small release every week, with about 7 changes. We check the error rate for 15 minutes after each release. If it is above 1%, we roll back.
+
+Nếu team bạn vẫn release lớn, cứ nói thật, rồi nói bạn muốn chia nhỏ phần nào trước.
 
 **Đào sâu:** *"Why small?"* Thay đổi ít thì khi lỗi tìm nguyên nhân nhanh, và rollback ảnh hưởng ít hơn.
 
@@ -157,6 +169,12 @@ Cách luyện: đọc câu hỏi, tự nói 60 giây, rồi mới xem câu mẫu
 **Ý chính:** AI gợi ý, **người kiểm tra và chịu trách nhiệm**. Không đưa bí mật vào. Không để AI tự sửa production.
 
 > **Trả lời bằng tiếng Anh:** Yes, I use it to write drafts, explain errors and review documents. But AI can be wrong and still sound sure. So I read the code, test it, and use the normal review process. I never paste secrets or customer data, and I only use tools that the company allows. I am still responsible for the result. For example, [a time AI was wrong and you found it].
+
+**Ví dụ điền mẫu (giả định):**
+
+> For example, I asked AI for a script to delete old log files. It used `find /var/log/app -mtime +7 -delete`. This also deletes files that are not logs. I ran it with `-print` first, saw a config file in the list, and added `-name "*.log"`. So I always do a dry run before I delete anything.
+
+Dry run là chạy thử, chỉ in ra chứ chưa làm thật. Chuyện của bạn nên có đủ 3 ý: AI sai ở đâu, bạn phát hiện bằng cách nào, bây giờ bạn làm khác đi thế nào.
 
 **Đào sâu:** *"Would you let an AI agent change production?"* Bắt đầu với quyền chỉ đọc. Sau đó cho nó đề xuất, người duyệt. Chỉ tự động với việc nhỏ, dễ quay lại và có log.
 
