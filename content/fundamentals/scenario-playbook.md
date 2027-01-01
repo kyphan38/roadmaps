@@ -6,17 +6,22 @@ summary: Khung trả lời câu hỏi tình huống mở trong phỏng vấn SRE
 
 ## 1. Bức tranh lớn: Khung trả lời câu hỏi tình huống mở
 
-Câu hỏi tình huống mở không có một đáp án duy nhất. Người phỏng vấn muốn thấy bạn **suy nghĩ có cấu trúc**, **hỏi lại trước khi chọn công cụ**, và **biết cách kiểm chứng**. Dùng khung 5 bước sau cho mọi câu hỏi:
+Câu hỏi tình huống mở không có một đáp án duy nhất. Người phỏng vấn muốn thấy bạn **suy nghĩ có cấu trúc**, **hỏi lại trước khi chọn công cụ**, và **biết cách kiểm chứng**. Dùng khung 6 bước sau cho mọi câu hỏi:
 
 ```
-[1. Clarify] -> [2. Assume] -> [3. Plan] -> [4. Verify] -> [5. Trade-offs]
+[1. Clarify] -> [2. Assume] -> [3. Plan] -> [4. Roll out] -> [5. Verify] -> [6. Trade-offs]
 ```
 
 1. **Clarify:** Hỏi mục tiêu, quy mô, ngân sách downtime, ràng buộc bảo mật.
 2. **Assume:** Nếu được bảo tự giả định, nêu ngắn gọn (ví dụ: app stateless trên K8s + PostgreSQL 2 TB).
 3. **Plan:** Trình bày theo thứ tự ưu tiên (đo trước, dựng nền tảng trước, rồi mới triển khai).
-4. **Verify:** Làm sao biết đã chạy đúng? Dùng metric, test hay dashboard nào?
-5. **Trade-offs:** Điểm yếu là gì và kế hoạch rollback ra sao?
+4. **Roll out:** Thử ở **nonprod** trước (gồm cả rollback), rồi lên prod từng phần nhỏ. Việc chỉ đọc (đo toil, xem log) thì bỏ qua bước này.
+5. **Verify:** Làm sao biết đã chạy đúng? Dùng metric, test hay dashboard nào?
+6. **Trade-offs:** Điểm yếu là gì và kế hoạch rollback ra sao?
+
+**Nonprod không đủ một mình:** nó thường khác prod về traffic, dữ liệu và quyền. Vì vậy lên prod vẫn cần canary (thử trên một phần nhỏ), theo dõi metric và có đường rollback.
+
+> **Trả lời bằng tiếng Anh:** I test the change in non-prod first, including the rollback. Then I roll it out to a small part of production, check the metrics, and expand step by step.
 
 ### Xử lý chuỗi "Why?" và khi không biết câu trả lời
 
@@ -41,7 +46,8 @@ Các bước ưu tiên:
 4. **Giảm nhiễu cảnh báo bằng SLO:** Chỉ gọi on-call khi người dùng bị ảnh hưởng (burn-rate alert), không gọi vì CPU nhích lên 80%.
 5. **Auto-scaling và auto-remediation:** Dùng HPA/KEDA tự co giãn pod, liveness probe tự khởi động lại tiến trình treo, Cluster Autoscaler hoặc Karpenter tự thêm node.
 6. **Bỏ duyệt thủ công bằng policy gate:** Thay bước "nhắn SRE duyệt PR" bằng kiểm tra tự động (OPA/Kyverno, Terraform plan check, security scan trong CI).
-7. **Đo lại kết quả:** Theo dõi giờ toil/tuần, **MTTR** (Mean Time To Recovery, thời gian khôi phục trung bình) và số ticket trên mỗi kỹ sư sau 1 tháng.
+7. **Thử ở nonprod rồi mở rộng dần:** Áp dụng cho mọi thay đổi ở bước 2-6. Ví dụ policy gate "Pod phải có memory limit": bật chế độ chặn ở nonprod, thử xóa Pod và deploy lại; lên prod thì bật **audit** trước (chỉ ghi vi phạm), rồi chặn ở từng namespace. Nếu chặn ngay toàn prod, Pod đang chạy vẫn sống, nhưng Pod tạo lại sau khi node chết sẽ bị từ chối.
+8. **Đo lại kết quả:** Theo dõi giờ toil/tuần, **MTTR** (Mean Time To Recovery, thời gian khôi phục trung bình) và số ticket trên mỗi kỹ sư sau 1 tháng.
 
 ### Ví dụ thực tế: Thống kê top toil và đặt policy gate tự động
 
@@ -59,7 +65,7 @@ $ cd ~ && rm -r ~/lab/toil
 
 Đọc output: 3 hạng mục đầu chiếm `43.5 / 48` giờ toil mỗi tuần (> 90%). Chỉ cần tự động hóa 3 việc này trước là giảm hơn một nửa áp lực on-call.
 
-> **Trả lời bằng tiếng Anh:** First, I would measure where the team spends time by tagging tickets and alerts for two weeks to find the top sources of toil. Next, I would eliminate the biggest manual tasks through IaC templates, self-service workflows, and one standard CI/CD path so every new service looks the same. I would also switch to SLO-based alerts, enable autoscaling, and replace manual approvals with automated policy gates. Finally, I would track toil hours per week, MTTR, and tickets per engineer to confirm the workload stays flat as the system grows.
+> **Trả lời bằng tiếng Anh:** First, I would measure where the team spends time by tagging tickets and alerts for two weeks to find the top sources of toil. Next, I would eliminate the biggest manual tasks through IaC templates, self-service workflows, and one standard CI/CD path so every new service looks the same. I would also switch to SLO-based alerts, enable autoscaling, and replace manual approvals with automated policy gates. I would test each change in non-prod first, then roll it out to production step by step. Finally, I would track toil hours per week, MTTR, and tickets per engineer to confirm the workload stays flat as the system grows.
 
 **Câu hỏi đào sâu (Dig deeper):**
 
@@ -82,6 +88,13 @@ So sánh giá trị này với **chi phí viết + chi phí bảo trì** công c
 - **Nên tự động hóa:** Làm hàng ngày/hàng tuần, dễ sai nếu gõ tay (xoay vòng chứng chỉ TLS, tạo namespace/IAM, backup & restore test, cập nhật bảo mật).
 - **KHÔNG nên tự động hóa:** Việc chỉ làm 1 lần rồi bỏ; quy trình chưa ổn định còn đổi liên tục mỗi tuần; thao tác có sức công phá quá lớn (xóa dữ liệu production) mà chưa có bước xác nhận hoặc cơ chế **idempotent** (chạy lại nhiều lần vẫn cho đúng một kết quả, không gây hại).
 
+Khi đã quyết định tự động hóa, đưa script lên prod theo thứ tự:
+
+1. **Nonprod, dry-run:** đọc danh sách những gì script sẽ sửa.
+2. **Nonprod, chạy thật 2 lần:** lần hai không được đổi thêm gì (kiểm tra idempotent). Thử luôn cách rollback.
+3. **Prod, dry-run:** danh sách ở prod thường khác nonprod, nên phải đọc lại.
+4. **Prod, một phần nhỏ:** một namespace hoặc 10% node, xem metric, rồi mới mở rộng.
+
 ### Ví dụ thực tế: Mẫu script tự động hóa an toàn
 
 **Chỉ đọc, không cần chạy:** cần kết nối tới một cụm Kubernetes có các namespace mang label `team=payments` và sẵn file `quota-standard.yaml`. Trên máy mới sẽ báo không tìm thấy lệnh `kubectl` (hoặc không kết nối được cluster/không có namespace phù hợp).
@@ -102,11 +115,11 @@ done
 
 Đọc output: mặc định `DRY_RUN=true` chỉ in ra những gì sẽ làm; dùng `kubectl apply` (idempotent) thay vì `kubectl create` (sẽ báo lỗi nếu chạy lần hai); có `set -euo pipefail` để dừng ngay khi có lệnh lỗi.
 
-> **Trả lời bằng tiếng Anh:** Before automating any task, I weigh frequency, time spent, and error risk against the cost of building and maintaining the automation. I automate repetitive or error-prone work, and skip one-off or unstable processes. When I build automation, I make it idempotent, support a dry-run mode, log every action, and add guardrails so a bug cannot break production at scale.
+> **Trả lời bằng tiếng Anh:** Before automating any task, I weigh frequency, time spent, and error risk against the cost of building and maintaining the automation. I automate repetitive or error-prone work, and skip one-off or unstable processes. When I build automation, I make it idempotent, support a dry-run mode, and log every action. I run it in non-prod first, then on a small part of production, so a bug cannot break production at scale.
 
 **Câu hỏi đào sâu:**
 
-- *Q: Làm sao tránh script tự động gây sự cố diện rộng?* -> A: Chạy dry-run trước, giới hạn phạm vi (một namespace hoặc 10% node), bật audit log và kiểm tra điều kiện tiên quyết trước khi sửa.
+- *Q: Làm sao tránh script tự động gây sự cố diện rộng?* -> A: Chạy ở nonprod trước, dry-run lại trên prod, giới hạn phạm vi (một namespace hoặc 10% node), bật audit log và kiểm tra điều kiện tiên quyết trước khi sửa.
 
 **Thử ở nhà:** Chạy thử một script nhỏ với biến `DRY_RUN=true` trước rồi mới đặt `DRY_RUN=false` trên thư mục `/tmp/test-auto` để tạo thói quen kiểm tra an toàn.
 

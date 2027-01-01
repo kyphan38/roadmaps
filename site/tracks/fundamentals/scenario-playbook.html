@@ -16,16 +16,21 @@
     <details class="fx-toc" open><summary>Mục lục</summary><ol><li><a href="#1-buc-tranh-lon-khung-tra-loi-cau-hoi-tinh-huong-mo">1. Bức tranh lớn: Khung trả lời câu hỏi tình huống mở</a></li><li><a href="#2-the-team-stays-the-same-size-but-the-system-doubles-what-do-you-do">2. &quot;The team stays the same size, but the system doubles. What do you do?&quot;</a></li><li><a href="#3-how-do-you-automate-x-tu-duy-chon-viec-e-tu-ong-hoa">3. &quot;How do you automate X?&quot; (Tư duy chọn việc để tự động hóa)</a></li><li><a href="#4-how-do-you-monitor-a-kubernetes-cluster-give-the-concrete-steps">4. &quot;How do you monitor a Kubernetes cluster? Give the concrete steps.&quot;</a></li><li><a href="#5-what-data-does-monitoring-collect-va-where-does-grafana-store-the-data">5. &quot;What data does monitoring collect?&quot; và &quot;Where does Grafana store the data?&quot;</a></li><li><a href="#6-how-do-you-know-your-monitoring-works">6. &quot;How do you know your monitoring works?&quot;</a></li><li><a href="#7-migrate-an-application-from-aws-to-gcp-what-is-the-first-thing-you-do-how-do-you-prepare-what-are-the-steps">7. &quot;Migrate an application from AWS to GCP. What is the first thing you do, how do you prepare, what are the steps?&quot;</a></li><li><a href="#8-how-do-you-confirm-the-migration-succeeded">8. &quot;How do you confirm the migration succeeded?&quot;</a></li><li><a href="#9-hai-tinh-huong-phu-hay-gap">9. Hai tình huống phụ hay gặp</a></li><li><a href="#10-loi-hay-gap-khi-tra-loi-cau-hoi-tinh-huong">10. Lỗi hay gặp khi trả lời câu hỏi tình huống</a></li><li><a href="#11-oc-them">11. Đọc thêm</a></li></ol></details>
     <article class="fx-article">
 <h2 id="1-buc-tranh-lon-khung-tra-loi-cau-hoi-tinh-huong-mo">1. Bức tranh lớn: Khung trả lời câu hỏi tình huống mở</h2>
-<p>Câu hỏi tình huống mở không có một đáp án duy nhất. Người phỏng vấn muốn thấy bạn <strong>suy nghĩ có cấu trúc</strong>, <strong>hỏi lại trước khi chọn công cụ</strong>, và <strong>biết cách kiểm chứng</strong>. Dùng khung 5 bước sau cho mọi câu hỏi:</p>
-<pre><code>[1. Clarify] -&gt; [2. Assume] -&gt; [3. Plan] -&gt; [4. Verify] -&gt; [5. Trade-offs]
+<p>Câu hỏi tình huống mở không có một đáp án duy nhất. Người phỏng vấn muốn thấy bạn <strong>suy nghĩ có cấu trúc</strong>, <strong>hỏi lại trước khi chọn công cụ</strong>, và <strong>biết cách kiểm chứng</strong>. Dùng khung 6 bước sau cho mọi câu hỏi:</p>
+<pre><code>[1. Clarify] -&gt; [2. Assume] -&gt; [3. Plan] -&gt; [4. Roll out] -&gt; [5. Verify] -&gt; [6. Trade-offs]
 </code></pre>
 <ol>
 <li><strong>Clarify:</strong> Hỏi mục tiêu, quy mô, ngân sách downtime, ràng buộc bảo mật.</li>
 <li><strong>Assume:</strong> Nếu được bảo tự giả định, nêu ngắn gọn (ví dụ: app stateless trên K8s + PostgreSQL 2 TB).</li>
 <li><strong>Plan:</strong> Trình bày theo thứ tự ưu tiên (đo trước, dựng nền tảng trước, rồi mới triển khai).</li>
+<li><strong>Roll out:</strong> Thử ở <strong>nonprod</strong> trước (gồm cả rollback), rồi lên prod từng phần nhỏ. Việc chỉ đọc (đo toil, xem log) thì bỏ qua bước này.</li>
 <li><strong>Verify:</strong> Làm sao biết đã chạy đúng? Dùng metric, test hay dashboard nào?</li>
 <li><strong>Trade-offs:</strong> Điểm yếu là gì và kế hoạch rollback ra sao?</li>
 </ol>
+<p><strong>Nonprod không đủ một mình:</strong> nó thường khác prod về traffic, dữ liệu và quyền. Vì vậy lên prod vẫn cần canary (thử trên một phần nhỏ), theo dõi metric và có đường rollback.</p>
+<blockquote>
+<p><strong>Trả lời bằng tiếng Anh:</strong> I test the change in non-prod first, including the rollback. Then I roll it out to a small part of production, check the metrics, and expand step by step.</p>
+</blockquote>
 <h3 id="xu-ly-chuoi-why-va-khi-khong-biet-cau-tra-loi">Xử lý chuỗi "Why?" và khi không biết câu trả lời</h3>
 <p>Người phỏng vấn SRE hay đào sâu 3-4 lớp ("Tại sao? Nếu bước đó lỗi thì sao?"). Nếu không biết một chi tiết, <strong>không đoán bừa</strong>: thừa nhận chưa nhớ chính xác, nêu suy luận hợp lý nhất, và chỉ rõ lệnh/tài liệu bạn sẽ kiểm tra.</p>
 <blockquote>
@@ -44,6 +49,7 @@
 <li><strong>Giảm nhiễu cảnh báo bằng SLO:</strong> Chỉ gọi on-call khi người dùng bị ảnh hưởng (burn-rate alert), không gọi vì CPU nhích lên 80%.</li>
 <li><strong>Auto-scaling và auto-remediation:</strong> Dùng HPA/KEDA tự co giãn pod, liveness probe tự khởi động lại tiến trình treo, Cluster Autoscaler hoặc Karpenter tự thêm node.</li>
 <li><strong>Bỏ duyệt thủ công bằng policy gate:</strong> Thay bước "nhắn SRE duyệt PR" bằng kiểm tra tự động (OPA/Kyverno, Terraform plan check, security scan trong CI).</li>
+<li><strong>Thử ở nonprod rồi mở rộng dần:</strong> Áp dụng cho mọi thay đổi ở bước 2-6. Ví dụ policy gate "Pod phải có memory limit": bật chế độ chặn ở nonprod, thử xóa Pod và deploy lại; lên prod thì bật <strong>audit</strong> trước (chỉ ghi vi phạm), rồi chặn ở từng namespace. Nếu chặn ngay toàn prod, Pod đang chạy vẫn sống, nhưng Pod tạo lại sau khi node chết sẽ bị từ chối.</li>
 <li><strong>Đo lại kết quả:</strong> Theo dõi giờ toil/tuần, <strong>MTTR</strong> (Mean Time To Recovery, thời gian khôi phục trung bình) và số ticket trên mỗi kỹ sư sau 1 tháng.</li>
 </ol>
 <h3 id="vi-du-thuc-te-thong-ke-top-toil-va-at-policy-gate-tu-ong">Ví dụ thực tế: Thống kê top toil và đặt policy gate tự động</h3>
@@ -59,7 +65,7 @@ $ cd ~ &amp;&amp; rm -r ~/lab/toil
 </code></pre>
 <p>Đọc output: 3 hạng mục đầu chiếm <code>43.5 / 48</code> giờ toil mỗi tuần (&gt; 90%). Chỉ cần tự động hóa 3 việc này trước là giảm hơn một nửa áp lực on-call.</p>
 <blockquote>
-<p><strong>Trả lời bằng tiếng Anh:</strong> First, I would measure where the team spends time by tagging tickets and alerts for two weeks to find the top sources of toil. Next, I would eliminate the biggest manual tasks through IaC templates, self-service workflows, and one standard CI/CD path so every new service looks the same. I would also switch to SLO-based alerts, enable autoscaling, and replace manual approvals with automated policy gates. Finally, I would track toil hours per week, MTTR, and tickets per engineer to confirm the workload stays flat as the system grows.</p>
+<p><strong>Trả lời bằng tiếng Anh:</strong> First, I would measure where the team spends time by tagging tickets and alerts for two weeks to find the top sources of toil. Next, I would eliminate the biggest manual tasks through IaC templates, self-service workflows, and one standard CI/CD path so every new service looks the same. I would also switch to SLO-based alerts, enable autoscaling, and replace manual approvals with automated policy gates. I would test each change in non-prod first, then roll it out to production step by step. Finally, I would track toil hours per week, MTTR, and tickets per engineer to confirm the workload stays flat as the system grows.</p>
 </blockquote>
 <p><strong>Câu hỏi đào sâu (Dig deeper):</strong></p>
 <ul>
@@ -79,6 +85,13 @@ $ cd ~ &amp;&amp; rm -r ~/lab/toil
 <li><strong>Nên tự động hóa:</strong> Làm hàng ngày/hàng tuần, dễ sai nếu gõ tay (xoay vòng chứng chỉ TLS, tạo namespace/IAM, backup &amp; restore test, cập nhật bảo mật).</li>
 <li><strong>KHÔNG nên tự động hóa:</strong> Việc chỉ làm 1 lần rồi bỏ; quy trình chưa ổn định còn đổi liên tục mỗi tuần; thao tác có sức công phá quá lớn (xóa dữ liệu production) mà chưa có bước xác nhận hoặc cơ chế <strong>idempotent</strong> (chạy lại nhiều lần vẫn cho đúng một kết quả, không gây hại).</li>
 </ul>
+<p>Khi đã quyết định tự động hóa, đưa script lên prod theo thứ tự:</p>
+<ol>
+<li><strong>Nonprod, dry-run:</strong> đọc danh sách những gì script sẽ sửa.</li>
+<li><strong>Nonprod, chạy thật 2 lần:</strong> lần hai không được đổi thêm gì (kiểm tra idempotent). Thử luôn cách rollback.</li>
+<li><strong>Prod, dry-run:</strong> danh sách ở prod thường khác nonprod, nên phải đọc lại.</li>
+<li><strong>Prod, một phần nhỏ:</strong> một namespace hoặc 10% node, xem metric, rồi mới mở rộng.</li>
+</ol>
 <h3 id="vi-du-thuc-te-mau-script-tu-ong-hoa-an-toan">Ví dụ thực tế: Mẫu script tự động hóa an toàn</h3>
 <p><strong>Chỉ đọc, không cần chạy:</strong> cần kết nối tới một cụm Kubernetes có các namespace mang label <code>team=payments</code> và sẵn file <code>quota-standard.yaml</code>. Trên máy mới sẽ báo không tìm thấy lệnh <code>kubectl</code> (hoặc không kết nối được cluster/không có namespace phù hợp).</p>
 <pre><code class="language-bash">#!/usr/bin/env bash
@@ -95,11 +108,11 @@ done
 </code></pre>
 <p>Đọc output: mặc định <code>DRY_RUN=true</code> chỉ in ra những gì sẽ làm; dùng <code>kubectl apply</code> (idempotent) thay vì <code>kubectl create</code> (sẽ báo lỗi nếu chạy lần hai); có <code>set -euo pipefail</code> để dừng ngay khi có lệnh lỗi.</p>
 <blockquote>
-<p><strong>Trả lời bằng tiếng Anh:</strong> Before automating any task, I weigh frequency, time spent, and error risk against the cost of building and maintaining the automation. I automate repetitive or error-prone work, and skip one-off or unstable processes. When I build automation, I make it idempotent, support a dry-run mode, log every action, and add guardrails so a bug cannot break production at scale.</p>
+<p><strong>Trả lời bằng tiếng Anh:</strong> Before automating any task, I weigh frequency, time spent, and error risk against the cost of building and maintaining the automation. I automate repetitive or error-prone work, and skip one-off or unstable processes. When I build automation, I make it idempotent, support a dry-run mode, and log every action. I run it in non-prod first, then on a small part of production, so a bug cannot break production at scale.</p>
 </blockquote>
 <p><strong>Câu hỏi đào sâu:</strong></p>
 <ul>
-<li><em>Q: Làm sao tránh script tự động gây sự cố diện rộng?</em> -&gt; A: Chạy dry-run trước, giới hạn phạm vi (một namespace hoặc 10% node), bật audit log và kiểm tra điều kiện tiên quyết trước khi sửa.</li>
+<li><em>Q: Làm sao tránh script tự động gây sự cố diện rộng?</em> -&gt; A: Chạy ở nonprod trước, dry-run lại trên prod, giới hạn phạm vi (một namespace hoặc 10% node), bật audit log và kiểm tra điều kiện tiên quyết trước khi sửa.</li>
 </ul>
 <p><strong>Thử ở nhà:</strong> Chạy thử một script nhỏ với biến <code>DRY_RUN=true</code> trước rồi mới đặt <code>DRY_RUN=false</code> trên thư mục <code>/tmp/test-auto</code> để tạo thói quen kiểm tra an toàn.</p>
 <hr />
